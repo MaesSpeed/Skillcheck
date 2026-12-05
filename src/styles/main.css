@@ -1224,12 +1224,17 @@ html.no-anim .start-signal__ghost {
 }
 
 /* Trinkgeld */
+.trinkgeld-screen {
+  padding-bottom: calc(8px + var(--safe-bottom));
+}
+
 .trinkgeld-area {
   flex: 1;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: 8px 4px 12px;
+  align-items: stretch;
+  width: 100%;
+  padding: 4px 0 6px;
   min-height: 0;
 }
 
@@ -1263,30 +1268,39 @@ html.no-anim .start-signal__ghost {
   text-align: center;
 }
 
+.trinkgeld-kicker,
+.trinkgeld-bill,
+.trinkgeld-hint,
 .trinkgeld-prompt {
-  margin-bottom: 20px;
+  width: 100%;
+}
+
+.trinkgeld-prompt {
+  margin-bottom: 12px;
 }
 
 .trinkgeld-capsules {
   display: flex;
-  flex-direction: row;
+  flex-direction: column;
+  align-items: stretch;
   gap: 10px;
   width: 100%;
-  max-width: 380px;
   margin-top: auto;
-  padding-bottom: 8px;
+  padding-bottom: 4px;
+  flex-shrink: 0;
 }
 
 .trinkgeld-capsule {
-  flex: 1;
-  min-height: 72px;
-  border-radius: 999px;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 48px;
+  border-radius: 16px;
   border: 2px solid rgba(255, 255, 255, 0.22);
   background: rgba(255, 255, 255, 0.06);
   color: var(--text);
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
-  font-size: clamp(1.25rem, 5.5vw, 1.65rem);
+  font-size: clamp(1.2rem, 5.2vw, 1.55rem);
   font-weight: 500;
   cursor: pointer;
   touch-action: manipulation;

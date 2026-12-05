@@ -1399,6 +1399,7 @@ function renderErgebnis() {
         ${levelBar}
         <p class="progress-card__hint">${r.passed ? 'Mindestscore erreicht' : 'Mindestscore nicht erreicht'}</p>
       </div>
+      <p class="storage-note">Fortschritt auf dem Gerät gespeichert</p>
       ${
         r.passed && next <= 9
           ? `<button type="button" class="btn-primary" id="btn-next">Level ${next} starten</button>`

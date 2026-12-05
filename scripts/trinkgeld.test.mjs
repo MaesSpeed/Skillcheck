@@ -151,6 +151,36 @@ async function runViewport(name, viewport) {
   }));
   record(`${name}: Zeit-Ende geschafft`, timed.route === 'ergebnis' && timed.passed === true);
 
+  const storageNote = await page.locator('.storage-note').textContent();
+  record(
+    `${name}: Ergebnis Speicher-Hinweis`,
+    storageNote?.includes('Fortschritt auf dem Gerät gespeichert'),
+    storageNote ?? ''
+  );
+
+  // Kapseln untereinander, Touch-Ziele, kein Overflow
+  await setupTrinkgeld();
+  const layout = await page.evaluate(() => {
+    const screen = document.querySelector('.trinkgeld-screen');
+    const caps = [...document.querySelectorAll('.trinkgeld-capsule')];
+    const rects = caps.map((c) => c.getBoundingClientRect());
+    const stacked =
+      rects.length === 3 &&
+      rects[0].top < rects[1].top &&
+      rects[1].top < rects[2].top &&
+      rects.every((r) => r.height >= 44);
+    const overflow = screen
+      ? screen.scrollHeight > screen.clientHeight + 2 || screen.getBoundingClientRect().bottom > window.innerHeight + 1
+      : true;
+    const fullWidth = rects.every((r) => r.width >= window.innerWidth * 0.78);
+    return { stacked, overflow, fullWidth, heights: rects.map((r) => Math.round(r.height)) };
+  });
+  record(
+    `${name}: Kapseln Layout 375`,
+    layout.stacked && !layout.overflow && layout.fullWidth,
+    JSON.stringify(layout)
+  );
+
   // Auswahl zeigt Trinkgeld frei
   await page.evaluate(() => {
     window.__skillcheck.navigate('auswahl');
