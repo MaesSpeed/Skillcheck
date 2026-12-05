@@ -794,10 +794,11 @@ function ketteAttemptMarkers(used) {
 function renderRechenketten() {
   const g = state.game;
   const stufe = stufeForLevel(g.level);
+  const awaitingGo = state.startSignalActive;
   const inInput = g.phase === 'input' || g.phase === 'feedback';
 
   let center = '';
-  if (inInput) {
+  if (inInput && !awaitingGo) {
     const digits = g.chain.answerStr.length;
     const filled = g.input.padEnd(digits, ' ').split('');
     const boxes = filled
@@ -814,7 +815,7 @@ function renderRechenketten() {
       <div class="answer-boxes">${boxes}</div>
       <div class="falsch-label">${g.showingWrong ? 'falsch' : ''}</div>
       </motion-center>`;
-  } else if (g.chain?.display) {
+  } else if (g.chain?.display && !awaitingGo) {
     const item = g.chain.display[g.stepIndex];
     const text = item?.text ?? '';
     center = `
@@ -825,7 +826,8 @@ function renderRechenketten() {
       <p class="kette-step-hint">1,2 s pro Schritt</p>`;
   }
 
-  const dots = g.chainLength
+  const dots =
+    !awaitingGo && g.chainLength
     ? Array.from({ length: g.chainLength }, (_, i) => {
         let cls = 'kette-dot';
         if (g.phase === 'steps' && i === g.stepIndex) cls += ' kette-dot--active';
@@ -867,7 +869,7 @@ function renderRechenketten() {
         <div class="kette-dots">${dots}</div>
         ${center.replace(/<\/?motion-center>/g, '')}
         ${
-          inInput
+          inInput && !awaitingGo
             ? `<div class="numpad" id="numpad">
           ${[1, 2, 3, 4, 5, 6, 7, 8, 9]
             .map((n) => `<button type="button" data-digit="${n}">${n}</button>`)
@@ -1147,7 +1149,7 @@ function renderErgebnis() {
         <p class="storage-note">Fortschritt auf dem Gerät gespeichert</p>
         ${
           r.passed && next <= 9
-            ? `<button type="button" class="btn-primary" id="btn-next">+ Level ${next} starten</button>`
+            ? `<button type="button" class="btn-primary" id="btn-next">Level ${next} starten</button>`
             : `<button type="button" class="btn-primary" id="btn-retry">Nochmal</button>`
         }
         <button type="button" class="btn-link" id="btn-auswahl">Zur Auswahl</button>
