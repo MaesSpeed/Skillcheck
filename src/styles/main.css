@@ -1582,7 +1582,7 @@ html.no-anim .start-signal__ghost {
     0 0 110px color-mix(in srgb, var(--sw-color, #4f86ff) 22%, transparent);
 }
 
-.signalwahl-orb.active.ripple::after {
+.signalwahl-orb.active.signalwahl-orb--ripple::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -1624,7 +1624,6 @@ html.no-anim .start-signal__ghost {
 
 .sw-err-label {
   font-size: 0.75rem;
-  text-transform: lowercase;
   color: var(--segment-bad);
   font-weight: 600;
 }
@@ -1687,6 +1686,7 @@ html.no-anim .start-signal__ghost {
 
 .signalwahl-field {
   flex: 1;
+  height: 32dvh;
   min-height: 140px;
   max-height: 32dvh;
   border-radius: 20px;

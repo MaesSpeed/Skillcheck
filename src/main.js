@@ -647,11 +647,11 @@ function signalwahlAvgScored(g) {
 }
 
 function dismissSignalwahlHint(g) {
-  if (!g.hintVisible) return;
-  g.hintVisible = false;
+  if (!g.hintVisible || g.hintFade) return;
   g.hintFade = true;
   if (g._hintTimeout) clearTimeout(g._hintTimeout);
   g._hintTimeout = setTimeout(() => {
+    g.hintVisible = false;
     g.hintFade = false;
     if (state.game === g) render();
   }, 400);
@@ -682,7 +682,7 @@ function renderSignalwahlOrb(g) {
   }
   if (g.phase === 'hit' && g.lastMs != null) {
     return {
-      cls: `signalwahl-orb active${g.ripple ? ' ripple' : ''}`,
+      cls: `signalwahl-orb active${g.ripple ? ' signalwahl-orb--ripple' : ''}`,
       content: `<span class="sw-hit-check" style="color:${color}">✓</span><span class="time-ms">${g.lastMs} ms</span>`,
       glow: true,
       style: signalwahlGlowStyle(color),
@@ -720,8 +720,9 @@ function renderSignalwahl() {
       : `<span class="signal-pill signal-pill--muted">Ø <span class="num">–</span> ms</span>`;
   const penaltyPillCls = g.showPenaltyPill ? 'signal-pill signal-pill--penalty' : 'signal-pill signal-pill--muted';
 
-  const hintCls = `signalwahl-hint${g.hintFade ? ' signalwahl-hint--fade' : ''}${g.hintVisible ? '' : ' signalwahl-hint--gone'}`;
-  const hintHtml = g.hintVisible || g.hintFade
+  const hintHidden = !g.hintVisible && !g.hintFade;
+  const hintCls = `signalwahl-hint${g.hintFade ? ' signalwahl-hint--fade' : ''}${hintHidden ? ' signalwahl-hint--gone' : ''}`;
+  const hintHtml = !hintHidden
     ? `<p class="${hintCls}" data-testid="sw-hint"><span class="dot dot--orange">●</span> Orange links · <span class="dot dot--blue">●</span> Blau rechts</p>`
     : '';
 
@@ -991,7 +992,6 @@ function endSignalwahlFeedback(ms) {
   const g = state.game;
   if (g._feedbackTimeout) clearTimeout(g._feedbackTimeout);
   g._feedbackTimeout = setTimeout(() => {
-    g.showPenaltyPill = false;
     g.fieldLit = null;
     g.fieldBad = null;
     g.currentSignal = null;

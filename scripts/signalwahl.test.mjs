@@ -155,6 +155,33 @@ async function runViewport(name, viewport) {
     JSON.stringify(hitLeft)
   );
 
+  await setupActive({ currentSignal: { kind: 'left', color: '#FF8A3D' }, _activatedAt: performance.now() - 100 });
+  const orbBefore = await page.evaluate(() => {
+    const el = document.getElementById('signalwahl-orb');
+    const r = el.getBoundingClientRect();
+    return { w: r.width, h: r.height };
+  });
+  await touchEl(page.locator('[data-testid="sw-left"]'));
+  await page.waitForTimeout(60);
+  const orbHit = await page.evaluate(() => {
+    const el = document.getElementById('signalwahl-orb');
+    const r = el.getBoundingClientRect();
+    return {
+      w: r.width,
+      h: r.height,
+      ripple: el.classList.contains('ripple'),
+      swRipple: el.classList.contains('signalwahl-orb--ripple'),
+    };
+  });
+  record(
+    `${name}: Treffer-Orb keine globale ripple`,
+    !orbHit.ripple &&
+      orbHit.swRipple &&
+      Math.abs(orbHit.w - orbBefore.w) < 2 &&
+      Math.abs(orbHit.h - orbBefore.h) < 2,
+    JSON.stringify({ before: orbBefore, hit: orbHit })
+  );
+
   // Orange → rechts falsch
   await setupActive({ currentSignal: { kind: 'left', color: '#FF8A3D' } });
   await touchEl(page.locator('[data-testid="sw-right"]'));
@@ -167,6 +194,20 @@ async function runViewport(name, viewport) {
     `${name}: Orange rechts falsch`,
     wrongOrange.falsch === 1 && wrongOrange.seg.includes('bad') && wrongOrange.pill,
     JSON.stringify(wrongOrange)
+  );
+
+  await setupActive({ currentSignal: { kind: 'left', color: '#FF8A3D' } });
+  await touchEl(page.locator('[data-testid="sw-right"]'));
+  await page.waitForTimeout(820);
+  const pillAfterErr = await page.evaluate(() => {
+    const g = window.__skillcheck.state.game;
+    const domPenalty = document.querySelector('.signal-pill--penalty') !== null;
+    return { showPenaltyPill: g.showPenaltyPill, domPenalty };
+  });
+  record(
+    `${name}: Strafzeit-Pille bleibt rot`,
+    pillAfterErr.showPenaltyPill && pillAfterErr.domPenalty,
+    JSON.stringify(pillAfterErr)
   );
 
   // Blau → rechts Treffer
@@ -220,10 +261,11 @@ async function runViewport(name, viewport) {
     const g = window.__skillcheck.state.game;
     return { falsch: g.falseStarts, kind: g.feedbackKind, seg: g.segments };
   });
+  const zuFruehText = await page.locator('.sw-err-label').textContent().catch(() => '');
   record(
     `${name}: Pause Zu früh`,
-    early.falsch === 1 && early.kind === 'early' && early.seg.includes('bad'),
-    JSON.stringify(early)
+    early.falsch === 1 && early.kind === 'early' && early.seg.includes('bad') && zuFruehText === 'Zu früh',
+    JSON.stringify({ ...early, label: zuFruehText })
   );
 
   await setupActive({ phase: 'active', currentSignal: { kind: 'left', color: '#FF8A3D' } });
