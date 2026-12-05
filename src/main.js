@@ -10,6 +10,7 @@ import {
   SIGNAL_LEVELS,
   GRUNDRECHNEN_LEVELS,
   RECHENKETTEN_LEVELS,
+  TRINKGELD_LEVELS,
   LEVEL_LIST_HINTS,
   STUFEN,
   stufeForLevel,
@@ -27,6 +28,7 @@ import {
 } from './lib/storage.js';
 import { lockIcon, checkIcon, gameIcon } from './lib/icons.js';
 import { generateTask } from './games/mathGen.js';
+import { generateTrinkgeldTask, formatPayEuro } from './games/trinkgeldGen.js';
 
 const app = document.getElementById('app');
 
@@ -94,7 +96,7 @@ function sections() {
     {
       key: 'rechnen',
       label: 'RECHNEN',
-      games: ['grundrechnen', 'rechenketten', ...LOCKED_GAMES.filter((g) => g.section === 'rechnen')],
+      games: ['grundrechnen', 'rechenketten', 'trinkgeld', ...LOCKED_GAMES.filter((g) => g.section === 'rechnen')],
     },
     { key: 'merken', label: 'MERKEN', baldMehr: true, games: LOCKED_GAMES.filter((g) => g.section === 'merken') },
     { key: 'schaetzen', label: 'SCHÄTZEN', baldMehr: true, games: LOCKED_GAMES.filter((g) => g.section === 'schaetzen') },
@@ -102,7 +104,12 @@ function sections() {
 }
 
 function renderGameRow(gameId) {
-  if (gameId === 'signal' || gameId === 'grundrechnen' || gameId === 'rechenketten') {
+  if (
+    gameId === 'signal' ||
+    gameId === 'grundrechnen' ||
+    gameId === 'rechenketten' ||
+    gameId === 'trinkgeld'
+  ) {
     const g = GAMES[gameId];
     const lvl = highestPlayableLevel(gameId, state.progress);
     return `
@@ -281,6 +288,9 @@ function startGame(gameId, level) {
   } else if (gameId === 'rechenketten') {
     state.game = createRechenkettenGame(level);
     navigate('rechenketten');
+  } else if (gameId === 'trinkgeld') {
+    state.game = createTrinkgeldGame(level);
+    navigate('trinkgeld');
   } else {
     state.game = createGrundrechnenGame(level);
     navigate('grundrechnen');
@@ -1077,6 +1087,225 @@ function finishRechenketten(passed) {
   navigate('ergebnis', { result: state.result });
 }
 
+const TRINKGELD_LEVEL_SEC = 45;
+
+function createTrinkgeldGame(level) {
+  const cfg = TRINKGELD_LEVELS[level - 1];
+  return {
+    type: 'trinkgeld',
+    level,
+    cfg,
+    correct: 0,
+    wrong: 0,
+    segments: [],
+    task: generateTrinkgeldTask(cfg),
+    feedback: null,
+    showingWrong: false,
+    selectedEuro: null,
+    _lastFeedback: '',
+    timerPct: 100,
+    timerSec: TRINKGELD_LEVEL_SEC,
+    levelEndsAt: 0,
+    _levelStarted: false,
+    _feedbackBusy: false,
+  };
+}
+
+function cleanupTrinkgeld() {
+  const g = state.game;
+  if (g?._timerRaf) cancelAnimationFrame(g._timerRaf);
+  if (g?._feedbackTimeout) clearTimeout(g._feedbackTimeout);
+}
+
+function renderTrinkgeld() {
+  const g = state.game;
+  const stufe = stufeForLevel(g.level);
+  const awaitingGo = state.startSignalActive;
+  const task = g.task;
+
+  let fb = '';
+  if (g._lastFeedback && g.feedback === 'ok') {
+    fb = `<div class="feedback-line ok">${g._lastFeedback} ✓</div>`;
+  } else if (g._lastFeedback && g.feedback === 'bad') {
+    fb = `<div class="feedback-line bad">${g._lastFeedback}</div>`;
+  } else {
+    fb = '<div class="feedback-line"></div>';
+  }
+
+  const capsules = !awaitingGo
+    ? task.options
+        .map((euro) => {
+          let cls = 'trinkgeld-capsule';
+          if (g.showingWrong && euro === task.correctEuro) cls += ' trinkgeld-capsule--reveal';
+          if (g.selectedEuro === euro && g.feedback === 'ok') cls += ' trinkgeld-capsule--ok';
+          if (g.selectedEuro === euro && g.feedback === 'bad') cls += ' trinkgeld-capsule--bad';
+          return `<button type="button" class="${cls}" data-pay-euro="${euro}" data-testid="pay-${euro}">${formatPayEuro(euro)}</button>`;
+        })
+        .join('')
+    : '';
+
+  const playArea = !awaitingGo
+    ? `
+      <div class="trinkgeld-area">
+        ${fb}
+        <p class="trinkgeld-kicker">Rechnung</p>
+        <p class="trinkgeld-bill">${task.billLabel}</p>
+        <p class="trinkgeld-hint">ca. 10 % Trinkgeld</p>
+        <p class="trinkgeld-prompt">Was zahlst du?</p>
+        <div class="trinkgeld-capsules" id="trinkgeld-capsules">${capsules}</div>
+        <div class="falsch-label">${g.showingWrong ? 'falsch' : ''}</div>
+      </div>`
+    : '<div class="trinkgeld-area trinkgeld-area--waiting"></div>';
+
+  return `
+    <div class="screen game-screen trinkgeld-screen" data-screen="trinkgeld">
+      <div class="game-top">
+        <button type="button" class="btn-close" id="close-game" aria-label="Schließen">×</button>
+        <div class="game-top-center">
+          <div class="game-name">Trinkgeld</div>
+          <div class="game-badges">
+            <span class="badge badge-level">LEVEL ${g.level}</span>
+            <span class="badge badge-stufe ${stufe}">${STUFEN[stufe].label.toUpperCase()}</span>
+          </div>
+        </div>
+      </div>
+      <div class="game-progress-row">
+        ${renderSegmentBar(g.segments)}
+        <div class="game-stats">
+          ${statLine(g.correct, 'richtig', false)}
+          ${statLine(g.wrong, 'falsch', true)}
+        </div>
+      </div>
+      ${playArea}
+    </div>
+    <div class="timer-bar" aria-hidden="true">
+      <div class="timer-bar__fill" id="trinkgeld-timer-fill" style="transform: scaleX(${(g.timerPct ?? 100) / 100})"></div>
+      <span class="timer-bar__label">${g.timerSec ?? TRINKGELD_LEVEL_SEC} s</span>
+    </div>`;
+}
+
+function bindTrinkgeld() {
+  if (state.startSignalActive) {
+    scheduleStartSignal(() => {
+      render();
+      bindTrinkgeldAfterSignal();
+    });
+    return;
+  }
+  bindTrinkgeldAfterSignal();
+}
+
+function bindTrinkgeldAfterSignal() {
+  const g = state.game;
+  if (!g || g.type !== 'trinkgeld') return;
+  if (!g._levelStarted) {
+    g._levelStarted = true;
+    beginTrinkgeldLevel();
+  }
+}
+
+function beginTrinkgeldLevel() {
+  const g = state.game;
+  const duration = TRINKGELD_LEVEL_SEC * 1000;
+  g.levelEndsAt = performance.now() + duration;
+  g.timerPct = 100;
+  g.timerSec = TRINKGELD_LEVEL_SEC;
+  startTrinkgeldLevelTimer();
+}
+
+function startTrinkgeldLevelTimer() {
+  const g = state.game;
+  const duration = TRINKGELD_LEVEL_SEC * 1000;
+  const tick = () => {
+    if (!state.game || state.game !== g || g.type !== 'trinkgeld') return;
+    const left = g.levelEndsAt - performance.now();
+    g.timerPct = Math.max(0, (left / duration) * 100);
+    g.timerSec = Math.max(0, Math.ceil(left / 1000));
+    const fill = document.getElementById('trinkgeld-timer-fill');
+    const label = document.querySelector('.timer-bar__label');
+    if (fill) fill.style.transform = `scaleX(${g.timerPct / 100})`;
+    if (label) label.textContent = `${g.timerSec} s`;
+    if (left <= 0) {
+      finishTrinkgeld();
+      return;
+    }
+    g._timerRaf = requestAnimationFrame(tick);
+  };
+  g._timerRaf = requestAnimationFrame(tick);
+}
+
+function handleTrinkgeldChoice(payEuro) {
+  const g = state.game;
+  if (!g || g.type !== 'trinkgeld' || state.startSignalActive) return;
+  if (g._feedbackBusy) return;
+
+  const ok = payEuro === g.task.correctEuro;
+  g.selectedEuro = payEuro;
+  g._feedbackBusy = true;
+
+  if (ok) {
+    g.correct += 1;
+    g.segments.push('ok');
+    g._lastFeedback = `${g.task.billLabel} → ${formatPayEuro(payEuro)}`;
+    g.feedback = 'ok';
+    g.showingWrong = false;
+    render();
+    if (g._feedbackTimeout) clearTimeout(g._feedbackTimeout);
+    g._feedbackTimeout = setTimeout(() => {
+      if (!state.game || state.game !== g) return;
+      nextTrinkgeldTask();
+    }, 500);
+  } else {
+    g.wrong += 1;
+    g.segments.push('bad');
+    g._lastFeedback = `${g.task.billLabel} → ${formatPayEuro(g.task.correctEuro)}`;
+    g.feedback = 'bad';
+    g.showingWrong = true;
+    render();
+    if (g._feedbackTimeout) clearTimeout(g._feedbackTimeout);
+    g._feedbackTimeout = setTimeout(() => {
+      if (!state.game || state.game !== g) return;
+      nextTrinkgeldTask();
+    }, 800);
+  }
+}
+
+function nextTrinkgeldTask() {
+  const g = state.game;
+  if (g.levelEndsAt - performance.now() <= 0) {
+    finishTrinkgeld();
+    return;
+  }
+  g.task = generateTrinkgeldTask(g.cfg);
+  g.feedback = null;
+  g.showingWrong = false;
+  g.selectedEuro = null;
+  g._lastFeedback = '';
+  g._feedbackBusy = false;
+  render();
+}
+
+function finishTrinkgeld() {
+  cleanupTrinkgeld();
+  const g = state.game;
+  const passed = g.correct >= g.cfg.minCorrect;
+  state.result = {
+    gameId: 'trinkgeld',
+    level: g.level,
+    passed,
+    correct: g.correct,
+    wrong: g.wrong,
+    minCorrect: g.cfg.minCorrect,
+  };
+  if (passed) {
+    state.progress = markLevelPassed('trinkgeld', g.level, state.progress);
+  } else {
+    saveProgress(state.progress);
+  }
+  state.game = null;
+  navigate('ergebnis', { result: state.result });
+}
+
 function renderResultLevelBar(r) {
   const next = Math.min(r.level + 1, 9);
   const fromPct = ((r.level - 1) / 8) * 100;
@@ -1210,6 +1439,9 @@ function render() {
     case 'rechenketten':
       html = renderRechenketten();
       break;
+    case 'trinkgeld':
+      html = renderTrinkgeld();
+      break;
     case 'ergebnis':
       html = renderErgebnis();
       break;
@@ -1219,7 +1451,10 @@ function render() {
   if (state.modal) html += renderLevelModal(state.modal);
   if (
     state.startSignalActive &&
-    (state.route === 'signal' || state.route === 'grundrechnen' || state.route === 'rechenketten')
+    (state.route === 'signal' ||
+      state.route === 'grundrechnen' ||
+      state.route === 'rechenketten' ||
+      state.route === 'trinkgeld')
   ) {
     html += renderStartSignalOverlay();
   }
@@ -1242,6 +1477,9 @@ function render() {
       break;
     case 'rechenketten':
       bindRechenketten();
+      break;
+    case 'trinkgeld':
+      bindTrinkgeld();
       break;
     case 'ergebnis':
       bindErgebnis(app);
@@ -1268,6 +1506,7 @@ function initDelegatedBindings() {
         e.preventDefault();
         if (state.route === 'signal') cleanupSignal();
         if (state.route === 'rechenketten') cleanupRechenketten();
+        if (state.route === 'trinkgeld') cleanupTrinkgeld();
         state.game = null;
         state.startSignalActive = false;
         navigate('auswahl');
@@ -1293,6 +1532,13 @@ function initDelegatedBindings() {
         e.preventDefault();
         handleKetteNumpad(btn);
       }
+
+      if (state.route === 'trinkgeld') {
+        const btn = e.target.closest('[data-pay-euro]');
+        if (!btn) return;
+        e.preventDefault();
+        handleTrinkgeldChoice(Number(btn.dataset.payEuro));
+      }
     },
     { passive: false }
   );
@@ -1315,6 +1561,9 @@ window.__skillcheck = {
   beginRechenkettenLevel,
   finishRechenketten,
   checkKetteAnswer,
+  beginTrinkgeldLevel,
+  finishTrinkgeld,
+  handleTrinkgeldChoice,
 };
 
 initDelegatedBindings();
