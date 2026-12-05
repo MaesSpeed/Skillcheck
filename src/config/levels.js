@@ -33,6 +33,12 @@ export const GAMES = {
     subtitle: 'Aufgaben hintereinander',
     section: 'rechnen',
   },
+  trinkgeld: {
+    id: 'trinkgeld',
+    name: 'Trinkgeld',
+    subtitle: 'Rechnung plus etwa 10 %',
+    section: 'rechnen',
+  },
 };
 
 /** Signal: 30-s-Fenster, Pausen (ms), Mindest-Treffer, Ø-Schwelle (ms inkl. Strafen), Frühstart-Strafe */
@@ -173,27 +179,42 @@ export const RECHENKETTEN_LEVELS = [
   },
 ];
 
+/** Trinkgeld: 45-s-Runde, min. richtige Antworten, Rechnungsbereich in Euro */
+export const TRINKGELD_LEVELS = [
+  { level: 1, minCorrect: 6, billMin: 3, billMax: 10.99 },
+  { level: 2, minCorrect: 7, billMin: 3, billMax: 10.99 },
+  { level: 3, minCorrect: 8, billMin: 3, billMax: 10.99 },
+  { level: 4, minCorrect: 8, billMin: 10, billMax: 16.99 },
+  { level: 5, minCorrect: 9, billMin: 10, billMax: 16.99 },
+  { level: 6, minCorrect: 9, billMin: 10, billMax: 16.99 },
+  { level: 7, minCorrect: 9, billMin: 15, billMax: 30.99 },
+  { level: 8, minCorrect: 10, billMin: 15, billMax: 30.99 },
+  { level: 9, minCorrect: 11, billMin: 15, billMax: 30.99 },
+];
+
 export const LEVEL_LIST_HINTS = {
   leicht: {
     signal: '',
     grundrechnen: 'Einstellig, plus und minus',
     rechenketten: 'Kette wächst, plus und minus',
+    trinkgeld: 'Kleine Rechnungen, volle Euro',
   },
   mittel: {
     signal: '',
     grundrechnen: 'Zweistellig, mal und geteilt',
     rechenketten: 'Mal dazu, längere Ketten',
+    trinkgeld: 'Mittlere Rechnungsbeträge',
   },
   schwer: {
     signal: '',
     grundrechnen: 'Dreistellig und Prozent',
     rechenketten: 'Geteilt, größte Zahlen',
+    trinkgeld: 'Große Rechnungen',
   },
 };
 
 export const LOCKED_GAMES = [
   { id: 'signalwahl', name: 'Signalwahl', subtitle: 'Links, rechts oder nicht', section: 'reaktion' },
-  { id: 'trinkgeld', name: 'Trinkgeld', subtitle: 'Rechnung plus etwa 10 %', section: 'rechnen' },
   { id: 'uhrzeit', name: 'Uhrzeit', subtitle: 'Uhr, Wochentag und Alter', section: 'rechnen' },
   { id: 'simon', name: 'Simon Says', subtitle: 'Farbfolge nachtippen', section: 'merken' },
   { id: 'wolke', name: 'Wolke', subtitle: 'Welche ist größer?', section: 'schaetzen' },
