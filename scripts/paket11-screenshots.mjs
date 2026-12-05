@@ -28,6 +28,64 @@ await mkdir(outDir, { recursive: true });
 await page.goto(url, { waitUntil: 'networkidle' });
 await page.waitForTimeout(200);
 
+// Signal-Start: leere Leiste, Zähler rechts
+await page.evaluate(() => {
+  const api = window.__skillcheck;
+  api.state.game = {
+    type: 'signal',
+    level: 4,
+    cfg: {
+      windowSec: 30,
+      pauseMin: 1200,
+      pauseMax: 2600,
+      minHits: 7,
+      maxAvgMs: 470,
+      penaltyMs: 700,
+    },
+    phase: 'wait',
+    times: [],
+    falseStarts: 0,
+    segments: [],
+    lastMs: null,
+    fingerDown: false,
+    showPenaltyPill: false,
+    ripple: false,
+    timerPct: 100,
+    timerSec: 30,
+    windowEndsAt: performance.now() + 30000,
+    overtimeUntil: 0,
+    _windowStarted: true,
+  };
+  api.state.route = 'signal';
+  api.state.startSignalDone = true;
+  api.state.startSignalActive = false;
+  api.render();
+});
+await page.waitForTimeout(100);
+await page.screenshot({ path: path.join(outDir, 'mini-signal-start-leer.png') });
+
+// Zeitbalken (30 s, dezentes Blau)
+await page.evaluate(() => {
+  const g = window.__skillcheck.state.game;
+  g.timerPct = 58;
+  g.timerSec = 17;
+  window.__skillcheck.render();
+});
+await page.waitForTimeout(80);
+await page.screenshot({ path: path.join(outDir, 'mini-zeitbalken.png') });
+
+// GO-Moment (iPhone 8, Animation ohne no-anim)
+await page.evaluate(() => {
+  const api = window.__skillcheck;
+  api.state.startSignalActive = true;
+  api.state.startSignalDone = false;
+  document.documentElement.classList.remove('no-anim');
+  api.render();
+});
+await page.waitForTimeout(420);
+await page.screenshot({ path: path.join(outDir, 'mini-startsignal-go.png') });
+await page.evaluate(() => document.documentElement.classList.add('no-anim'));
+
 // Signal mit Kugel B + Leiste
 await page.evaluate(() => {
   const api = window.__skillcheck;

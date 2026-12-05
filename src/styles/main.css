@@ -572,6 +572,7 @@ html.no-anim .start-signal__ghost {
   color: var(--text-muted);
   line-height: 1.45;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .game-stats .num {
@@ -590,6 +591,11 @@ html.no-anim .start-signal__ghost {
   gap: 5px;
   flex: 1;
   min-width: 0;
+  min-height: 6px;
+}
+
+.segment-bar--empty {
+  flex: 1;
   min-height: 6px;
 }
 
@@ -762,12 +768,12 @@ html.no-anim .start-signal__ghost {
 
 .timer-bar__fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--segment-ok), #5ee0a8);
+  background: linear-gradient(90deg, rgba(79, 134, 255, 0.65), var(--signal-blue));
   width: 100%;
   transform-origin: left center;
   will-change: transform;
   border-radius: 2px;
-  box-shadow: 0 0 12px rgba(79, 134, 255, 0.35);
+  box-shadow: 0 0 10px rgba(79, 134, 255, 0.28);
 }
 
 .timer-bar__label {
@@ -826,7 +832,7 @@ html.no-anim .start-signal__ghost {
   left: 50%;
   top: 46%;
   margin: 0;
-  font: 800 clamp(88px, 26vw, 156px) var(--font-ui);
+  font: 800 clamp(140px, 41.6vw, 156px) var(--font-ui);
   letter-spacing: -0.04em;
   line-height: 1.1;
   padding: 0 0.08em;
@@ -853,7 +859,7 @@ html.no-anim .start-signal__ghost {
   left: 50%;
   top: 46%;
   transform: translate(-50%, -50%);
-  font: 800 clamp(88px, 26vw, 156px) var(--font-ui);
+  font: 800 clamp(140px, 41.6vw, 156px) var(--font-ui);
   letter-spacing: -0.04em;
   line-height: 1.1;
   color: transparent;
