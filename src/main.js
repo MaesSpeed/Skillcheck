@@ -9,11 +9,13 @@ import {
   LOCKED_GAMES,
   SIGNAL_LEVELS,
   GRUNDRECHNEN_LEVELS,
+  RECHENKETTEN_LEVELS,
   LEVEL_LIST_HINTS,
   STUFEN,
   stufeForLevel,
 } from './config/levels.js';
-import { renderSegmentBar } from './lib/segments.js';
+import { renderSegmentBar, renderKetteLengthBar } from './lib/segments.js';
+import { generateChain } from './games/chainGen.js';
 import { renderStartSignalOverlay, START_SIGNAL_TOTAL_MS } from './lib/startSignal.js';
 import {
   loadProgress,
@@ -92,7 +94,7 @@ function sections() {
     {
       key: 'rechnen',
       label: 'RECHNEN',
-      games: ['grundrechnen', ...LOCKED_GAMES.filter((g) => g.section === 'rechnen')],
+      games: ['grundrechnen', 'rechenketten', ...LOCKED_GAMES.filter((g) => g.section === 'rechnen')],
     },
     { key: 'merken', label: 'MERKEN', baldMehr: true, games: LOCKED_GAMES.filter((g) => g.section === 'merken') },
     { key: 'schaetzen', label: 'SCHÄTZEN', baldMehr: true, games: LOCKED_GAMES.filter((g) => g.section === 'schaetzen') },
@@ -100,7 +102,7 @@ function sections() {
 }
 
 function renderGameRow(gameId) {
-  if (gameId === 'signal' || gameId === 'grundrechnen') {
+  if (gameId === 'signal' || gameId === 'grundrechnen' || gameId === 'rechenketten') {
     const g = GAMES[gameId];
     const lvl = highestPlayableLevel(gameId, state.progress);
     return `
@@ -276,6 +278,9 @@ function startGame(gameId, level) {
   if (gameId === 'signal') {
     state.game = createSignalGame(level);
     navigate('signal');
+  } else if (gameId === 'rechenketten') {
+    state.game = createRechenkettenGame(level);
+    navigate('rechenketten');
   } else {
     state.game = createGrundrechnenGame(level);
     navigate('grundrechnen');
@@ -739,6 +744,337 @@ function finishGrundrechnen() {
   navigate('ergebnis', { result: state.result });
 }
 
+const KETTE_START_LENGTH = 3;
+const KETTE_STEP_MS = 1200;
+const KETTE_LEVEL_SEC = 45;
+
+function createRechenkettenGame(level) {
+  const cfg = RECHENKETTEN_LEVELS[level - 1];
+  const g = {
+    type: 'rechenketten',
+    level,
+    cfg,
+    chainLength: KETTE_START_LENGTH,
+    achievedLengths: [],
+    correctCount: 0,
+    attemptsUsed: 0,
+    phase: 'steps',
+    stepIndex: 0,
+    chain: null,
+    input: '',
+    feedback: null,
+    showingWrong: false,
+    _feedbackSummary: '',
+    timerPct: 100,
+    timerSec: KETTE_LEVEL_SEC,
+    stepPct: 100,
+    levelEndsAt: 0,
+    _levelStarted: false,
+  };
+  g.chain = generateChain(cfg, g.chainLength);
+  return g;
+}
+
+function cleanupRechenketten() {
+  const g = state.game;
+  if (g?._stepTimeout) clearTimeout(g._stepTimeout);
+  if (g?._feedbackTimeout) clearTimeout(g._feedbackTimeout);
+  if (g?._timerRaf) cancelAnimationFrame(g._timerRaf);
+}
+
+function ketteAttemptMarkers(used) {
+  return [0, 1, 2]
+    .map(
+      (i) =>
+        `<span class="kette-attempt${i < used ? ' kette-attempt--used' : ''}" aria-hidden="true"></span>`
+    )
+    .join('');
+}
+
+function renderRechenketten() {
+  const g = state.game;
+  const stufe = stufeForLevel(g.level);
+  const inInput = g.phase === 'input' || g.phase === 'feedback';
+
+  let center = '';
+  if (inInput) {
+    const digits = g.chain.answerStr.length;
+    const filled = g.input.padEnd(digits, ' ').split('');
+    const boxes = filled
+      .map((ch) => {
+        let cls = 'answer-box';
+        if (g.showingWrong) cls += ' wrong';
+        else if (g.feedback === 'ok') cls += ' correct';
+        return `<div class="${cls}">${ch === ' ' ? '' : ch}</div>`;
+      })
+      .join('');
+    center = `
+      <motion-center>
+      <div class="kette-equals">= ?</div>
+      <div class="answer-boxes">${boxes}</div>
+      <div class="falsch-label">${g.showingWrong ? 'falsch' : ''}</div>
+      </motion-center>`;
+  } else if (g.chain?.display) {
+    const item = g.chain.display[g.stepIndex];
+    const text = item?.text ?? '';
+    center = `
+      <div class="kette-step-display">${text}</div>
+      <div class="kette-step-timer" aria-hidden="true">
+        <div class="kette-step-timer__fill" id="kette-step-fill" style="transform: scaleX(${(g.stepPct ?? 100) / 100})"></div>
+      </div>
+      <p class="kette-step-hint">1,2 s pro Schritt</p>`;
+  }
+
+  const dots = g.chainLength
+    ? Array.from({ length: g.chainLength }, (_, i) => {
+        let cls = 'kette-dot';
+        if (g.phase === 'steps' && i === g.stepIndex) cls += ' kette-dot--active';
+        else if (inInput || (g.phase === 'steps' && i < g.stepIndex)) cls += ' kette-dot--done';
+        return `<span class="${cls}"></span>`;
+      }).join('')
+    : '';
+
+  let fb = '';
+  if (g.feedback === 'ok' && g._feedbackSummary) {
+    fb = `<div class="feedback-line ok">${g._feedbackSummary} ✓</div>`;
+  } else if (g.feedback === 'bad' && g._feedbackSummary) {
+    fb = `<div class="feedback-line bad">${g._feedbackSummary} ✘</div>`;
+  } else {
+    fb = '<div class="feedback-line"></div>';
+  }
+
+  const html = `
+    <div class="screen game-screen kette-screen" data-screen="rechenketten">
+      <div class="game-top">
+        <button type="button" class="btn-close" id="close-game" aria-label="Schließen">×</button>
+        <div class="game-top-center">
+          <div class="game-name">Rechenketten</div>
+          <div class="game-badges">
+            <span class="badge badge-level">LEVEL ${g.level}</span>
+            <span class="badge badge-stufe ${stufe}">${STUFEN[stufe].label.toUpperCase()}</span>
+          </div>
+        </div>
+      </div>
+      <div class="game-progress-row">
+        ${renderKetteLengthBar(g.achievedLengths, KETTE_START_LENGTH, g.cfg.goalLength)}
+        <div class="game-stats game-stats--kette">
+          <div>${statLine(g.correctCount, 'richtig', false)}</div>
+          <div class="kette-attempts">${ketteAttemptMarkers(g.attemptsUsed)}</div>
+        </div>
+      </div>
+      <div class="kette-area">
+        ${fb}
+        <div class="kette-dots">${dots}</div>
+        ${center.replace(/<\/?motion-center>/g, '')}
+        ${
+          inInput
+            ? `<div class="numpad" id="numpad">
+          ${[1, 2, 3, 4, 5, 6, 7, 8, 9]
+            .map((n) => `<button type="button" data-digit="${n}">${n}</button>`)
+            .join('')}
+          <button type="button" data-digit=",">,</button>
+          <button type="button" data-digit="0">0</button>
+          <button type="button" class="backspace" data-action="back" aria-label="Löschen">⌫</button>
+        </div>`
+            : ''
+        }
+      </div>
+    </div>
+    <div class="timer-bar" aria-hidden="true">
+      <div class="timer-bar__fill" id="kette-timer-fill" style="transform: scaleX(${(g.timerPct ?? 100) / 100})"></div>
+      <span class="timer-bar__label">${g.timerSec ?? KETTE_LEVEL_SEC} s</span>
+    </div>`;
+  return html;
+}
+
+function bindRechenketten() {
+  if (state.startSignalActive) {
+    scheduleStartSignal(() => {
+      render();
+      bindRechenkettenAfterSignal();
+    });
+    return;
+  }
+  bindRechenkettenAfterSignal();
+}
+
+function bindRechenkettenAfterSignal() {
+  const g = state.game;
+  if (!g || g.type !== 'rechenketten') return;
+  if (!g._levelStarted) {
+    g._levelStarted = true;
+    beginRechenkettenLevel();
+  }
+}
+
+function beginRechenkettenLevel() {
+  const g = state.game;
+  const duration = KETTE_LEVEL_SEC * 1000;
+  g.levelEndsAt = performance.now() + duration;
+  g.timerPct = 100;
+  g.timerSec = KETTE_LEVEL_SEC;
+  startKetteLevelTimer();
+  startKetteStepPhase();
+}
+
+function startKetteLevelTimer() {
+  const g = state.game;
+  const duration = KETTE_LEVEL_SEC * 1000;
+  const tick = () => {
+    if (!state.game || state.game !== g || g.type !== 'rechenketten') return;
+    const left = g.levelEndsAt - performance.now();
+    g.timerPct = Math.max(0, (left / duration) * 100);
+    g.timerSec = Math.max(0, Math.ceil(left / 1000));
+    const fill = document.getElementById('kette-timer-fill');
+    const label = document.querySelector('.timer-bar__label');
+    if (fill) fill.style.transform = `scaleX(${g.timerPct / 100})`;
+    if (label) label.textContent = `${g.timerSec} s`;
+    if (left <= 0) {
+      finishRechenketten(false);
+      return;
+    }
+    g._timerRaf = requestAnimationFrame(tick);
+  };
+  g._timerRaf = requestAnimationFrame(tick);
+}
+
+function startKetteStepPhase() {
+  const g = state.game;
+  if (g.phase !== 'steps') return;
+  g.stepIndex = 0;
+  g.stepPct = 100;
+  showKetteStep();
+}
+
+function showKetteStep() {
+  const g = state.game;
+  if (!g || g.phase !== 'steps') return;
+  render();
+  if (g._stepTimeout) clearTimeout(g._stepTimeout);
+  if (g._stepAnim) cancelAnimationFrame(g._stepAnim);
+  const started = performance.now();
+  const tickStep = () => {
+    if (!state.game || state.game !== g || g.phase !== 'steps') return;
+    const elapsed = performance.now() - started;
+    g.stepPct = Math.max(0, 100 - (elapsed / KETTE_STEP_MS) * 100);
+    const fill = document.getElementById('kette-step-fill');
+    if (fill) fill.style.transform = `scaleX(${g.stepPct / 100})`;
+    if (elapsed >= KETTE_STEP_MS) return;
+    g._stepAnim = requestAnimationFrame(tickStep);
+  };
+  g._stepAnim = requestAnimationFrame(tickStep);
+  g._stepTimeout = setTimeout(() => {
+    if (!state.game || state.game !== g) return;
+    if (g.phase !== 'steps') return;
+    if (g.stepIndex >= g.chain.display.length - 1) {
+      g.phase = 'input';
+      g.input = '';
+      g.feedback = null;
+      g.showingWrong = false;
+      render();
+      return;
+    }
+    g.stepIndex += 1;
+    showKetteStep();
+  }, KETTE_STEP_MS);
+}
+
+function handleKetteNumpad(btn) {
+  const g = state.game;
+  if (!g || g.type !== 'rechenketten' || state.startSignalActive) return;
+  if (g.phase !== 'input') return;
+  if (g.showingWrong) return;
+  if (btn.dataset.action === 'back') {
+    g.input = g.input.slice(0, -1);
+    render();
+    return;
+  }
+  const d = btn.dataset.digit;
+  if (!d || d === ',') return;
+  if (g.input.length >= g.chain.answerStr.length) return;
+  g.input += d;
+  if (g.input.length === g.chain.answerStr.length) {
+    checkKetteAnswer();
+  } else {
+    render();
+  }
+}
+
+function checkKetteAnswer() {
+  const g = state.game;
+  const ok = g.input === g.chain.answerStr;
+  g.phase = 'feedback';
+  if (ok) {
+    g.correctCount += 1;
+    if (!g.achievedLengths.includes(g.chainLength)) {
+      g.achievedLengths.push(g.chainLength);
+      g.achievedLengths.sort((a, b) => a - b);
+    }
+    g._feedbackSummary = g.chain.summary;
+    g.feedback = 'ok';
+    g.showingWrong = false;
+    render();
+    if (g._feedbackTimeout) clearTimeout(g._feedbackTimeout);
+    g._feedbackTimeout = setTimeout(() => {
+      if (!state.game || state.game !== g) return;
+      if (g.chainLength >= g.cfg.goalLength) {
+        finishRechenketten(true);
+        return;
+      }
+      g.chainLength += 1;
+      g.chain = generateChain(g.cfg, g.chainLength);
+      g.phase = 'steps';
+      g.input = '';
+      g.feedback = null;
+      g._feedbackSummary = '';
+      startKetteStepPhase();
+    }, 550);
+  } else {
+    g.attemptsUsed += 1;
+    g._feedbackSummary = g.chain.summary;
+    g.feedback = 'bad';
+    g.showingWrong = true;
+    render();
+    if (g._feedbackTimeout) clearTimeout(g._feedbackTimeout);
+    g._feedbackTimeout = setTimeout(() => {
+      if (!state.game || state.game !== g) return;
+      if (g.attemptsUsed >= 3) {
+        finishRechenketten(false);
+        return;
+      }
+      g.chain = generateChain(g.cfg, g.chainLength);
+      g.phase = 'steps';
+      g.input = '';
+      g.feedback = null;
+      g.showingWrong = false;
+      g._feedbackSummary = '';
+      startKetteStepPhase();
+    }, 800);
+  }
+}
+
+function finishRechenketten(passed) {
+  cleanupRechenketten();
+  const g = state.game;
+  const achievedMax = g.achievedLengths.length ? Math.max(...g.achievedLengths) : 0;
+  state.result = {
+    gameId: 'rechenketten',
+    level: g.level,
+    passed,
+    longest: passed ? g.cfg.goalLength : achievedMax,
+    goal: g.cfg.goalLength,
+    correctCount: g.correctCount,
+    attemptsUsed: g.attemptsUsed,
+  };
+  if (passed) {
+    state.progress = markLevelPassed('rechenketten', g.level, state.progress);
+  } else {
+    saveProgress(state.progress);
+  }
+  state.game = null;
+  navigate('ergebnis', { result: state.result });
+}
+
 function renderResultLevelBar(r) {
   const next = Math.min(r.level + 1, 9);
   const fromPct = ((r.level - 1) / 8) * 100;
@@ -781,6 +1117,37 @@ function renderErgebnis() {
         ${
           r.passed && next <= 9
             ? `<button type="button" class="btn-primary" id="btn-next">Level ${next} starten</button>`
+            : `<button type="button" class="btn-primary" id="btn-retry">Nochmal</button>`
+        }
+        <button type="button" class="btn-link" id="btn-auswahl">Zur Auswahl</button>
+      </div>`;
+  }
+
+  if (r.gameId === 'rechenketten') {
+    return `
+      <div class="screen result-screen" data-screen="ergebnis">
+        <p class="result-label">ERGEBNIS</p>
+        <p class="result-big">${r.longest} / ${r.goal}</p>
+        <p class="result-sub">Längste Kette · Ziel</p>
+        <p class="result-detail">${r.correctCount}x richtig</p>
+        <div class="progress-card progress-card--glass ${r.passed ? 'progress-card--pass' : 'progress-card--fail'}">
+          <p class="progress-card__status ${r.passed ? 'success' : 'fail'}">${r.passed ? 'GESCHAFFT' : 'NICHT GESCHAFFT'}</p>
+          <p class="progress-card__levels">
+            Level ${r.level} <span class="dim">→</span> <span class="${r.passed ? 'bright' : 'dim'}">Level ${next <= 9 ? next : 9}</span>
+          </p>
+          ${levelBar}
+          <p class="progress-card__hint">${
+            r.passed
+              ? next <= 9
+                ? 'Level ' + next + ' ist freigeschaltet'
+                : 'Alle Level geschafft'
+              : 'Ziellänge nicht erreicht'
+          }</p>
+        </div>
+        <p class="storage-note">Fortschritt auf dem Gerät gespeichert</p>
+        ${
+          r.passed && next <= 9
+            ? `<button type="button" class="btn-primary" id="btn-next">+ Level ${next} starten</button>`
             : `<button type="button" class="btn-primary" id="btn-retry">Nochmal</button>`
         }
         <button type="button" class="btn-link" id="btn-auswahl">Zur Auswahl</button>
@@ -838,6 +1205,9 @@ function render() {
     case 'grundrechnen':
       html = renderGrundrechnen();
       break;
+    case 'rechenketten':
+      html = renderRechenketten();
+      break;
     case 'ergebnis':
       html = renderErgebnis();
       break;
@@ -847,7 +1217,7 @@ function render() {
   if (state.modal) html += renderLevelModal(state.modal);
   if (
     state.startSignalActive &&
-    (state.route === 'signal' || state.route === 'grundrechnen')
+    (state.route === 'signal' || state.route === 'grundrechnen' || state.route === 'rechenketten')
   ) {
     html += renderStartSignalOverlay();
   }
@@ -867,6 +1237,9 @@ function render() {
       break;
     case 'grundrechnen':
       bindGrundrechnen();
+      break;
+    case 'rechenketten':
+      bindRechenketten();
       break;
     case 'ergebnis':
       bindErgebnis(app);
@@ -892,6 +1265,7 @@ function initDelegatedBindings() {
       if (e.target.closest('#close-game')) {
         e.preventDefault();
         if (state.route === 'signal') cleanupSignal();
+        if (state.route === 'rechenketten') cleanupRechenketten();
         state.game = null;
         state.startSignalActive = false;
         navigate('auswahl');
@@ -909,6 +1283,13 @@ function initDelegatedBindings() {
         if (!btn) return;
         e.preventDefault();
         handleNumpadPointer(btn);
+      }
+
+      if (state.route === 'rechenketten') {
+        const btn = e.target.closest('#numpad button');
+        if (!btn) return;
+        e.preventDefault();
+        handleKetteNumpad(btn);
       }
     },
     { passive: false }
@@ -929,6 +1310,9 @@ window.__skillcheck = {
   beginSignalWindow,
   finishSignal,
   onSignalPointerDown,
+  beginRechenkettenLevel,
+  finishRechenketten,
+  checkKetteAnswer,
 };
 
 initDelegatedBindings();

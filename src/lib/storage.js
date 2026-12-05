@@ -3,6 +3,7 @@ const KEY = 'skillcheck-progress-v1';
 const defaultProgress = () => ({
   signal: { passed: [], current: 1 },
   grundrechnen: { passed: [], current: 1 },
+  rechenketten: { passed: [], current: 1 },
 });
 
 export function loadProgress() {
