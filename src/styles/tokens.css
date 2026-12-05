@@ -21,7 +21,9 @@
   --violet: #c084ff;
   --red: #ff5c6a;
   --red-dim: rgba(255, 92, 106, 0.25);
-  --signal-blue: #3d8bff;
+  --signal-blue: #4f86ff;
+  --segment-ok: #4f86ff;
+  --segment-bad: #ff5d6c;
   --font-ui: 'Sora', system-ui, sans-serif;
   --font-num: 'Geist', 'Geist Mono', ui-monospace, monospace;
   --safe-top: env(safe-area-inset-top, 0px);
