@@ -1,6 +1,5 @@
 /**
  * Zentrale Konfiguration: Level-Schwellen und Spielparameter.
- * Werte sind Beispiele und können hier angepasst werden.
  */
 
 export const STUFEN = {
@@ -30,20 +29,18 @@ export const GAMES = {
   },
 };
 
-/** Signal: Runden, Mindest-Ø (ms), Pausen min/max (ms), erlaubte Fehlstarts */
+/** Signal: 30-s-Fenster, Pausen (ms), Mindest-Treffer, Ø-Schwelle (ms inkl. Strafen), Frühstart-Strafe */
 export const SIGNAL_LEVELS = [
-  { level: 1, rounds: 5, maxAvgMs: 800, pauseMin: 1200, pauseMax: 2800, maxFalse: 2 },
-  { level: 2, rounds: 6, maxAvgMs: 650, pauseMin: 1000, pauseMax: 2500, maxFalse: 2 },
-  { level: 3, rounds: 7, maxAvgMs: 550, pauseMin: 900, pauseMax: 2200, maxFalse: 1 },
-  { level: 4, rounds: 7, maxAvgMs: 500, pauseMin: 800, pauseMax: 2000, maxFalse: 1 },
-  { level: 5, rounds: 8, maxAvgMs: 450, pauseMin: 700, pauseMax: 1800, maxFalse: 1 },
-  { level: 6, rounds: 8, maxAvgMs: 400, pauseMin: 600, pauseMax: 1600, maxFalse: 0 },
-  { level: 7, rounds: 9, maxAvgMs: 380, pauseMin: 500, pauseMax: 1400, maxFalse: 0 },
-  { level: 8, rounds: 9, maxAvgMs: 350, pauseMin: 450, pauseMax: 1200, maxFalse: 0 },
-  { level: 9, rounds: 10, maxAvgMs: 320, pauseMin: 400, pauseMax: 1000, maxFalse: 0 },
+  { level: 1, windowSec: 30, pauseMin: 1400, pauseMax: 3000, minHits: 6, maxAvgMs: 650, penaltyMs: 700 },
+  { level: 2, windowSec: 30, pauseMin: 1400, pauseMax: 2800, minHits: 6, maxAvgMs: 580, penaltyMs: 700 },
+  { level: 3, windowSec: 30, pauseMin: 1300, pauseMax: 2700, minHits: 7, maxAvgMs: 520, penaltyMs: 700 },
+  { level: 4, windowSec: 30, pauseMin: 1200, pauseMax: 2600, minHits: 7, maxAvgMs: 470, penaltyMs: 700 },
+  { level: 5, windowSec: 30, pauseMin: 1200, pauseMax: 2400, minHits: 8, maxAvgMs: 430, penaltyMs: 700 },
+  { level: 6, windowSec: 30, pauseMin: 1100, pauseMax: 2300, minHits: 8, maxAvgMs: 400, penaltyMs: 700 },
+  { level: 7, windowSec: 30, pauseMin: 1000, pauseMax: 2200, minHits: 9, maxAvgMs: 370, penaltyMs: 700 },
+  { level: 8, windowSec: 30, pauseMin: 1000, pauseMax: 2000, minHits: 9, maxAvgMs: 345, penaltyMs: 700 },
+  { level: 9, windowSec: 30, pauseMin: 900, pauseMax: 1900, minHits: 10, maxAvgMs: 325, penaltyMs: 700 },
 ];
-
-export const SIGNAL_PENALTY_MS = 500;
 
 /** Grundrechnen: Aufgabenanzahl, min. richtige Antworten */
 export const GRUNDRECHNEN_LEVELS = [

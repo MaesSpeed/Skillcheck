@@ -12,8 +12,9 @@ import {
   LEVEL_LIST_HINTS,
   STUFEN,
   stufeForLevel,
-  SIGNAL_PENALTY_MS,
 } from './config/levels.js';
+import { renderSegmentBar } from './lib/segments.js';
+import { renderStartSignalOverlay, START_SIGNAL_TOTAL_MS } from './lib/startSignal.js';
 import {
   loadProgress,
   saveProgress,
@@ -33,6 +34,8 @@ const state = {
   modal: null,
   game: null,
   result: null,
+  startSignalActive: false,
+  startSignalDone: false,
 };
 
 function navigate(route, opts = {}) {
@@ -267,6 +270,9 @@ function openLevelModal(gameId) {
 }
 
 function startGame(gameId, level) {
+  state.startSignalActive = true;
+  state.startSignalDone = false;
+  state._startSignalScheduled = false;
   if (gameId === 'signal') {
     state.game = createSignalGame(level);
     navigate('signal');
@@ -276,6 +282,23 @@ function startGame(gameId, level) {
   }
 }
 
+function statLine(count, label, bad) {
+  const numCls = bad && count > 0 ? 'num num--bad' : 'num';
+  return `<div><span class="${numCls}">${count}</span>x ${label}</div>`;
+}
+
+function scheduleStartSignal(onReady) {
+  if (state._startSignalScheduled) return;
+  state._startSignalScheduled = true;
+  if (state._startSignalTimer) clearTimeout(state._startSignalTimer);
+  state._startSignalTimer = setTimeout(() => {
+    state.startSignalActive = false;
+    state.startSignalDone = true;
+    state._startSignalScheduled = false;
+    onReady();
+  }, START_SIGNAL_TOTAL_MS);
+}
+
 /* ——— Signal ——— */
 function createSignalGame(level) {
   const cfg = SIGNAL_LEVELS[level - 1];
@@ -283,13 +306,31 @@ function createSignalGame(level) {
     type: 'signal',
     level,
     cfg,
-    round: 0,
+    phase: 'idle',
     times: [],
     falseStarts: 0,
-    penalties: 0,
-    phase: 'idle',
-    listeners: [],
+    segments: [],
+    lastMs: null,
+    fingerDown: false,
+    showPenaltyPill: false,
+    ripple: false,
+    timerPct: 100,
+    timerSec: cfg.windowSec,
+    windowEndsAt: 0,
+    overtimeUntil: 0,
   };
+}
+
+function signalAvgHitsOnly(g) {
+  if (!g.times.length) return null;
+  return Math.round(g.times.reduce((a, b) => a + b, 0) / g.times.length);
+}
+
+function signalAvgScored(g) {
+  const n = g.times.length + g.falseStarts;
+  if (!n) return null;
+  const sum = g.times.reduce((a, b) => a + b, 0) + g.falseStarts * g.cfg.penaltyMs;
+  return Math.round(sum / n);
 }
 
 function renderSignal() {
@@ -298,37 +339,33 @@ function renderSignal() {
   const stufeLabel = STUFEN[stufe].label.toUpperCase();
   const hits = g.times.length;
   const falsch = g.falseStarts;
-  const avg =
-    g.times.length > 0
-      ? Math.round(g.times.reduce((a, b) => a + b, 0) / g.times.length + g.penalties * SIGNAL_PENALTY_MS)
-      : 0;
-
-  const dashes = Array.from({ length: g.cfg.rounds }, (_, i) => {
-    let cls = 'progress-dash';
-    if (i < g.round) cls += g._roundMiss?.[i] ? ' miss' : ' done';
-    return `<div class="${cls}"></div>`;
-  }).join('');
+  const avgHits = signalAvgHitsOnly(g);
 
   let circleContent = 'Warte …';
   let circleCls = 'signal-circle wait';
   if (g.phase === 'active') {
-    circleCls = 'signal-circle active';
+    circleCls = `signal-circle active${g.ripple ? ' ripple' : ''}`;
     circleContent = '';
   } else if (g.phase === 'shown' && g.lastMs != null) {
     circleCls = 'signal-circle active';
     circleContent = `<span class="time-ms">${g.lastMs} ms</span>`;
   } else if (g.phase === 'early') {
-    circleCls = 'signal-circle too-early wait';
+    circleCls = 'signal-circle wait shake';
     circleContent = '';
   }
 
-  const hint =
-    g.phase === 'early'
-      ? '<p class="signal-hint red">Zu früh</p>'
-      : '<p class="signal-hint">Blau? Irgendwo tippen.</p>';
+  const earlyHint = g.phase === 'early' ? '<p class="signal-hint signal-hint--early">Zu früh</p>' : '';
+
+  const avgPill =
+    avgHits != null
+      ? `<span class="signal-pill">Ø <span class="num">${avgHits}</span> ms</span>`
+      : `<span class="signal-pill signal-pill--muted">Ø <span class="num">–</span> ms</span>`;
+  const penaltyPillCls = g.showPenaltyPill ? 'signal-pill signal-pill--penalty' : 'signal-pill signal-pill--muted';
+
+  const timerLabel = g.timerSec ?? g.cfg.windowSec;
 
   return `
-    <div class="screen game-screen" data-screen="signal">
+    <div class="screen game-screen signal-screen" data-screen="signal" id="signal-screen">
       <div class="game-top">
         <button type="button" class="btn-close" id="close-game" aria-label="Schließen">×</button>
         <div class="game-top-center">
@@ -338,64 +375,85 @@ function renderSignal() {
             <span class="badge badge-stufe ${stufe}">${stufeLabel}</span>
           </div>
         </div>
+      </div>
+      <div class="game-progress-row">
+        ${renderSegmentBar(g.segments)}
         <div class="game-stats">
-          <div><span class="num">${hits}</span> Treffer</div>
-          <div><span class="num">${falsch}</span> falsch</div>
-          ${avg > 0 ? `<div>Ø <span class="num">${avg}</span> ms</div>` : '<div>+ Strafzeit</div>'}
+          ${statLine(hits, 'Treffer', false)}
+          ${statLine(falsch, 'falsch', true)}
         </div>
       </div>
-      <div class="progress-dashes">${dashes}</div>
-      <div class="signal-area" id="signal-tap">
-        <div class="penalty-toast ${g.showPenalty ? 'show' : ''}">+ 0,5 s Strafzeit</div>
-        <div class="${circleCls}" id="signal-circle">${circleContent}</div>
-        ${hint}
+      <div class="signal-pills">
+        ${avgPill}
+        <span class="${penaltyPillCls}">+ Strafzeit</span>
       </div>
+      ${earlyHint}
+      <div class="${circleCls}" id="signal-circle">${circleContent}</div>
     </div>
-    <div class="timer-bar" aria-hidden="true"><div class="timer-bar__fill" id="signal-timer-fill" style="transform: scaleX(${(g.timerPct ?? 100) / 100})"></div></div>`;
+    <div class="timer-bar" aria-hidden="true">
+      <div class="timer-bar__fill" id="signal-timer-fill" style="transform: scaleX(${(g.timerPct ?? 100) / 100})"></div>
+      <span class="timer-bar__label">${timerLabel} s</span>
+    </div>`;
 }
 
-function bindSignal(root) {
+function bindSignal() {
   const g = state.game;
-  g._roundMiss = g._roundMiss || [];
-  if (!g._listenersBound) {
-    g._listenersBound = true;
-    root.querySelector('#close-game')?.addEventListener('click', () => {
-      cleanupSignal();
-      navigate('auswahl');
-    });
-    root.querySelector('#signal-tap')?.addEventListener('click', onSignalTap);
+  if (state.startSignalActive) {
+    scheduleStartSignal(() => render());
+    return;
   }
-  if (!g._started) {
-    g._started = true;
-    queueSignalRound();
+  if (!g._windowStarted) {
+    g._windowStarted = true;
+    beginSignalWindow();
   }
 }
 
 function cleanupSignal() {
   const g = state.game;
   if (g?._timeout) clearTimeout(g._timeout);
+  if (g?._shownTimeout) clearTimeout(g._shownTimeout);
+  if (g?._earlyTimeout) clearTimeout(g._earlyTimeout);
   if (g?._timerRaf) cancelAnimationFrame(g._timerRaf);
+  if (state._startSignalTimer) clearTimeout(state._startSignalTimer);
 }
 
-function updateSignalTimerDom() {
-  const el = document.getElementById('signal-timer-fill');
-  if (el && state.game) {
-    el.style.transform = `scaleX(${(state.game.timerPct ?? 100) / 100})`;
-  }
-}
-
-function startSignalRoundTimer() {
+function beginSignalWindow() {
   const g = state.game;
-  const duration = 10000;
-  g.roundEndsAt = performance.now() + duration;
+  const duration = g.cfg.windowSec * 1000;
+  g.windowEndsAt = performance.now() + duration;
+  g.overtimeUntil = 0;
   g.timerPct = 100;
+  g.timerSec = g.cfg.windowSec;
+  startSignalWindowTimer();
+  queueSignalCircle();
+}
+
+function startSignalWindowTimer() {
+  const g = state.game;
+  const duration = g.cfg.windowSec * 1000;
   const tick = () => {
     if (!state.game || state.game !== g) return;
-    const left = g.roundEndsAt - performance.now();
+    const now = performance.now();
+    let endAt = g.windowEndsAt;
+    if (g.overtimeUntil) endAt = g.overtimeUntil;
+    const left = endAt - now;
     g.timerPct = Math.max(0, (left / duration) * 100);
-    updateSignalTimerDom();
-    if (left <= 0) {
-      handleSignalRoundTimeout();
+    g.timerSec = Math.max(0, Math.ceil(left / 1000));
+    const fill = document.getElementById('signal-timer-fill');
+    const label = document.querySelector('.timer-bar__label');
+    if (fill) fill.style.transform = `scaleX(${g.timerPct / 100})`;
+    if (label) label.textContent = `${g.timerSec} s`;
+    if (left <= 0 && !g.overtimeUntil) {
+      if (g.phase === 'active') {
+        g.overtimeUntil = now + 1000;
+        g.timerSec = 0;
+      } else if (g.phase !== 'shown' && g.phase !== 'early') {
+        finishSignal();
+        return;
+      }
+    }
+    if (g.overtimeUntil && now >= g.overtimeUntil) {
+      finishSignal();
       return;
     }
     g._timerRaf = requestAnimationFrame(tick);
@@ -403,100 +461,101 @@ function startSignalRoundTimer() {
   g._timerRaf = requestAnimationFrame(tick);
 }
 
-function stopSignalRoundTimer() {
-  const g = state.game;
-  if (g?._timerRaf) cancelAnimationFrame(g._timerRaf);
+function signalWindowOpen(g) {
+  const now = performance.now();
+  if (g.overtimeUntil) return now < g.overtimeUntil;
+  return now < g.windowEndsAt || g.phase === 'active';
 }
 
-function handleSignalRoundTimeout() {
+function queueSignalCircle() {
   const g = state.game;
-  if (!g || g.phase === 'shown') return;
-  stopSignalRoundTimer();
-  if (g.phase === 'active') {
-    g.falseStarts += 1;
-    g._roundMiss[g.round] = true;
-  }
-  g.round += 1;
-  queueSignalRound();
-}
-
-function queueSignalRound() {
-  const g = state.game;
-  if (g.round >= g.cfg.rounds) {
+  if (!signalWindowOpen(g) && g.phase !== 'active') {
     finishSignal();
     return;
   }
+  if (g._timeout) clearTimeout(g._timeout);
   g.phase = 'wait';
   g.lastMs = null;
-  g.showPenalty = false;
+  g.ripple = false;
   render();
-  startSignalRoundTimer();
   const pause = g.cfg.pauseMin + Math.random() * (g.cfg.pauseMax - g.cfg.pauseMin);
   g._timeout = setTimeout(() => {
+    if (!state.game || state.game !== g) return;
+    if (!signalWindowOpen(g) && !g.overtimeUntil) {
+      finishSignal();
+      return;
+    }
+    if (performance.now() >= g.windowEndsAt && !g.overtimeUntil && g.phase !== 'active') {
+      finishSignal();
+      return;
+    }
     g.phase = 'active';
     g._activatedAt = performance.now();
+    if (g.fingerDown) {
+      handleSignalEarlyStart();
+      return;
+    }
     render();
-    reattachSignalUi();
   }, pause);
 }
 
-function reattachSignalUi() {
-  const root = app.querySelector('[data-screen="signal"]')?.parentElement === app ? app : app;
-  const screen = app.querySelector('[data-screen="signal"]');
-  if (!screen) return;
-  screen.querySelector('#close-game')?.addEventListener('click', () => {
-    cleanupSignal();
-    navigate('auswahl');
-  });
-  screen.querySelector('#signal-tap')?.addEventListener('click', onSignalTap);
+function handleSignalEarlyStart() {
+  const g = state.game;
+  if (g._timeout) clearTimeout(g._timeout);
+  g.falseStarts += 1;
+  g.segments.push('bad');
+  g.showPenaltyPill = true;
+  g.phase = 'early';
+  g.lastMs = null;
+  render();
+  if (g._earlyTimeout) clearTimeout(g._earlyTimeout);
+  g._earlyTimeout = setTimeout(() => {
+    g.showPenaltyPill = false;
+    if (!state.game || state.game !== g) return;
+    if (!signalWindowOpen(g)) {
+      finishSignal();
+      return;
+    }
+    queueSignalCircle();
+  }, 750);
 }
 
-function onSignalTap() {
+function onSignalPointerDown(e) {
   const g = state.game;
+  if (!g || g.type !== 'signal' || state.startSignalActive) return;
+  if (e.target.closest('#close-game')) return;
+  if (g.phase === 'shown' || g.phase === 'early') return;
+
   if (g.phase === 'wait') {
-    g.phase = 'early';
-    g.falseStarts += 1;
-    g.penalties += 1;
-    g.showPenalty = true;
-    g._roundMiss[g.round] = true;
-    render();
-    reattachSignalUi();
-    setTimeout(() => {
-      g.showPenalty = false;
-      stopSignalRoundTimer();
-      g.round += 1;
-      queueSignalRound();
-    }, 900);
+    handleSignalEarlyStart();
     return;
   }
   if (g.phase === 'active') {
-    stopSignalRoundTimer();
+    if (g._timeout) clearTimeout(g._timeout);
     const ms = Math.round(performance.now() - g._activatedAt);
     g.lastMs = ms;
     g.times.push(ms);
+    g.segments.push('ok');
     g.phase = 'shown';
-    g._roundMiss[g.round] = false;
+    g.ripple = true;
     render();
-    reattachSignalUi();
-    setTimeout(() => {
-      g.round += 1;
-      queueSignalRound();
-    }, 700);
+    if (g._shownTimeout) clearTimeout(g._shownTimeout);
+    g._shownTimeout = setTimeout(() => {
+      if (!state.game || state.game !== g) return;
+      if (!signalWindowOpen(g)) {
+        finishSignal();
+        return;
+      }
+      queueSignalCircle();
+    }, 350);
   }
 }
 
 function finishSignal() {
-  stopSignalRoundTimer();
   cleanupSignal();
   const g = state.game;
-  const avgRaw =
-    g.times.length > 0 ? g.times.reduce((a, b) => a + b, 0) / g.times.length : 9999;
-  const avg = Math.round(avgRaw + g.penalties * SIGNAL_PENALTY_MS);
-  const passed =
-    g.round >= g.cfg.rounds &&
-    g.falseStarts <= g.cfg.maxFalse &&
-    g.times.length > 0 &&
-    avg <= g.cfg.maxAvgMs;
+  const avg = signalAvgScored(g) ?? 9999;
+  const passed = g.times.length >= g.cfg.minHits && avg <= g.cfg.maxAvgMs;
 
   state.result = {
     gameId: 'signal',
@@ -505,7 +564,6 @@ function finishSignal() {
     avgMs: avg,
     hits: g.times.length,
     falsch: g.falseStarts,
-    penalties: g.penalties,
   };
   if (passed) {
     state.progress = markLevelPassed('signal', g.level, state.progress);
@@ -525,6 +583,7 @@ function createGrundrechnenGame(level) {
     cfg,
     correct: 0,
     wrong: 0,
+    segments: [],
     taskIndex: 0,
     input: '',
     feedback: null,
@@ -569,9 +628,12 @@ function renderGrundrechnen() {
             <span class="badge badge-stufe ${stufe}">${STUFEN[stufe].label.toUpperCase()}</span>
           </div>
         </div>
+      </div>
+      <div class="game-progress-row">
+        ${renderSegmentBar(g.segments)}
         <div class="game-stats">
-          <div><span class="num">${g.correct}</span> richtig</div>
-          <div><span class="num">${g.wrong}</span> falsch</div>
+          ${statLine(g.correct, 'richtig', false)}
+          ${statLine(g.wrong, 'falsch', true)}
         </div>
       </div>
       <div class="math-area">
@@ -591,31 +653,31 @@ function renderGrundrechnen() {
     </div>`;
 }
 
-function bindGrundrechnen(root) {
-  root.querySelector('#close-game')?.addEventListener('click', () => navigate('auswahl'));
-  root.querySelector('#numpad')?.addEventListener('click', (e) => {
-    const btn = e.target.closest('button');
-    if (!btn) return;
-    const g = state.game;
-    if (g.showingWrong) return;
-    if (btn.dataset.action === 'back') {
-      g.input = g.input.slice(0, -1);
-      render();
-      bindGrundrechnen(app.querySelector('[data-screen="grundrechnen"]'));
-      return;
-    }
-    const d = btn.dataset.digit;
-    if (!d) return;
-    if (d === ',' && !g.currentTask.answerStr.includes(',')) return;
-    if (g.input.length >= g.currentTask.answerStr.length) return;
-    g.input += d;
-    if (g.input.length === g.currentTask.answerStr.length) {
-      checkGrundrechnenAnswer();
-    } else {
-      render();
-      bindGrundrechnen(app.querySelector('[data-screen="grundrechnen"]'));
-    }
-  });
+function bindGrundrechnen() {
+  if (state.startSignalActive) {
+    scheduleStartSignal(() => render());
+  }
+}
+
+function handleNumpadPointer(btn) {
+  const g = state.game;
+  if (!g || g.type !== 'grundrechnen' || state.startSignalActive) return;
+  if (g.showingWrong) return;
+  if (btn.dataset.action === 'back') {
+    g.input = g.input.slice(0, -1);
+    render();
+    return;
+  }
+  const d = btn.dataset.digit;
+  if (!d) return;
+  if (d === ',' && !g.currentTask.answerStr.includes(',')) return;
+  if (g.input.length >= g.currentTask.answerStr.length) return;
+  g.input += d;
+  if (g.input.length === g.currentTask.answerStr.length) {
+    checkGrundrechnenAnswer();
+  } else {
+    render();
+  }
 }
 
 function checkGrundrechnenAnswer() {
@@ -623,20 +685,25 @@ function checkGrundrechnenAnswer() {
   const ok = g.input === g.currentTask.answerStr;
   if (ok) {
     g.correct += 1;
+    g.segments.push('ok');
     g._lastSolved = `${g.currentTask.text} = ${g.currentTask.answer}`;
     g.feedback = 'ok';
     g.showingWrong = false;
     render();
-    bindGrundrechnen(app.querySelector('[data-screen="grundrechnen"]'));
     setTimeout(nextGrundrechnenTask, 500);
   } else {
     g.wrong += 1;
+    g.segments.push('bad');
     g._lastWrongLine = `${g.currentTask.text} = ${g.currentTask.answer}`;
     g.feedback = 'bad';
     g.showingWrong = true;
     render();
-    bindGrundrechnen(app.querySelector('[data-screen="grundrechnen"]'));
-    setTimeout(() => finishGrundrechnen(), 800);
+    setTimeout(() => {
+      g.showingWrong = false;
+      g.feedback = null;
+      g.input = '';
+      nextGrundrechnenTask();
+    }, 800);
   }
 }
 
@@ -651,12 +718,11 @@ function nextGrundrechnenTask() {
   }
   g.currentTask = generateTask(g.cfg);
   render();
-  bindGrundrechnen(app.querySelector('[data-screen="grundrechnen"]'));
 }
 
 function finishGrundrechnen() {
   const g = state.game;
-  const passed = g.correct >= g.cfg.minCorrect && g.wrong === 0;
+  const passed = g.correct >= g.cfg.minCorrect;
   state.result = {
     gameId: 'grundrechnen',
     level: g.level,
@@ -694,12 +760,7 @@ function renderErgebnis() {
 
   if (r.gameId === 'signal') {
     const onlyHits = r.falsch === 0 ? 'nur Treffer' : '';
-    const detail = [
-      r.hits > 0 ? `${r.hits} Treffer · ${r.falsch} falsch` : '',
-      r.penalties > 0 ? `Frühstart: + 0,5 s Strafzeit` : '',
-    ]
-      .filter(Boolean)
-      .join('<br/>');
+    const detail = r.hits > 0 || r.falsch > 0 ? `${r.hits}x Treffer · ${r.falsch}x falsch` : '';
 
     return `
       <div class="screen result-screen" data-screen="ergebnis">
@@ -731,7 +792,7 @@ function renderErgebnis() {
       <p class="result-label">ERGEBNIS</p>
       <p class="result-big">${r.correct}</p>
       <p class="result-sub">richtig</p>
-      <p class="result-detail">${r.wrong} falsch</p>
+      <p class="result-detail">${r.correct}x richtig · ${r.wrong}x falsch</p>
       <div class="progress-card progress-card--glass ${r.passed ? 'progress-card--pass' : 'progress-card--fail'}">
         <p class="progress-card__status ${r.passed ? 'success' : 'fail'}">${r.passed ? 'GESCHAFFT' : 'NICHT GESCHAFFT'}</p>
         <p class="progress-card__levels">
@@ -784,6 +845,12 @@ function render() {
       html = renderSpielmodus();
   }
   if (state.modal) html += renderLevelModal(state.modal);
+  if (
+    state.startSignalActive &&
+    (state.route === 'signal' || state.route === 'grundrechnen')
+  ) {
+    html += renderStartSignalOverlay();
+  }
   app.innerHTML = html;
 
   const screen = app.querySelector('.screen');
@@ -796,10 +863,10 @@ function render() {
       bindAuswahl(app);
       break;
     case 'signal':
-      bindSignal(app);
+      bindSignal();
       break;
     case 'grundrechnen':
-      bindGrundrechnen(app);
+      bindGrundrechnen();
       break;
     case 'ergebnis':
       bindErgebnis(app);
@@ -815,7 +882,55 @@ function registerSW() {
   }
 }
 
-window.__skillcheck = { state, navigate, render, startGame };
+function initDelegatedBindings() {
+  if (state._delegated) return;
+  state._delegated = true;
 
+  app.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.target.closest('#close-game')) {
+        e.preventDefault();
+        if (state.route === 'signal') cleanupSignal();
+        state.game = null;
+        state.startSignalActive = false;
+        navigate('auswahl');
+        return;
+      }
+
+      if (state.route === 'signal' && state.game?.type === 'signal') {
+        state.game.fingerDown = true;
+        onSignalPointerDown(e);
+        return;
+      }
+
+      if (state.route === 'grundrechnen') {
+        const btn = e.target.closest('#numpad button');
+        if (!btn) return;
+        e.preventDefault();
+        handleNumpadPointer(btn);
+      }
+    },
+    { passive: false }
+  );
+
+  const clearFinger = () => {
+    if (state.game?.type === 'signal') state.game.fingerDown = false;
+  };
+  app.addEventListener('pointerup', clearFinger);
+  app.addEventListener('pointercancel', clearFinger);
+}
+
+window.__skillcheck = {
+  state,
+  navigate,
+  render,
+  startGame,
+  beginSignalWindow,
+  finishSignal,
+  onSignalPointerDown,
+};
+
+initDelegatedBindings();
 render();
 registerSW();
