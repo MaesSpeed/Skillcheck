@@ -8,6 +8,7 @@ import {
   GAMES,
   LOCKED_GAMES,
   SIGNAL_LEVELS,
+  SIGNALWAHL_LEVELS,
   GRUNDRECHNEN_LEVELS,
   RECHENKETTEN_LEVELS,
   TRINKGELD_LEVELS,
@@ -29,6 +30,13 @@ import {
 import { lockIcon, checkIcon, gameIcon } from './lib/icons.js';
 import { generateTask } from './games/mathGen.js';
 import { generateTrinkgeldTask, formatPayEuro } from './games/trinkgeldGen.js';
+import {
+  pickNextSignal,
+  noteSignal,
+  KIND_DISTRACT,
+  TARGET_LEFT,
+  TARGET_RIGHT,
+} from './games/signalwahlGen.js';
 
 const app = document.getElementById('app');
 
@@ -92,7 +100,11 @@ function bindSpielmodus(root) {
 /* ——— Auswahl ——— */
 function sections() {
   return [
-    { key: 'reaktion', label: 'REAKTION', games: ['signal', ...LOCKED_GAMES.filter((g) => g.section === 'reaktion')] },
+    {
+      key: 'reaktion',
+      label: 'REAKTION',
+      games: ['signal', 'signalwahl', ...LOCKED_GAMES.filter((g) => g.section === 'reaktion')],
+    },
     {
       key: 'rechnen',
       label: 'RECHNEN',
@@ -106,6 +118,7 @@ function sections() {
 function renderGameRow(gameId) {
   if (
     gameId === 'signal' ||
+    gameId === 'signalwahl' ||
     gameId === 'grundrechnen' ||
     gameId === 'rechenketten' ||
     gameId === 'trinkgeld'
@@ -114,7 +127,7 @@ function renderGameRow(gameId) {
     const lvl = highestPlayableLevel(gameId, state.progress);
     return `
       <div class="game-row" data-game="${gameId}" data-testid="row-${gameId}">
-        <div class="game-row__icon">${gameIcon(gameId === 'signal' ? 'signal' : 'math')}</div>
+        <div class="game-row__icon">${gameIcon(gameId === 'signal' || gameId === 'signalwahl' ? 'signal' : 'math')}</div>
         <div class="game-row__text">
           <div class="game-row__title">${g.name}</div>
           <div class="game-row__subtitle">${g.subtitle}</div>
@@ -285,6 +298,9 @@ function startGame(gameId, level) {
   if (gameId === 'signal') {
     state.game = createSignalGame(level);
     navigate('signal');
+  } else if (gameId === 'signalwahl') {
+    state.game = createSignalwahlGame(level);
+    navigate('signalwahl');
   } else if (gameId === 'rechenketten') {
     state.game = createRechenkettenGame(level);
     navigate('rechenketten');
@@ -582,6 +598,456 @@ function finishSignal() {
   };
   if (passed) {
     state.progress = markLevelPassed('signal', g.level, state.progress);
+  } else {
+    saveProgress(state.progress);
+  }
+  state.game = null;
+  navigate('ergebnis', { result: state.result });
+}
+
+/* ——— Signalwahl ——— */
+function createSignalwahlGame(level) {
+  const cfg = SIGNALWAHL_LEVELS[level - 1];
+  return {
+    type: 'signalwahl',
+    level,
+    cfg,
+    phase: 'idle',
+    times: [],
+    falseStarts: 0,
+    segments: [],
+    lastMs: null,
+    showPenaltyPill: false,
+    ripple: false,
+    timerPct: 100,
+    timerSec: cfg.windowSec,
+    windowEndsAt: 0,
+    overtimeUntil: 0,
+    currentSignal: null,
+    genState: { lastTargets: [] },
+    fieldLit: null,
+    fieldBad: null,
+    feedbackKind: '',
+    hintVisible: true,
+    hintFade: false,
+    inputLocked: false,
+  };
+}
+
+function signalwahlAvgHitsOnly(g) {
+  if (!g.times.length) return null;
+  return Math.round(g.times.reduce((a, b) => a + b, 0) / g.times.length);
+}
+
+function signalwahlAvgScored(g) {
+  const n = g.times.length + g.falseStarts;
+  if (!n) return null;
+  const sum = g.times.reduce((a, b) => a + b, 0) + g.falseStarts * g.cfg.penaltyMs;
+  return Math.round(sum / n);
+}
+
+function dismissSignalwahlHint(g) {
+  if (!g.hintVisible || g.hintFade) return;
+  g.hintFade = true;
+  if (g._hintTimeout) clearTimeout(g._hintTimeout);
+  g._hintTimeout = setTimeout(() => {
+    g.hintVisible = false;
+    g.hintFade = false;
+    if (state.game === g) render();
+  }, 400);
+}
+
+function signalwahlGlowStyle(color) {
+  return color ? `--sw-color:${color};--sw-glow:${color}` : '';
+}
+
+function renderSignalwahlOrb(g) {
+  const sig = g.currentSignal;
+  const color = sig?.color;
+  if (g.phase === 'wait' || g.phase === 'idle') {
+    return {
+      cls: 'signalwahl-orb wait',
+      content: '',
+      glow: false,
+      style: '',
+    };
+  }
+  if (g.phase === 'active' && sig) {
+    return {
+      cls: 'signalwahl-orb active',
+      content: '',
+      glow: true,
+      style: signalwahlGlowStyle(color),
+    };
+  }
+  if (g.phase === 'hit' && g.lastMs != null) {
+    return {
+      cls: `signalwahl-orb active${g.ripple ? ' signalwahl-orb--ripple' : ''}`,
+      content: `<span class="sw-hit-check" style="color:${color}">✓</span><span class="time-ms">${g.lastMs} ms</span>`,
+      glow: true,
+      style: signalwahlGlowStyle(color),
+    };
+  }
+  if (g.phase === 'error' || g.phase === 'early') {
+    const label =
+      g.feedbackKind === 'slow'
+        ? 'zu langsam'
+        : g.feedbackKind === 'early'
+          ? 'Zu früh'
+          : 'falsch';
+    return {
+      cls: 'signalwahl-orb error shake',
+      content: `<span class="sw-err-label">${label}</span><span class="sw-err-x">✕</span><span class="sw-err-penalty">+ Strafzeit</span>`,
+      glow: true,
+      style: '--sw-color:var(--segment-bad);--sw-glow:var(--segment-bad)',
+    };
+  }
+  return { cls: 'signalwahl-orb wait', content: '', glow: false, style: '' };
+}
+
+function renderSignalwahl() {
+  const g = state.game;
+  const stufe = stufeForLevel(g.level);
+  const stufeLabel = STUFEN[stufe].label.toUpperCase();
+  const hits = g.times.length;
+  const falsch = g.falseStarts;
+  const avgHits = signalwahlAvgHitsOnly(g);
+  const orb = renderSignalwahlOrb(g);
+
+  const avgPill =
+    avgHits != null
+      ? `<span class="signal-pill">Ø <span class="num">${avgHits}</span> ms</span>`
+      : `<span class="signal-pill signal-pill--muted">Ø <span class="num">–</span> ms</span>`;
+  const penaltyPillCls = g.showPenaltyPill ? 'signal-pill signal-pill--penalty' : 'signal-pill signal-pill--muted';
+
+  const hintHidden = !g.hintVisible && !g.hintFade;
+  const hintCls = `signalwahl-hint${g.hintFade ? ' signalwahl-hint--fade' : ''}${hintHidden ? ' signalwahl-hint--gone' : ''}`;
+  const hintHtml = !hintHidden
+    ? `<p class="${hintCls}" data-testid="sw-hint"><span class="dot dot--orange">●</span> Orange links · <span class="dot dot--blue">●</span> Blau rechts</p>`
+    : '';
+
+  const leftCls = ['signalwahl-field', 'signalwahl-field--left'];
+  const rightCls = ['signalwahl-field', 'signalwahl-field--right'];
+  if (g.fieldLit === TARGET_LEFT) leftCls.push('signalwahl-field--lit');
+  if (g.fieldLit === TARGET_RIGHT) rightCls.push('signalwahl-field--lit');
+  if (g.fieldBad === TARGET_LEFT) leftCls.push('signalwahl-field--bad');
+  if (g.fieldBad === TARGET_RIGHT) rightCls.push('signalwahl-field--bad');
+
+  const litStyle = (side) => {
+    if (g.fieldLit !== side || !g.currentSignal) return '';
+    return `style="${signalwahlGlowStyle(g.currentSignal.color)}"`;
+  };
+  const badStyle = (side) => (g.fieldBad === side ? 'style="--sw-color:var(--segment-bad)"' : '');
+
+  const screenGlow = orb.glow ? ' signalwahl-screen--glow' : '';
+  const timerLabel = g.timerSec ?? g.cfg.windowSec;
+
+  return `
+    <div class="screen game-screen signalwahl-screen${screenGlow}" data-screen="signalwahl" id="signalwahl-screen" style="${orb.style}">
+      <div class="signalwahl-edge-glow" aria-hidden="true"></div>
+      <div class="game-top">
+        <button type="button" class="btn-close" id="close-game" aria-label="Schließen">×</button>
+        <div class="game-top-center">
+          <div class="game-name">Signalwahl</div>
+          <div class="game-badges">
+            <span class="badge badge-level">LEVEL ${g.level}</span>
+            <span class="badge badge-stufe ${stufe}">${stufeLabel}</span>
+          </div>
+        </div>
+      </div>
+      <div class="game-progress-row">
+        ${renderSegmentBar(g.segments)}
+        <div class="game-stats">
+          ${statLine(hits, 'Treffer', false)}
+          ${statLine(falsch, 'falsch', true)}
+        </div>
+      </div>
+      <div class="signal-pills">
+        ${avgPill}
+        <span class="${penaltyPillCls}">+ Strafzeit</span>
+      </div>
+      <div class="${orb.cls}" id="signalwahl-orb">${orb.content}</div>
+      ${hintHtml}
+      <div class="signalwahl-fields">
+        <button type="button" class="${leftCls.join(' ')}" data-sw-side="left" data-testid="sw-left" ${litStyle(TARGET_LEFT)} ${badStyle(TARGET_LEFT)}>
+          <span class="signalwahl-chevron" aria-hidden="true">‹</span>
+        </button>
+        <button type="button" class="${rightCls.join(' ')}" data-sw-side="right" data-testid="sw-right" ${litStyle(TARGET_RIGHT)} ${badStyle(TARGET_RIGHT)}>
+          <span class="signalwahl-chevron" aria-hidden="true">›</span>
+        </button>
+      </div>
+    </div>
+    <div class="timer-bar" aria-hidden="true">
+      <div class="timer-bar__fill" id="signalwahl-timer-fill" style="transform: scaleX(${(g.timerPct ?? 100) / 100})"></div>
+      <span class="timer-bar__label">${timerLabel} s</span>
+    </div>`;
+}
+
+function bindSignalwahl() {
+  const g = state.game;
+  if (state.startSignalActive) {
+    scheduleStartSignal(() => render());
+    return;
+  }
+  if (!g._windowStarted) {
+    g._windowStarted = true;
+    if (!g._hintTimeout) {
+      g._hintTimeout = setTimeout(() => dismissSignalwahlHint(g), 2000);
+    }
+    beginSignalwahlWindow();
+  }
+}
+
+function cleanupSignalwahl() {
+  const g = state.game;
+  if (g?._timeout) clearTimeout(g._timeout);
+  if (g?._signalTimeout) clearTimeout(g._signalTimeout);
+  if (g?._feedbackTimeout) clearTimeout(g._feedbackTimeout);
+  if (g?._hintTimeout) clearTimeout(g._hintTimeout);
+  if (g?._timerRaf) cancelAnimationFrame(g._timerRaf);
+  if (state._startSignalTimer) clearTimeout(state._startSignalTimer);
+}
+
+function beginSignalwahlWindow() {
+  const g = state.game;
+  const duration = g.cfg.windowSec * 1000;
+  g.windowEndsAt = performance.now() + duration;
+  g.overtimeUntil = 0;
+  g.timerPct = 100;
+  g.timerSec = g.cfg.windowSec;
+  startSignalwahlWindowTimer();
+  queueSignalwahlPause();
+}
+
+function startSignalwahlWindowTimer() {
+  const g = state.game;
+  const duration = g.cfg.windowSec * 1000;
+  const tick = () => {
+    if (!state.game || state.game !== g) return;
+    const now = performance.now();
+    let endAt = g.windowEndsAt;
+    if (g.overtimeUntil) endAt = g.overtimeUntil;
+    const left = endAt - now;
+    g.timerPct = Math.max(0, (left / duration) * 100);
+    g.timerSec = Math.max(0, Math.ceil(left / 1000));
+    const fill = document.getElementById('signalwahl-timer-fill');
+    const label = document.querySelector('.timer-bar__label');
+    if (fill) fill.style.transform = `scaleX(${g.timerPct / 100})`;
+    if (label) label.textContent = `${g.timerSec} s`;
+    if (left <= 0 && !g.overtimeUntil) {
+      if (g.phase === 'active' || g.phase === 'hit' || g.phase === 'error' || g.phase === 'early') {
+        g.overtimeUntil = now + 1200;
+        g.timerSec = 0;
+      } else if (g.phase === 'wait') {
+        finishSignalwahl();
+        return;
+      }
+    }
+    if (g.overtimeUntil && now >= g.overtimeUntil) {
+      finishSignalwahl();
+      return;
+    }
+    g._timerRaf = requestAnimationFrame(tick);
+  };
+  g._timerRaf = requestAnimationFrame(tick);
+}
+
+function signalwahlWindowOpen(g) {
+  const now = performance.now();
+  if (g.overtimeUntil) return now < g.overtimeUntil;
+  return now < g.windowEndsAt;
+}
+
+function signalwahlBusyPhase(g) {
+  return g.phase === 'active' || g.phase === 'hit' || g.phase === 'error' || g.phase === 'early';
+}
+
+function queueSignalwahlPause() {
+  const g = state.game;
+  if (!signalwahlWindowOpen(g) && !signalwahlBusyPhase(g)) {
+    finishSignalwahl();
+    return;
+  }
+  if (g._timeout) clearTimeout(g._timeout);
+  g.phase = 'wait';
+  g.currentSignal = null;
+  g.fieldLit = null;
+  g.fieldBad = null;
+  g.lastMs = null;
+  g.ripple = false;
+  g.inputLocked = false;
+  render();
+  const pause = g.cfg.pauseMin + Math.random() * (g.cfg.pauseMax - g.cfg.pauseMin);
+  g._timeout = setTimeout(() => {
+    if (!state.game || state.game !== g) return;
+    if (!signalwahlWindowOpen(g) && !g.overtimeUntil) {
+      finishSignalwahl();
+      return;
+    }
+    startSignalwahlSignal();
+  }, pause);
+}
+
+function startSignalwahlSignal() {
+  const g = state.game;
+  const sig = pickNextSignal(g.cfg.distractShare, g.genState);
+  noteSignal(g.genState, sig);
+  g.currentSignal = sig;
+  g.phase = 'active';
+  g._activatedAt = performance.now();
+  g.fieldLit = null;
+  g.fieldBad = null;
+  render();
+
+  const dur = sig.kind === KIND_DISTRACT ? g.cfg.distractMs : g.cfg.reactionMs;
+  if (g._signalTimeout) clearTimeout(g._signalTimeout);
+  g._signalTimeout = setTimeout(() => {
+    if (!state.game || state.game !== g) return;
+    if (g.phase !== 'active') return;
+    if (sig.kind === KIND_DISTRACT) {
+      g.currentSignal = null;
+      queueSignalwahlPause();
+      return;
+    }
+    handleSignalwahlSlow();
+  }, dur);
+}
+
+function vibrateError() {
+  try {
+    navigator.vibrate?.(28);
+  } catch {
+    /* optional */
+  }
+}
+
+function clearSignalwahlTimers(g) {
+  if (g._signalTimeout) clearTimeout(g._signalTimeout);
+  if (g._timeout) clearTimeout(g._timeout);
+}
+
+function handleSignalwahlSlow() {
+  const g = state.game;
+  clearSignalwahlTimers(g);
+  g.falseStarts += 1;
+  g.segments.push('bad');
+  g.showPenaltyPill = true;
+  g.phase = 'error';
+  g.feedbackKind = 'slow';
+  g.inputLocked = true;
+  g.fieldBad = null;
+  vibrateError();
+  render();
+  endSignalwahlFeedback(g.cfg.feedbackErrMs);
+}
+
+function handleSignalwahlWrong(side) {
+  const g = state.game;
+  clearSignalwahlTimers(g);
+  g.falseStarts += 1;
+  g.segments.push('bad');
+  g.showPenaltyPill = true;
+  g.phase = 'error';
+  g.feedbackKind = 'wrong';
+  g.inputLocked = true;
+  g.fieldBad = side;
+  vibrateError();
+  render();
+  endSignalwahlFeedback(g.cfg.feedbackErrMs);
+}
+
+function handleSignalwahlEarly(side) {
+  const g = state.game;
+  clearSignalwahlTimers(g);
+  g.falseStarts += 1;
+  g.segments.push('bad');
+  g.showPenaltyPill = true;
+  g.phase = 'early';
+  g.feedbackKind = 'early';
+  g.currentSignal = null;
+  g.inputLocked = true;
+  g.fieldBad = side;
+  vibrateError();
+  render();
+  endSignalwahlFeedback(g.cfg.feedbackErrMs);
+}
+
+function handleSignalwahlHit(side) {
+  const g = state.game;
+  clearSignalwahlTimers(g);
+  const ms = Math.round(performance.now() - g._activatedAt);
+  g.lastMs = ms;
+  g.times.push(ms);
+  g.segments.push('ok');
+  g.phase = 'hit';
+  g.fieldLit = side;
+  g.ripple = true;
+  g.inputLocked = true;
+  dismissSignalwahlHint(g);
+  render();
+  endSignalwahlFeedback(g.cfg.feedbackHitMs);
+}
+
+function endSignalwahlFeedback(ms) {
+  const g = state.game;
+  if (g._feedbackTimeout) clearTimeout(g._feedbackTimeout);
+  g._feedbackTimeout = setTimeout(() => {
+    g.fieldLit = null;
+    g.fieldBad = null;
+    g.currentSignal = null;
+    g.ripple = false;
+    g.inputLocked = false;
+    if (!state.game || state.game !== g) return;
+    if (!signalwahlWindowOpen(g)) {
+      finishSignalwahl();
+      return;
+    }
+    queueSignalwahlPause();
+  }, ms);
+}
+
+function onSignalwahlFieldPointerDown(side, e) {
+  const g = state.game;
+  if (!g || g.type !== 'signalwahl' || state.startSignalActive) return;
+  if (e?.target?.closest('#close-game')) return;
+  if (g.inputLocked) return;
+  if (g.phase === 'hit' || g.phase === 'error' || g.phase === 'early') return;
+
+  if (g.phase === 'wait') {
+    handleSignalwahlEarly(side);
+    return;
+  }
+
+  if (g.phase !== 'active' || !g.currentSignal) return;
+
+  const sig = g.currentSignal;
+  if (sig.kind === KIND_DISTRACT) {
+    handleSignalwahlWrong(side);
+    return;
+  }
+  if (sig.kind === side) {
+    handleSignalwahlHit(side);
+    return;
+  }
+  handleSignalwahlWrong(side);
+}
+
+function finishSignalwahl() {
+  cleanupSignalwahl();
+  const g = state.game;
+  const avg = signalwahlAvgScored(g) ?? 9999;
+  const passed = g.times.length >= g.cfg.minHits && avg <= g.cfg.maxAvgMs;
+
+  state.result = {
+    gameId: 'signalwahl',
+    level: g.level,
+    passed,
+    avgMs: avg,
+    hits: g.times.length,
+    falsch: g.falseStarts,
+  };
+  if (passed) {
+    state.progress = markLevelPassed('signalwahl', g.level, state.progress);
   } else {
     saveProgress(state.progress);
   }
@@ -1325,7 +1791,7 @@ function renderErgebnis() {
   const next = r.level + 1;
   const levelBar = renderResultLevelBar(r);
 
-  if (r.gameId === 'signal') {
+  if (r.gameId === 'signal' || r.gameId === 'signalwahl') {
     const onlyHits = r.falsch === 0 ? 'nur Treffer' : '';
     const detail = r.hits > 0 || r.falsch > 0 ? `${r.hits}x Treffer · ${r.falsch}x falsch` : '';
 
@@ -1434,6 +1900,9 @@ function render() {
     case 'signal':
       html = renderSignal();
       break;
+    case 'signalwahl':
+      html = renderSignalwahl();
+      break;
     case 'grundrechnen':
       html = renderGrundrechnen();
       break;
@@ -1453,6 +1922,7 @@ function render() {
   if (
     state.startSignalActive &&
     (state.route === 'signal' ||
+      state.route === 'signalwahl' ||
       state.route === 'grundrechnen' ||
       state.route === 'rechenketten' ||
       state.route === 'trinkgeld')
@@ -1472,6 +1942,9 @@ function render() {
       break;
     case 'signal':
       bindSignal();
+      break;
+    case 'signalwahl':
+      bindSignalwahl();
       break;
     case 'grundrechnen':
       bindGrundrechnen();
@@ -1506,6 +1979,7 @@ function initDelegatedBindings() {
       if (e.target.closest('#close-game')) {
         e.preventDefault();
         if (state.route === 'signal') cleanupSignal();
+        if (state.route === 'signalwahl') cleanupSignalwahl();
         if (state.route === 'rechenketten') cleanupRechenketten();
         if (state.route === 'trinkgeld') cleanupTrinkgeld();
         state.game = null;
@@ -1517,6 +1991,14 @@ function initDelegatedBindings() {
       if (state.route === 'signal' && state.game?.type === 'signal') {
         state.game.fingerDown = true;
         onSignalPointerDown(e);
+        return;
+      }
+
+      if (state.route === 'signalwahl') {
+        const field = e.target.closest('[data-sw-side]');
+        if (!field) return;
+        e.preventDefault();
+        onSignalwahlFieldPointerDown(field.dataset.swSide, e);
         return;
       }
 
@@ -1559,6 +2041,13 @@ window.__skillcheck = {
   beginSignalWindow,
   finishSignal,
   onSignalPointerDown,
+  beginSignalwahlWindow,
+  finishSignalwahl,
+  onSignalwahlFieldPointerDown,
+  startSignalwahlSignal,
+  queueSignalwahlPause,
+  signalwahlAvgScored,
+  handleSignalwahlSlow,
   beginRechenkettenLevel,
   finishRechenketten,
   checkKetteAnswer,

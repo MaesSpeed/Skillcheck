@@ -1519,3 +1519,224 @@ html.no-anim .start-signal__ghost {
 .hidden {
   display: none !important;
 }
+
+/* Signalwahl */
+.signalwahl-screen {
+  touch-action: manipulation;
+  min-height: 100dvh;
+}
+
+.signalwahl-edge-glow {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: var(--app-max);
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.signalwahl-screen--glow .signalwahl-edge-glow {
+  opacity: 1;
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--sw-glow, #4f86ff) 82%, transparent),
+    inset 0 0 36px color-mix(in srgb, var(--sw-glow, #4f86ff) 32%, transparent),
+    inset 0 0 72px color-mix(in srgb, var(--sw-glow, #4f86ff) 14%, transparent);
+}
+
+.signalwahl-orb {
+  position: fixed;
+  left: 50%;
+  top: max(44dvh, 310px);
+  transform: translate(-50%, -50%);
+  width: 172px;
+  height: 172px;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  user-select: none;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.signalwahl-orb.wait {
+  border: 1.5px dashed rgba(255, 255, 255, 0.12);
+}
+
+.signalwahl-orb.active {
+  border: 2px solid color-mix(in srgb, var(--sw-color, #4f86ff) 92%, white);
+  background: radial-gradient(
+    circle at 38% 32%,
+    #fff 0%,
+    color-mix(in srgb, var(--sw-color, #4f86ff) 88%, #0a0f1e) 42%,
+    color-mix(in srgb, var(--sw-color, #4f86ff) 72%, transparent) 78%
+  );
+  box-shadow:
+    0 0 52px color-mix(in srgb, var(--sw-color, #4f86ff) 50%, transparent),
+    0 0 110px color-mix(in srgb, var(--sw-color, #4f86ff) 22%, transparent);
+}
+
+.signalwahl-orb.active.signalwahl-orb--ripple::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--sw-color, #4f86ff) 55%, transparent);
+  animation: signalTapRing 0.55s cubic-bezier(0.33, 1, 0.68, 1) forwards;
+}
+
+.signalwahl-orb.error {
+  border: 2px solid var(--segment-bad);
+  background: radial-gradient(
+    circle at 50% 42%,
+    rgba(255, 93, 108, 0.35) 0%,
+    rgba(255, 93, 108, 0.12) 55%,
+    rgba(10, 15, 30, 0.3) 100%
+  );
+  box-shadow:
+    0 0 48px rgba(255, 93, 108, 0.45),
+    0 0 96px rgba(255, 93, 108, 0.18);
+}
+
+.signalwahl-orb.error.shake {
+  animation: signalShake 0.28s ease;
+}
+
+.signalwahl-orb .time-ms {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 26px;
+  font-weight: 600;
+  color: #0a0f1e;
+}
+
+.sw-hit-check {
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.sw-err-label {
+  font-size: 0.75rem;
+  color: var(--segment-bad);
+  font-weight: 600;
+}
+
+.sw-err-x {
+  font-size: 2rem;
+  line-height: 1;
+  color: var(--segment-bad);
+  font-weight: 700;
+}
+
+.sw-err-penalty {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--segment-bad);
+}
+
+.signalwahl-hint {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  top: max(44dvh, 310px);
+  margin-top: 98px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  z-index: 2;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.4s ease;
+  white-space: nowrap;
+}
+
+.signalwahl-hint--fade {
+  opacity: 0;
+}
+
+.signalwahl-hint--gone {
+  display: none;
+}
+
+.signalwahl-hint .dot--orange {
+  color: #ff8a3d;
+}
+
+.signalwahl-hint .dot--blue {
+  color: #4f86ff;
+}
+
+.signalwahl-fields {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(26px + var(--safe-bottom));
+  width: calc(100% - 22px);
+  max-width: var(--app-max);
+  display: flex;
+  gap: 10px;
+  z-index: 3;
+}
+
+.signalwahl-field {
+  flex: 1;
+  height: 32dvh;
+  min-height: 140px;
+  max-height: 32dvh;
+  border-radius: 20px;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.signalwahl-field--left {
+  border-color: rgba(255, 138, 61, 0.42);
+}
+
+.signalwahl-field--right {
+  border-color: rgba(79, 134, 255, 0.42);
+}
+
+.signalwahl-chevron {
+  font-size: 1.6rem;
+  line-height: 1;
+  font-weight: 300;
+  opacity: 0.85;
+}
+
+.signalwahl-field--left .signalwahl-chevron {
+  color: #ff8a3d;
+}
+
+.signalwahl-field--right .signalwahl-chevron {
+  color: #4f86ff;
+}
+
+.signalwahl-field--lit {
+  border-color: var(--sw-color, #4f86ff);
+  background: color-mix(in srgb, var(--sw-color, #4f86ff) 26%, rgba(255, 255, 255, 0.04));
+  box-shadow: 0 0 26px color-mix(in srgb, var(--sw-color, #4f86ff) 38%, transparent);
+}
+
+.signalwahl-field--bad {
+  border-color: var(--segment-bad) !important;
+  background: rgba(255, 93, 108, 0.2) !important;
+  box-shadow: 0 0 22px rgba(255, 93, 108, 0.35);
+}
