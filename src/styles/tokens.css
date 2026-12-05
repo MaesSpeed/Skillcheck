@@ -1,0 +1,27 @@
+:root {
+  --bg-deep: #07080f;
+  --bg-blob-1: #1a203c;
+  --bg-blob-2: #0e2a27;
+  --glass-bg: rgba(255, 255, 255, 0.05);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-border-bright: rgba(139, 243, 255, 0.35);
+  --text-primary: #f4f6fb;
+  --text-muted: rgba(244, 246, 251, 0.45);
+  --text-dim: rgba(244, 246, 251, 0.28);
+  --cyan: #8bf3ff;
+  --cyan-glow: rgba(139, 243, 255, 0.35);
+  --mint: #5ee0a8;
+  --yellow: #ffc857;
+  --violet: #c084ff;
+  --red: #ff5c6a;
+  --red-dim: rgba(255, 92, 106, 0.25);
+  --signal-blue: #3d8bff;
+  --font-ui: 'Sora', system-ui, sans-serif;
+  --font-num: 'Geist', 'Geist Mono', ui-monospace, monospace;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --app-max: 430px;
+  --radius-card: 20px;
+  --radius-pill: 999px;
+  --radius-btn: 14px;
+}

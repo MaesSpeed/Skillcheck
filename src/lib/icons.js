@@ -1,0 +1,13 @@
+export const lockIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 1 1 8 0v4"/></svg>`;
+
+export const checkIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12l5 5L19 7"/></svg>`;
+
+export function gameIcon(type) {
+  const icons = {
+    signal: '<circle cx="12" cy="12" r="6" fill="currentColor" opacity="0.5"/>',
+    math: '<text x="12" y="16" text-anchor="middle" font-size="14" fill="currentColor">+</text>',
+    default: '<circle cx="12" cy="12" r="4" stroke="currentColor" fill="none"/>',
+  };
+  const inner = icons[type] || icons.default;
+  return `<svg viewBox="0 0 24 24">${inner}</svg>`;
+}
