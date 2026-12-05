@@ -5,6 +5,7 @@ const defaultProgress = () => ({
   grundrechnen: { passed: [], current: 1 },
   rechenketten: { passed: [], current: 1 },
   trinkgeld: { passed: [], current: 1 },
+  signalwahl: { passed: [], current: 1 },
 });
 
 export function loadProgress() {
