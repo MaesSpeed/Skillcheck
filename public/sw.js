@@ -1,10 +1,18 @@
-const CACHE = 'skillcheck-v1';
+const CACHE = 'skillcheck-v2';
+
+const PRECACHE = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './fonts/sora-latin-400.woff2',
+  './fonts/sora-latin-600.woff2',
+  './fonts/geist-latin-400.woff2',
+  './fonts/geist-latin-500.woff2',
+];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
-    caches.open(CACHE).then((cache) =>
-      cache.addAll(['./', './index.html', './manifest.webmanifest']).catch(() => {})
-    )
+    caches.open(CACHE).then((cache) => cache.addAll(PRECACHE).catch(() => {}))
   );
   self.skipWaiting();
 });

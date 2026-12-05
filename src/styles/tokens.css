@@ -1,9 +1,15 @@
 :root {
-  --bg-deep: #07080f;
-  --bg-blob-1: #1a203c;
-  --bg-blob-2: #0e2a27;
-  --glass-bg: rgba(255, 255, 255, 0.05);
-  --glass-border: rgba(255, 255, 255, 0.1);
+  --bg-deep: #06070e;
+  --bg-blob-1: #243561;
+  --bg-blob-2: #0f4a45;
+  --bg-blob-3: #2a1f4e;
+  --glass-bg: linear-gradient(
+    145deg,
+    rgba(52, 78, 110, 0.38) 0%,
+    rgba(28, 52, 58, 0.28) 55%,
+    rgba(20, 28, 48, 0.22) 100%
+  );
+  --glass-border: rgba(168, 210, 255, 0.22);
   --glass-border-bright: rgba(139, 243, 255, 0.35);
   --text-primary: #f4f6fb;
   --text-muted: rgba(244, 246, 251, 0.45);

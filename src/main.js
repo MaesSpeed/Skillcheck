@@ -1,4 +1,9 @@
+import './styles/fonts.css';
 import './styles/main.css';
+
+if (new URLSearchParams(location.search).has('screenshot')) {
+  document.documentElement.classList.add('no-anim');
+}
 import {
   GAMES,
   LOCKED_GAMES,
@@ -55,18 +60,18 @@ function ripple(el, e) {
 /* ——— Spielmodus ——— */
 function renderSpielmodus() {
   return `
-    <div class="screen" data-screen="spielmodus">
+    <div class="screen spielmodus-screen" data-screen="spielmodus">
       <h1 class="spielmodus-title">Spielmodus</h1>
       <div class="spielmodus-cards">
-        <button type="button" class="mode-card" id="card-allgemein" data-testid="card-allgemein">
+        <button type="button" class="mode-card mode-card--active" id="card-allgemein" data-testid="card-allgemein">
           <span class="mode-card__label">Allgemein</span>
         </button>
-        <div class="mode-card locked" aria-disabled="true">
-          <span class="mode-card__label">Rangliste</span>
+        <div class="mode-card mode-card--locked" aria-disabled="true">
+          <span class="mode-card__label mode-card__label--muted">Rangliste</span>
           <span class="mode-card__bald">Bald</span>
         </div>
       </div>
-      <p class="footer-hint">Navigation vorläufig</p>
+      <p class="spielmodus-footer"><span class="footer-pill">Navigation vorläufig</span></p>
     </div>`;
 }
 
@@ -345,7 +350,8 @@ function renderSignal() {
         <div class="${circleCls}" id="signal-circle">${circleContent}</div>
         ${hint}
       </div>
-    </div>`;
+    </div>
+    <div class="timer-bar" aria-hidden="true"><div class="timer-bar__fill" id="signal-timer-fill" style="transform: scaleX(${(g.timerPct ?? 100) / 100})"></div></div>`;
 }
 
 function bindSignal(root) {
@@ -368,7 +374,50 @@ function bindSignal(root) {
 function cleanupSignal() {
   const g = state.game;
   if (g?._timeout) clearTimeout(g._timeout);
-  if (g?._iv) clearInterval(g._iv);
+  if (g?._timerRaf) cancelAnimationFrame(g._timerRaf);
+}
+
+function updateSignalTimerDom() {
+  const el = document.getElementById('signal-timer-fill');
+  if (el && state.game) {
+    el.style.transform = `scaleX(${(state.game.timerPct ?? 100) / 100})`;
+  }
+}
+
+function startSignalRoundTimer() {
+  const g = state.game;
+  const duration = 10000;
+  g.roundEndsAt = performance.now() + duration;
+  g.timerPct = 100;
+  const tick = () => {
+    if (!state.game || state.game !== g) return;
+    const left = g.roundEndsAt - performance.now();
+    g.timerPct = Math.max(0, (left / duration) * 100);
+    updateSignalTimerDom();
+    if (left <= 0) {
+      handleSignalRoundTimeout();
+      return;
+    }
+    g._timerRaf = requestAnimationFrame(tick);
+  };
+  g._timerRaf = requestAnimationFrame(tick);
+}
+
+function stopSignalRoundTimer() {
+  const g = state.game;
+  if (g?._timerRaf) cancelAnimationFrame(g._timerRaf);
+}
+
+function handleSignalRoundTimeout() {
+  const g = state.game;
+  if (!g || g.phase === 'shown') return;
+  stopSignalRoundTimer();
+  if (g.phase === 'active') {
+    g.falseStarts += 1;
+    g._roundMiss[g.round] = true;
+  }
+  g.round += 1;
+  queueSignalRound();
 }
 
 function queueSignalRound() {
@@ -381,17 +430,25 @@ function queueSignalRound() {
   g.lastMs = null;
   g.showPenalty = false;
   render();
+  startSignalRoundTimer();
   const pause = g.cfg.pauseMin + Math.random() * (g.cfg.pauseMax - g.cfg.pauseMin);
   g._timeout = setTimeout(() => {
     g.phase = 'active';
     g._activatedAt = performance.now();
     render();
-    bindSignalListeners();
+    reattachSignalUi();
   }, pause);
 }
 
-function bindSignalListeners() {
-  /* tap handled on area */
+function reattachSignalUi() {
+  const root = app.querySelector('[data-screen="signal"]')?.parentElement === app ? app : app;
+  const screen = app.querySelector('[data-screen="signal"]');
+  if (!screen) return;
+  screen.querySelector('#close-game')?.addEventListener('click', () => {
+    cleanupSignal();
+    navigate('auswahl');
+  });
+  screen.querySelector('#signal-tap')?.addEventListener('click', onSignalTap);
 }
 
 function onSignalTap() {
@@ -403,20 +460,24 @@ function onSignalTap() {
     g.showPenalty = true;
     g._roundMiss[g.round] = true;
     render();
+    reattachSignalUi();
     setTimeout(() => {
       g.showPenalty = false;
+      stopSignalRoundTimer();
       g.round += 1;
       queueSignalRound();
     }, 900);
     return;
   }
   if (g.phase === 'active') {
+    stopSignalRoundTimer();
     const ms = Math.round(performance.now() - g._activatedAt);
     g.lastMs = ms;
     g.times.push(ms);
     g.phase = 'shown';
     g._roundMiss[g.round] = false;
     render();
+    reattachSignalUi();
     setTimeout(() => {
       g.round += 1;
       queueSignalRound();
@@ -425,6 +486,7 @@ function onSignalTap() {
 }
 
 function finishSignal() {
+  stopSignalRoundTimer();
   cleanupSignal();
   const g = state.game;
   const avgRaw =
@@ -521,9 +583,9 @@ function renderGrundrechnen() {
           ${[1, 2, 3, 4, 5, 6, 7, 8, 9]
             .map((n) => `<button type="button" data-digit="${n}">${n}</button>`)
             .join('')}
-          <button type="button" class="empty" disabled></button>
+          <button type="button" data-digit=",">,</button>
           <button type="button" data-digit="0">0</button>
-          <button type="button" class="backspace" data-action="back">⌫</button>
+          <button type="button" class="backspace" data-action="back" aria-label="Löschen">⌫</button>
         </div>
       </div>
     </div>`;
@@ -544,6 +606,7 @@ function bindGrundrechnen(root) {
     }
     const d = btn.dataset.digit;
     if (!d) return;
+    if (d === ',' && !g.currentTask.answerStr.includes(',')) return;
     if (g.input.length >= g.currentTask.answerStr.length) return;
     g.input += d;
     if (g.input.length === g.currentTask.answerStr.length) {
@@ -610,11 +673,24 @@ function finishGrundrechnen() {
   navigate('ergebnis', { result: state.result });
 }
 
+function renderResultLevelBar(r) {
+  const next = Math.min(r.level + 1, 9);
+  const fromPct = ((r.level - 1) / 8) * 100;
+  const toPct = ((next - 1) / 8) * 100;
+  const failPct = fromPct + (toPct - fromPct) * 0.25;
+  return `
+    <div class="result-level-journey ${r.passed ? 'is-pass' : 'is-fail'}">
+      <div class="result-level-bar">
+        <div class="result-level-bar__fill" style="--from:${fromPct}%;--to:${r.passed ? toPct : failPct}%"></div>
+      </div>
+    </div>`;
+}
+
 /* ——— Ergebnis ——— */
 function renderErgebnis() {
   const r = state.result;
   const next = r.level + 1;
-  const stufe = stufeForLevel(r.level);
+  const levelBar = renderResultLevelBar(r);
 
   if (r.gameId === 'signal') {
     const onlyHits = r.falsch === 0 ? 'nur Treffer' : '';
@@ -631,12 +707,13 @@ function renderErgebnis() {
         <p class="result-big">${r.avgMs} ms</p>
         <p class="result-sub">im Schnitt${onlyHits ? `, ${onlyHits}` : ''}</p>
         <p class="result-detail">${detail}</p>
-        <div class="progress-card">
+        <div class="progress-card progress-card--glass ${r.passed ? 'progress-card--pass' : ''}">
           <p class="progress-card__status ${r.passed ? 'success' : 'fail'}">${r.passed ? 'GESCHAFFT' : 'WEG ZUM NÄCHSTEN LEVEL'}</p>
           <p class="progress-card__levels">
             Level ${r.level} <span class="dim">→</span>
             <span class="${r.passed && next <= 9 ? 'bright' : 'dim'}">Level ${next <= 9 ? next : 9}</span>
           </p>
+          ${levelBar}
           <p class="progress-card__hint">${r.passed ? (next <= 9 ? 'Level ' + next + ' ist freigeschaltet' : 'Alle Level geschafft') : 'Mindestscore nicht erreicht'}</p>
         </div>
         <p class="storage-note">Fortschritt auf dem Gerät gespeichert</p>
@@ -655,11 +732,12 @@ function renderErgebnis() {
       <p class="result-big">${r.correct}</p>
       <p class="result-sub">richtig</p>
       <p class="result-detail">${r.wrong} falsch</p>
-      <div class="progress-card">
-        <p class="progress-card__status fail">${r.passed ? 'GESCHAFFT' : 'NICHT GESCHAFFT'}</p>
+      <div class="progress-card progress-card--glass ${r.passed ? 'progress-card--pass' : 'progress-card--fail'}">
+        <p class="progress-card__status ${r.passed ? 'success' : 'fail'}">${r.passed ? 'GESCHAFFT' : 'NICHT GESCHAFFT'}</p>
         <p class="progress-card__levels">
-          Level ${r.level} <span class="dim">→</span> <span class="dim">Level ${next <= 9 ? next : 9}</span>
+          Level ${r.level} <span class="dim">→</span> <span class="${r.passed ? 'bright' : 'dim'}">Level ${next <= 9 ? next : 9}</span>
         </p>
+        ${levelBar}
         <p class="progress-card__hint">${r.passed ? 'Mindestscore erreicht' : 'Mindestscore nicht erreicht'}</p>
       </div>
       ${
@@ -736,6 +814,8 @@ function registerSW() {
     navigator.serviceWorker.register(`${base}sw.js`).catch(() => {});
   }
 }
+
+window.__skillcheck = { state, navigate, render, startGame };
 
 render();
 registerSW();
