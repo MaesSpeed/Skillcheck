@@ -1088,6 +1088,141 @@ html.no-anim .start-signal__ghost {
   min-height: 1.2em;
 }
 
+/* Rechenketten */
+.segment-bar--kette {
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.kette-seg-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  flex: 0 1 26px;
+}
+
+.kette-seg-label {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.55rem;
+  color: var(--text-dim);
+  line-height: 1;
+}
+
+.game-stats--kette {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
+.kette-attempts {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.kette-attempt {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-sizing: border-box;
+}
+
+.kette-attempt--used {
+  border-color: var(--segment-bad);
+  background: rgba(255, 93, 108, 0.35);
+  box-shadow: 0 0 8px rgba(255, 93, 108, 0.45);
+}
+
+.kette-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 0 12px;
+  min-height: 52vh;
+}
+
+.kette-dots {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-bottom: 20px;
+  min-height: 10px;
+}
+
+.kette-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: transparent;
+}
+
+.kette-dot--active {
+  background: #fff;
+  border-color: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.35);
+}
+
+.kette-dot--done {
+  background: rgba(255, 255, 255, 0.35);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.kette-step-display {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(2.4rem, 12vw, 3.2rem);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-align: center;
+  min-height: 1.2em;
+  margin-bottom: 14px;
+}
+
+.kette-step-timer {
+  width: min(200px, 56vw);
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin: 0 auto;
+}
+
+.kette-step-timer__fill {
+  height: 100%;
+  width: 100%;
+  transform-origin: left center;
+  background: rgba(255, 255, 255, 0.55);
+  border-radius: 2px;
+}
+
+.kette-step-hint {
+  margin: 10px 0 0;
+  font-size: 0.65rem;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+.kette-equals {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(2rem, 10vw, 2.75rem);
+  font-weight: 500;
+  margin-bottom: 20px;
+  text-align: center;
+}
+
+.kette-screen .numpad {
+  margin-top: auto;
+  padding-top: 16px;
+}
+
 /* Ergebnis */
 .result-screen {
   text-align: center;
