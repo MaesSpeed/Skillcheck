@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img">
+  <title>Skillcheck App-Icon, Variante 1b · Ring-Verlauf</title>
+  <defs>
+    <linearGradient id="ringGrad" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#2ED3C6"/>
+      <stop offset="100%" stop-color="#4F86FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="#07080F"/>
+  <circle cx="512" cy="512" r="316" fill="none" stroke="url(#ringGrad)" stroke-width="96"/>
+  <path d="M 396 496 L 486 596 L 676 396" fill="none" stroke="#4F86FF" stroke-width="80" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
