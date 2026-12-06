@@ -1,6 +1,6 @@
-/** Startsignal A1 (Glas/Chrom): 0,15 s Pause + 1,0 s Animation */
-export const START_SIGNAL_DELAY_MS = 150;
-export const START_SIGNAL_ANIM_MS = 1000;
+/** Startsignal A1 (Glas/Chrom), vollflächig: 0,1 s Pause + 0,7 s Animation */
+export const START_SIGNAL_DELAY_MS = 100;
+export const START_SIGNAL_ANIM_MS = 700;
 export const START_SIGNAL_TOTAL_MS = START_SIGNAL_DELAY_MS + START_SIGNAL_ANIM_MS;
 
 export function renderStartSignalOverlay() {
