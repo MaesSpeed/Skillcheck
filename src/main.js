@@ -37,6 +37,22 @@ import {
   TARGET_LEFT,
   TARGET_RIGHT,
 } from './games/signalwahlGen.js';
+import {
+  loadDuellSetup,
+  saveDuellSetup,
+  createDuellMatch,
+  cleanupDuellMatch,
+  beginDuellGo,
+  onDuellPointerDown,
+  DUELL_TIE_THRESHOLD_MS,
+  renderDuellSetup,
+  renderDuellPlay,
+  renderDuellResult,
+  adjudicateRound,
+  mulberry32,
+  waitMsFromRng,
+  winsNeeded,
+} from './games/duell.js';
 
 const app = document.getElementById('app');
 
@@ -48,9 +64,18 @@ const state = {
   result: null,
   startSignalActive: false,
   startSignalDone: false,
+  duellSetup: null,
+  duellMatch: null,
 };
 
 function navigate(route, opts = {}) {
+  const prevRoute = state.route;
+  if (prevRoute === 'duell-setup' && route !== 'duell-setup') {
+    state.duellSetupHasOpened = false;
+  }
+  if (route === 'duell-setup' && prevRoute !== 'duell-setup') {
+    state.duellSetupSlideIn = true;
+  }
   state.route = route;
   Object.assign(state, opts);
   if (opts.progress) state.progress = opts.progress;
@@ -85,6 +110,10 @@ function renderSpielmodus() {
           <span class="mode-card__label mode-card__label--muted">Rangliste</span>
           <span class="mode-card__bald">Bald</span>
         </div>
+        <button type="button" class="mode-card mode-card--active mode-card--duell" id="card-duell" data-testid="card-duell">
+          <span class="mode-card__dots" aria-hidden="true"><i></i><i></i></span>
+          <span class="mode-card__label">Lokales Duell</span>
+        </button>
       </div>
       <p class="spielmodus-footer"><span class="footer-pill">Navigation vorläufig</span></p>
     </div>`;
@@ -94,6 +123,102 @@ function bindSpielmodus(root) {
   root.querySelector('#card-allgemein')?.addEventListener('click', (e) => {
     ripple(e.currentTarget, e);
     setTimeout(() => navigate('auswahl'), 80);
+  });
+  root.querySelector('#card-duell')?.addEventListener('click', (e) => {
+    ripple(e.currentTarget, e);
+    state.duellSetup = loadDuellSetup();
+    setTimeout(() => navigate('duell-setup'), 80);
+  });
+}
+
+function bindDuellSetup(root) {
+  const setup = state.duellSetup;
+  root.querySelector('#duell-back-spielmodus')?.addEventListener('click', () => navigate('spielmodus'));
+
+  root.querySelectorAll('[data-duell-best]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setup.bestOf = Number(btn.dataset.duellBest);
+      saveDuellSetup(setup);
+      render();
+    });
+  });
+
+  root.querySelectorAll('[data-duell-color]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.disabled) return;
+      const side = Number(btn.dataset.duellPlayer);
+      setup.colors[side] = btn.dataset.duellColor;
+      saveDuellSetup(setup);
+      render();
+    });
+  });
+
+  root.querySelectorAll('[data-duell-name]').forEach((input) => {
+    input.addEventListener('focus', () => {
+      input.select();
+    });
+    input.addEventListener('input', () => {
+      const side = Number(input.dataset.duellName);
+      setup.names[side] = input.value.slice(0, 12);
+      saveDuellSetup(setup);
+    });
+  });
+
+  root.querySelector('#duell-start')?.addEventListener('click', () => {
+    saveDuellSetup(setup);
+    cleanupDuellMatch(state.duellMatch);
+    state.duellMatch = createDuellMatch(setup);
+    navigate('duell-spiel');
+  });
+}
+
+function duellOnUpdate() {
+  render();
+}
+
+function duellOnFinished() {
+  navigate('duell-ergebnis');
+}
+
+function bindDuellSpiel(root) {
+  const match = state.duellMatch;
+  if (!match) return;
+
+  if (match.phase === 'go' && !match._goStarted) {
+    match._goStarted = true;
+    beginDuellGo(match, duellOnUpdate, duellOnFinished);
+  }
+
+  root.querySelector('#duell-exit')?.addEventListener('click', () => {
+    if (match.phase !== 'go' && match.phase !== 'finished') {
+      if (!match.exitArmed) {
+        match.exitArmed = true;
+        render();
+        return;
+      }
+    }
+    cleanupDuellMatch(match);
+    state.duellMatch = null;
+    match.exitArmed = false;
+    navigate('duell-setup');
+  });
+}
+
+function bindDuellErgebnis(root) {
+  const match = state.duellMatch;
+  root.querySelector('#duell-result-exit')?.addEventListener('click', () => {
+    cleanupDuellMatch(match);
+    state.duellMatch = null;
+    navigate('duell-setup');
+  });
+  root.querySelectorAll('[data-duell-revanche]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!match) return;
+      const setup = { ...match.setup, names: [...match.setup.names], colors: [...match.setup.colors] };
+      cleanupDuellMatch(match);
+      state.duellMatch = createDuellMatch(setup);
+      navigate('duell-spiel');
+    });
   });
 }
 
@@ -1911,6 +2036,20 @@ function render() {
     case 'ergebnis':
       html = renderErgebnis();
       break;
+    case 'duell-setup': {
+      const slideIn = !!state.duellSetupSlideIn;
+      if (slideIn) state.duellSetupSlideIn = false;
+      const skipAnim = !!state.duellSetupHasOpened;
+      state.duellSetupHasOpened = true;
+      html = renderDuellSetup(state.duellSetup || loadDuellSetup(), slideIn, skipAnim);
+      break;
+    }
+    case 'duell-spiel':
+      html = state.duellMatch ? renderDuellPlay(state.duellMatch) : renderDuellSetup(loadDuellSetup());
+      break;
+    case 'duell-ergebnis':
+      html = state.duellMatch ? renderDuellResult(state.duellMatch) : renderDuellSetup(loadDuellSetup());
+      break;
     default:
       html = renderSpielmodus();
   }
@@ -1953,6 +2092,15 @@ function render() {
       break;
     case 'ergebnis':
       bindErgebnis(app);
+      break;
+    case 'duell-setup':
+      bindDuellSetup(app);
+      break;
+    case 'duell-spiel':
+      bindDuellSpiel(app);
+      break;
+    case 'duell-ergebnis':
+      bindDuellErgebnis(app);
       break;
   }
   if (state.modal) bindLevelModal(app, state.modal);
@@ -2018,6 +2166,14 @@ function initDelegatedBindings() {
         e.preventDefault();
         handleTrinkgeldChoice(Number(btn.dataset.payEuro));
       }
+
+      if (state.route === 'duell-spiel' && state.duellMatch) {
+        const half = e.target.closest('[data-duell-half]');
+        if (!half || e.target.closest('#duell-exit')) return;
+        e.preventDefault();
+        const side = Number(half.dataset.duellHalf);
+        onDuellPointerDown(state.duellMatch, side, e, duellOnUpdate, duellOnFinished);
+      }
     },
     { passive: false }
   );
@@ -2051,6 +2207,14 @@ window.__skillcheck = {
   beginTrinkgeldLevel,
   finishTrinkgeld,
   handleTrinkgeldChoice,
+  loadDuellSetup,
+  createDuellMatch,
+  adjudicateRound,
+  mulberry32,
+  waitMsFromRng,
+  winsNeeded,
+  onDuellPointerDown,
+  DUELL_TIE_THRESHOLD_MS,
 };
 
 initDelegatedBindings();
