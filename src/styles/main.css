@@ -1742,3 +1742,631 @@ html.no-anim .start-signal__ghost {
   background: rgba(255, 93, 108, 0.2) !important;
   box-shadow: 0 0 22px rgba(255, 93, 108, 0.35);
 }
+
+/* ——— Lokales Duell ——— */
+:root {
+  --duell-p1: #2ed3c6;
+  --duell-p2: #4f86ff;
+  --duell-p1-rgb: 46, 211, 198;
+  --duell-p2-rgb: 79, 134, 255;
+}
+
+.mode-card--duell {
+  border-color: rgba(255, 255, 255, 0.2);
+  min-height: 116px;
+  padding-top: 22px;
+}
+
+.mode-card--duell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 22px;
+  padding: 1.5px;
+  background: linear-gradient(
+    180deg,
+    rgba(var(--duell-p1-rgb), 0.9),
+    rgba(255, 255, 255, 0.08) 50%,
+    rgba(var(--duell-p2-rgb), 0.9)
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.mode-card__dots {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.mode-card__dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: block;
+}
+
+.mode-card__dots i:first-child {
+  background: var(--duell-p1);
+  box-shadow: 0 0 10px rgba(var(--duell-p1-rgb), 0.7);
+}
+
+.mode-card__dots i:last-child {
+  background: var(--duell-p2);
+  box-shadow: 0 0 10px rgba(var(--duell-p2-rgb), 0.7);
+}
+
+.duell-setup-screen.setup .section-label {
+  margin: 16px 0 8px;
+}
+
+.duell-setup-screen .sel-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(var(--duell-p1-rgb), 0.45);
+  background: rgba(var(--duell-p1-rgb), 0.07);
+}
+
+.duell-setup-screen .sel-row .game-row__icon {
+  width: 34px;
+  height: 34px;
+}
+
+.duell-setup-screen .sel-row__tag {
+  margin-left: auto;
+  font-size: 0.68rem;
+  color: var(--duell-p1);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.duell-setup-screen .sel-row__tag svg {
+  width: 14px;
+  height: 14px;
+}
+
+.duell-setup-screen .seg {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.duell-setup-screen .seg button {
+  flex: 1;
+  text-align: center;
+  padding: 10px 0;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-weight: 600;
+  border: none;
+  background: transparent;
+  font-family: var(--font-ui);
+  cursor: pointer;
+}
+
+.duell-setup-screen .seg button.on {
+  color: #031018;
+  background: linear-gradient(180deg, #a8f7ff, var(--cyan) 60%, #6dd4e8);
+  box-shadow: 0 0 18px var(--cyan-glow);
+}
+
+.duell-setup-screen .setup-cta {
+  margin-top: auto;
+}
+
+.duell-setup-screen .setup-cta .btn-primary {
+  margin-bottom: 6px;
+}
+
+.duell-setup-screen .pcard {
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  border-radius: 18px;
+  padding: 12px 14px 14px;
+  margin-bottom: 10px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.duell-setup-screen .pcard__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 9px;
+  min-height: 14px;
+}
+
+.duell-setup-screen .pcard__label {
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.duell-setup-screen .pcard__row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.duell-setup-screen .pinput {
+  flex: 0 0 138px;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(168, 210, 255, 0.22);
+  background: rgba(7, 8, 15, 0.45);
+  font-size: 1rem;
+  font-weight: 600;
+  color: #fff;
+  font-family: var(--font-ui);
+}
+
+.duell-setup-screen .pinput:focus {
+  outline: none;
+  border-color: rgba(139, 243, 255, 0.55);
+  box-shadow: 0 0 0 3px rgba(139, 243, 255, 0.1);
+}
+
+.duell-setup-screen .pcard__colors {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.duell-setup-screen .pcard__clabel {
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+}
+
+.duell-setup-screen .cdot-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.duell-setup-screen .cdot {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--cc);
+  box-shadow: 0 0 10px rgba(var(--cr), 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  border: none;
+  cursor: pointer;
+}
+
+.duell-setup-screen .cdot.sel {
+  box-shadow:
+    0 0 0 2.5px #07080f,
+    0 0 0 4.5px var(--cc),
+    0 0 16px rgba(var(--cr), 0.6);
+}
+
+.duell-setup-screen .cdot.locked {
+  background: rgba(var(--cr), 0.18);
+  box-shadow: none;
+  border: 1px dashed rgba(255, 255, 255, 0.22);
+  color: rgba(244, 246, 251, 0.45);
+  cursor: default;
+}
+
+.duell-setup-screen .cdot.locked svg {
+  width: 12px;
+  height: 12px;
+}
+
+.duell-play-screen,
+.duell-result-screen {
+  padding: 0;
+  overflow: hidden;
+}
+
+.duel,
+.res {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.dh {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 50%;
+  display: flex;
+  flex-direction: column;
+  padding: 0 20px 18px;
+  overflow: hidden;
+}
+
+.dh--top {
+  top: 0;
+  transform: rotate(180deg);
+}
+
+.dh--bot {
+  bottom: 0;
+}
+
+.dh__bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.dh--top .dh__bg {
+  background: linear-gradient(180deg, rgba(var(--pr), 0) 25%, rgba(var(--pr), 0.25) 100%);
+}
+
+.dh--bot .dh__bg {
+  background: linear-gradient(180deg, rgba(var(--pr), 0) 25%, rgba(var(--pr), 0.19) 100%);
+}
+
+.dh__win {
+  position: absolute;
+  inset: 0;
+  opacity: var(--wo, 0);
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+.dh--top .dh__win {
+  background: radial-gradient(ellipse 95% 80% at 50% 100%, rgba(var(--pr), 0.4), transparent 72%);
+}
+
+.dh--bot .dh__win {
+  background: radial-gradient(ellipse 95% 80% at 50% 100%, rgba(var(--pr), 0.42), transparent 72%);
+}
+
+.dh__win.bad {
+  background: radial-gradient(ellipse 95% 80% at 50% 100%, rgba(255, 92, 106, 0.4), transparent 72%) !important;
+}
+
+.dh__mid {
+  position: relative;
+  flex: 1;
+  margin-top: 104px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+}
+
+.dh__bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.dh__who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.dh__dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--p);
+  box-shadow: 0 0 10px rgba(var(--pr), 0.8);
+}
+
+.dh__pips {
+  display: flex;
+  gap: 7px;
+}
+
+.dh__pips i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  display: block;
+}
+
+.dh__pips i.on {
+  background: var(--p);
+  border-color: var(--p);
+  box-shadow: 0 0 12px rgba(var(--pr), 0.7);
+}
+
+.dh__round {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+
+.dh__big {
+  font-size: 1.9rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.dh__sub {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-top: 6px;
+}
+
+.dh--top .dh__big.win,
+.dh--bot .dh__big.win {
+  color: var(--p);
+}
+
+.dh__big.bad {
+  color: var(--red);
+}
+
+.dh__big.dim {
+  color: var(--text-muted);
+  font-size: 1.3rem;
+}
+
+.dline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.13) calc(50% - 92px),
+    transparent calc(50% - 92px),
+    transparent calc(50% + 92px),
+    rgba(255, 255, 255, 0.13) calc(50% + 92px)
+  );
+  z-index: 2;
+  pointer-events: none;
+}
+
+.duel .signal-circle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 168px;
+  height: 168px;
+  z-index: 5;
+  margin: 0;
+}
+
+.duel .signal-circle.wait.bad {
+  border-color: rgba(255, 92, 106, 0.7);
+  color: var(--red);
+}
+
+.duel .signal-circle .time-ms {
+  font-size: 26px;
+}
+
+.dx {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  margin-top: -17px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(7, 8, 15, 0.7);
+  color: var(--text-muted);
+  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 6;
+  cursor: pointer;
+  padding: 0;
+  font-family: var(--font-ui);
+}
+
+.dx--armed {
+  border-color: rgba(255, 92, 106, 0.65);
+  color: var(--red);
+}
+
+.rh {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 20px 24px 0;
+  overflow: hidden;
+}
+
+.rh--top {
+  top: 0;
+  transform: rotate(180deg);
+}
+
+.rh--bot {
+  bottom: 0;
+}
+
+.rh__who {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.rh__head {
+  position: relative;
+  margin-top: 16px;
+  font-size: 2.1rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.rh__head.win {
+  color: #fff;
+}
+
+.rh__head.lose {
+  color: var(--text-muted);
+}
+
+.rh--top .rh__head.win {
+  text-shadow: 0 0 28px rgba(var(--pr), 0.6);
+}
+
+.rh--bot .rh__head.win {
+  text-shadow: 0 0 28px rgba(var(--pr), 0.7);
+}
+
+.rh__score {
+  position: relative;
+  margin-top: 8px;
+  font: 500 3.2rem var(--font-num);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.rh__stats {
+  position: relative;
+  margin-top: 6px;
+  display: flex;
+  gap: 22px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.rh__stats b {
+  display: block;
+  font: 500 1rem var(--font-num);
+  color: #fff;
+  margin-top: 2px;
+}
+
+.rh__btn {
+  position: relative;
+  margin-top: auto;
+  margin-bottom: 34px;
+  width: 200px;
+  padding: 13px 0;
+  border-radius: 14px;
+  text-align: center;
+  font-weight: 600;
+  font-size: 0.95rem;
+  border: none;
+  cursor: pointer;
+  font-family: var(--font-ui);
+  color: #0a0a14;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--p) 55%, #fff), var(--p));
+  box-shadow: 0 0 24px rgba(var(--pr), 0.42);
+}
+
+.rh__bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.rh--top .rh__bg.win {
+  background: radial-gradient(ellipse 100% 80% at 50% 100%, rgba(var(--pr), 0.32), transparent 70%);
+}
+
+.rh--bot .rh__bg.win {
+  background: radial-gradient(ellipse 100% 80% at 50% 100%, rgba(var(--pr), 0.34), transparent 70%);
+}
+
+.rh--top .rh__bg.lose,
+.rh--bot .rh__bg.lose {
+  background: radial-gradient(ellipse 100% 80% at 50% 100%, rgba(var(--pr), 0.09), transparent 70%);
+}
+
+.rline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.13);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.duell-go {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.duell-go .gh {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 50%;
+  overflow: hidden;
+}
+
+.duell-go .gh--top {
+  top: 0;
+  transform: rotate(180deg);
+}
+
+.duell-go .gh--bot {
+  bottom: 0;
+}
+
+.duell-go .start-signal {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.duell-go .start-signal__go,
+.duell-go .start-signal__ghost {
+  top: 52%;
+  font-size: 104px;
+}
+
+.duell-go .start-signal__streak {
+  top: calc(52% - 19px);
+}
+
+.duell-go .start-signal__scrim {
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(0, 0, 0, 0.88);
+}
