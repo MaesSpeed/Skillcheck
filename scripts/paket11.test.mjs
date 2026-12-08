@@ -241,6 +241,47 @@ record(
   JSON.stringify({ ...endState.result, expectedAvg })
 );
 
+// Ø-Pille im Spiel: gewerteter Schnitt inkl. Strafzeit (wie Bestehensprüfung)
+const pillScored = await page.evaluate(() => {
+  const api = window.__skillcheck;
+  api.state.game = {
+    type: 'signal',
+    level: 5,
+    cfg: {
+      windowSec: 30,
+      pauseMin: 1200,
+      pauseMax: 2400,
+      minHits: 8,
+      maxAvgMs: 430,
+      penaltyMs: 700,
+    },
+    phase: 'wait',
+    times: [400, 400, 400, 400, 400, 400, 400, 400],
+    falseStarts: 1,
+    segments: ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'bad'],
+    lastMs: 400,
+    fingerDown: false,
+    showPenaltyPill: false,
+    ripple: false,
+    timerPct: 50,
+    timerSec: 15,
+    windowEndsAt: performance.now() + 15000,
+    overtimeUntil: 0,
+  };
+  api.state.route = 'signal';
+  api.state.startSignalDone = true;
+  api.state.startSignalActive = false;
+  api.render();
+  const num = document.querySelector('.signal-pill .num');
+  return num ? parseInt(num.textContent, 10) : null;
+});
+const expectedPillAvg = Math.round((8 * 400 + 700) / 9);
+record(
+  'Signal Ø-Pille gewerteter Schnitt',
+  pillScored === expectedPillAvg,
+  `pill=${pillScored} expected=${expectedPillAvg}`
+);
+
 const failed = results.filter((r) => !r.ok);
 console.log('\nSummary:', `${results.length - failed.length}/${results.length} passed`);
 await browser.close();
