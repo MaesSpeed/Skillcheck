@@ -12,6 +12,8 @@ import {
   GRUNDRECHNEN_LEVELS,
   RECHENKETTEN_LEVELS,
   TRINKGELD_LEVELS,
+  SIMON_LEVELS,
+  SIMON_START_LENGTH,
   LEVEL_LIST_HINTS,
   STUFEN,
   stufeForLevel,
@@ -37,6 +39,14 @@ import {
   TARGET_LEFT,
   TARGET_RIGHT,
 } from './games/signalwahlGen.js';
+import { buildSimonSequence, sequencePrefix } from './games/simonGen.js';
+import {
+  isSoundEnabled,
+  toggleSoundEnabled,
+  playSimonCell,
+  playSimonError,
+  speakerIconSvg,
+} from './lib/simonSound.js';
 import {
   loadDuellSetup,
   saveDuellSetup,
@@ -235,7 +245,11 @@ function sections() {
       label: 'RECHNEN',
       games: ['grundrechnen', 'rechenketten', 'trinkgeld', ...LOCKED_GAMES.filter((g) => g.section === 'rechnen')],
     },
-    { key: 'merken', label: 'MERKEN', baldMehr: true, games: LOCKED_GAMES.filter((g) => g.section === 'merken') },
+    {
+      key: 'merken',
+      label: 'MERKEN',
+      games: ['simon', ...LOCKED_GAMES.filter((g) => g.section === 'merken')],
+    },
     { key: 'schaetzen', label: 'SCHÄTZEN', baldMehr: true, games: LOCKED_GAMES.filter((g) => g.section === 'schaetzen') },
   ];
 }
@@ -246,13 +260,16 @@ function renderGameRow(gameId) {
     gameId === 'signalwahl' ||
     gameId === 'grundrechnen' ||
     gameId === 'rechenketten' ||
-    gameId === 'trinkgeld'
+    gameId === 'trinkgeld' ||
+    gameId === 'simon'
   ) {
     const g = GAMES[gameId];
     const lvl = highestPlayableLevel(gameId, state.progress);
+    const iconType =
+      gameId === 'signal' || gameId === 'signalwahl' ? 'signal' : gameId === 'simon' ? 'grid' : 'math';
     return `
       <div class="game-row" data-game="${gameId}" data-testid="row-${gameId}">
-        <div class="game-row__icon">${gameIcon(gameId === 'signal' || gameId === 'signalwahl' ? 'signal' : 'math')}</div>
+        <div class="game-row__icon">${gameIcon(iconType)}</div>
         <div class="game-row__text">
           <div class="game-row__title">${g.name}</div>
           <div class="game-row__subtitle">${g.subtitle}</div>
@@ -432,6 +449,9 @@ function startGame(gameId, level) {
   } else if (gameId === 'trinkgeld') {
     state.game = createTrinkgeldGame(level);
     navigate('trinkgeld');
+  } else if (gameId === 'simon') {
+    state.game = createSimonGame(level);
+    navigate('simon');
   } else {
     state.game = createGrundrechnenGame(level);
     navigate('grundrechnen');
@@ -445,6 +465,10 @@ function statLine(count, label, bad) {
 
 function statLineGoal(count, goal, label) {
   return `<div><span class="num">${count}</span><span class="lz-goal">/</span><span class="num">${goal}</span> ${label}</div>`;
+}
+
+function statLineSlash(count, goal) {
+  return `<div class="simon-count"><span class="num">${count}</span><span class="lz-goal">/</span><span class="num">${goal}</span></div>`;
 }
 
 function avgPillWithLimit(avg, maxAvgMs) {
@@ -1379,8 +1403,8 @@ function cleanupRechenketten() {
   if (g?._timerRaf) cancelAnimationFrame(g._timerRaf);
 }
 
-function ketteAttemptMarkers(used) {
-  return [0, 1, 2]
+function ketteAttemptMarkers(used, total = 3) {
+  return Array.from({ length: total }, (_, i) => i)
     .map(
       (i) =>
         `<span class="kette-attempt${i < used ? ' kette-attempt--used' : ''}" aria-hidden="true"></span>`
@@ -1893,6 +1917,293 @@ function finishTrinkgeld() {
   navigate('ergebnis', { result: state.result });
 }
 
+const SIMON_ATTEMPTS_TOTAL = 2;
+const SIMON_PLAYBACK_PAUSE_MS = 350;
+const SIMON_TURN_DELAY_MS = 150;
+const SIMON_TAP_LIT_MS = 250;
+const SIMON_AFTER_OK_MS = 600;
+const SIMON_ERROR_SHOW_MS = 1200;
+
+function createSimonGame(level, opts = {}) {
+  const cfg = SIMON_LEVELS[level - 1];
+  const seed = opts.seed ?? ((Math.random() * 0xffffffff) >>> 0);
+  const fullSequence = buildSimonSequence(cfg.goalLength, seed);
+  return {
+    type: 'simon',
+    level,
+    cfg,
+    seed,
+    fullSequence,
+    currentLength: SIMON_START_LENGTH,
+    achievedLengths: [],
+    sequencesCompleted: 0,
+    attemptsUsed: 0,
+    phase: 'idle',
+    inputIndex: 0,
+    _timeouts: [],
+    _playbackGen: 0,
+    _levelStarted: false,
+  };
+}
+
+function simonSchedule(g, fn, ms) {
+  const id = setTimeout(() => {
+    if (!state.game || state.game !== g || g.type !== 'simon') return;
+    fn();
+  }, ms);
+  g._timeouts.push(id);
+  return id;
+}
+
+function cleanupSimon() {
+  const g = state.game;
+  if (g?.type !== 'simon') return;
+  g._timeouts?.forEach((id) => clearTimeout(id));
+  g._timeouts = [];
+  g._playbackGen = (g._playbackGen ?? 0) + 1;
+}
+
+function simonCurrentSequence(g) {
+  return sequencePrefix(g.fullSequence, g.currentLength);
+}
+
+function simonClearCells() {
+  document.querySelectorAll('[data-simon-cell]').forEach((el) => {
+    el.classList.remove('is-lit', 'is-tap', 'is-wrong', 'is-expected');
+  });
+}
+
+function simonSetFrame(mode) {
+  const frame = document.getElementById('simon-frame');
+  if (!frame) return;
+  frame.classList.remove('is-turn', 'is-error');
+  if (mode === 'turn') frame.classList.add('is-turn');
+  if (mode === 'error') frame.classList.add('is-error');
+}
+
+function simonUpdateHud(g) {
+  const bar = document.getElementById('simon-length-bar');
+  if (bar) {
+    bar.innerHTML = renderKetteLengthBar(g.achievedLengths, SIMON_START_LENGTH, g.cfg.goalLength);
+  }
+  const counter = document.getElementById('simon-counter');
+  if (counter) counter.innerHTML = statLineSlash(g.currentLength, g.cfg.goalLength);
+  const attempts = document.getElementById('simon-attempts');
+  if (attempts) attempts.innerHTML = ketteAttemptMarkers(g.attemptsUsed, SIMON_ATTEMPTS_TOTAL);
+}
+
+function simonFlashCell(cellIndex, extraClass, ms, g) {
+  const el = document.querySelector(`[data-simon-cell="${cellIndex}"]`);
+  if (!el) return;
+  el.classList.add('is-lit', extraClass);
+  playSimonCell(cellIndex);
+  simonSchedule(
+    g,
+    () => {
+      el.classList.remove('is-lit', extraClass);
+    },
+    ms
+  );
+}
+
+function simonBeginPlayback(g) {
+  cleanupSimonTimeoutsOnly(g);
+  g.phase = 'playback';
+  g.inputIndex = 0;
+  simonClearCells();
+  simonSetFrame('dark');
+  const gen = ++g._playbackGen;
+  const seq = simonCurrentSequence(g);
+  const { litMs, gapMs } = g.cfg;
+  let delay = SIMON_PLAYBACK_PAUSE_MS;
+  seq.forEach((cell, idx) => {
+    simonSchedule(
+      g,
+      () => {
+        if (g._playbackGen !== gen) return;
+        const el = document.querySelector(`[data-simon-cell="${cell}"]`);
+        if (el) el.classList.add('is-lit');
+        playSimonCell(cell);
+        simonSchedule(
+          g,
+          () => {
+            if (g._playbackGen !== gen) return;
+            const node = document.querySelector(`[data-simon-cell="${cell}"]`);
+            if (node) node.classList.remove('is-lit');
+          },
+          litMs
+        );
+      },
+      delay
+    );
+    delay += litMs + gapMs;
+  });
+  simonSchedule(
+    g,
+    () => {
+      if (g._playbackGen !== gen) return;
+      g.phase = 'input';
+      g.inputIndex = 0;
+      simonSetFrame('turn');
+    },
+    delay + SIMON_TURN_DELAY_MS
+  );
+}
+
+function cleanupSimonTimeoutsOnly(g) {
+  g._timeouts?.forEach((id) => clearTimeout(id));
+  g._timeouts = [];
+}
+
+function onSimonCellTap(cellIndex) {
+  const g = state.game;
+  if (!g || g.type !== 'simon' || state.startSignalActive) return;
+  if (g.phase !== 'input') return;
+
+  const seq = simonCurrentSequence(g);
+  const expected = seq[g.inputIndex];
+
+  if (cellIndex === expected) {
+    simonFlashCell(cellIndex, 'is-tap', SIMON_TAP_LIT_MS, g);
+    g.inputIndex += 1;
+    if (g.inputIndex >= seq.length) {
+      g.phase = 'idle';
+      simonSetFrame('dark');
+      if (!g.achievedLengths.includes(g.currentLength)) {
+        g.achievedLengths.push(g.currentLength);
+        g.achievedLengths.sort((a, b) => a - b);
+      }
+      g.sequencesCompleted += 1;
+      simonUpdateHud(g);
+      if (g.currentLength >= g.cfg.goalLength) {
+        simonSchedule(g, () => finishSimon(true), 80);
+        return;
+      }
+      g.currentLength += 1;
+      simonUpdateHud(g);
+      simonSchedule(g, () => simonBeginPlayback(g), SIMON_AFTER_OK_MS);
+    }
+    return;
+  }
+
+  g.phase = 'error';
+  simonSetFrame('error');
+  playSimonError();
+  try {
+    navigator.vibrate?.(40);
+  } catch {
+    /* ignore */
+  }
+  simonClearCells();
+  const wrongEl = document.querySelector(`[data-simon-cell="${cellIndex}"]`);
+  const expEl = document.querySelector(`[data-simon-cell="${expected}"]`);
+  wrongEl?.classList.add('is-wrong');
+  expEl?.classList.add('is-expected');
+  g.attemptsUsed += 1;
+  simonUpdateHud(g);
+
+  simonSchedule(g, () => {
+    simonClearCells();
+    simonSetFrame('dark');
+    if (g.attemptsUsed >= SIMON_ATTEMPTS_TOTAL) {
+      finishSimon(false);
+      return;
+    }
+    g.inputIndex = 0;
+    simonBeginPlayback(g);
+  }, SIMON_ERROR_SHOW_MS);
+}
+
+function finishSimon(passed) {
+  cleanupSimon();
+  const g = state.game;
+  const achievedMax = g.achievedLengths.length ? Math.max(...g.achievedLengths) : 0;
+  const sequencesNeeded = g.cfg.goalLength - SIMON_START_LENGTH + 1;
+  state.result = {
+    gameId: 'simon',
+    level: g.level,
+    passed,
+    longest: passed ? g.cfg.goalLength : achievedMax,
+    goal: g.cfg.goalLength,
+    sequencesCompleted: g.sequencesCompleted,
+    sequencesNeeded,
+    attemptsUsed: g.attemptsUsed,
+  };
+  if (passed) {
+    state.progress = markLevelPassed('simon', g.level, state.progress);
+  } else {
+    saveProgress(state.progress);
+  }
+  state.game = null;
+  navigate('ergebnis', { result: state.result });
+}
+
+function renderSimon() {
+  const g = state.game;
+  const stufe = stufeForLevel(g.level);
+  const cells = Array.from({ length: 9 }, (_, i) => {
+    return `<button type="button" class="cell" data-simon-cell="${i}" aria-label="Feld ${i + 1}"><span class="x-mark" aria-hidden="true">✕</span></button>`;
+  }).join('');
+  const soundOn = isSoundEnabled();
+  return `
+    <div class="screen game-screen simon-screen" data-screen="simon">
+      <div class="game-top game-top--simon">
+        <button type="button" class="btn-close" id="close-game" aria-label="Schließen">×</button>
+        <div class="game-top-center">
+          <div class="game-name">Simon Says</div>
+          <div class="game-badges">
+            <span class="badge badge-level">LEVEL ${g.level}</span>
+            <span class="badge badge-stufe ${stufe}">${STUFEN[stufe].label.toUpperCase()}</span>
+          </div>
+        </div>
+        <button type="button" class="btn-sound${soundOn ? '' : ' btn-sound--off'}" id="simon-sound" aria-label="Ton">${speakerIconSvg(!soundOn)}</button>
+      </div>
+      <div class="game-progress-row">
+        <div id="simon-length-bar">${renderKetteLengthBar(g.achievedLengths, SIMON_START_LENGTH, g.cfg.goalLength)}</div>
+        <div class="game-stats game-stats--kette">
+          <div id="simon-counter">${statLineSlash(g.currentLength, g.cfg.goalLength)}</div>
+          <div class="kette-attempts" id="simon-attempts">${ketteAttemptMarkers(g.attemptsUsed, SIMON_ATTEMPTS_TOTAL)}</div>
+        </div>
+      </div>
+      <div class="simon-stage">
+        <div class="board-frame" id="simon-frame">
+          <div class="cell-grid" id="simon-grid">${cells}</div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function bindSimon() {
+  if (state.startSignalActive) {
+    scheduleStartSignal(() => {
+      render();
+      bindSimonAfterSignal();
+    });
+    return;
+  }
+  bindSimonAfterSignal();
+}
+
+function bindSimonAfterSignal() {
+  const g = state.game;
+  if (!g || g.type !== 'simon') return;
+  document.getElementById('simon-sound')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const on = toggleSoundEnabled();
+    const btn = document.getElementById('simon-sound');
+    if (btn) {
+      btn.classList.toggle('btn-sound--off', !on);
+      btn.innerHTML = speakerIconSvg(!on);
+      btn.setAttribute('aria-label', on ? 'Ton' : 'Ton aus');
+    }
+  });
+  if (!g._levelStarted) {
+    g._levelStarted = true;
+    simonBeginPlayback(g);
+  }
+}
+
 function renderResultLevelBar(r) {
   const next = Math.min(r.level + 1, 9);
   const fromPct = ((r.level - 1) / 8) * 100;
@@ -1931,7 +2242,6 @@ function renderErgebnis() {
           ${levelBar}
           <p class="progress-card__hint">${r.passed ? (next <= 9 ? 'Level ' + next + ' ist freigeschaltet' : 'Alle Level geschafft') : 'Mindestscore nicht erreicht'}</p>
         </div>
-        <p class="storage-note">Fortschritt auf dem Gerät gespeichert</p>
         ${
           r.passed && next <= 9
             ? `<button type="button" class="btn-primary" id="btn-next">Level ${next} starten</button>`
@@ -1962,7 +2272,36 @@ function renderErgebnis() {
               : 'Ziellänge nicht erreicht'
           }</p>
         </div>
-        <p class="storage-note">Fortschritt auf dem Gerät gespeichert</p>
+        ${
+          r.passed && next <= 9
+            ? `<button type="button" class="btn-primary" id="btn-next">Level ${next} starten</button>`
+            : `<button type="button" class="btn-primary" id="btn-retry">Nochmal</button>`
+        }
+        <button type="button" class="btn-link" id="btn-auswahl">Zur Auswahl</button>
+      </div>`;
+  }
+
+  if (r.gameId === 'simon') {
+    return `
+      <div class="screen result-screen" data-screen="ergebnis">
+        <p class="result-label">ERGEBNIS</p>
+        <p class="result-big">${r.longest} / ${r.goal}</p>
+        <p class="result-sub">Längste Folge · Ziel</p>
+        <p class="result-detail">${r.sequencesCompleted}/${r.sequencesNeeded} Folgen</p>
+        <div class="progress-card progress-card--glass ${r.passed ? 'progress-card--pass' : 'progress-card--fail'}">
+          <p class="progress-card__status ${r.passed ? 'success' : 'fail'}">${r.passed ? 'GESCHAFFT' : 'NICHT GESCHAFFT'}</p>
+          <p class="progress-card__levels">
+            Level ${r.level} <span class="dim">→</span> <span class="${r.passed ? 'bright' : 'dim'}">Level ${next <= 9 ? next : 9}</span>
+          </p>
+          ${levelBar}
+          <p class="progress-card__hint">${
+            r.passed
+              ? next <= 9
+                ? 'Level ' + next + ' ist freigeschaltet'
+                : 'Alle Level geschafft'
+              : 'Ziellänge nicht erreicht'
+          }</p>
+        </div>
         ${
           r.passed && next <= 9
             ? `<button type="button" class="btn-primary" id="btn-next">Level ${next} starten</button>`
@@ -1986,7 +2325,6 @@ function renderErgebnis() {
         ${levelBar}
         <p class="progress-card__hint">${r.passed ? 'Mindestscore erreicht' : 'Mindestscore nicht erreicht'}</p>
       </div>
-      <p class="storage-note">Fortschritt auf dem Gerät gespeichert</p>
       ${
         r.passed && next <= 9
           ? `<button type="button" class="btn-primary" id="btn-next">Level ${next} starten</button>`
@@ -2033,6 +2371,9 @@ function render() {
     case 'trinkgeld':
       html = renderTrinkgeld();
       break;
+    case 'simon':
+      html = renderSimon();
+      break;
     case 'ergebnis':
       html = renderErgebnis();
       break;
@@ -2060,7 +2401,8 @@ function render() {
       state.route === 'signalwahl' ||
       state.route === 'grundrechnen' ||
       state.route === 'rechenketten' ||
-      state.route === 'trinkgeld')
+      state.route === 'trinkgeld' ||
+      state.route === 'simon')
   ) {
     html += renderStartSignalOverlay();
   }
@@ -2089,6 +2431,9 @@ function render() {
       break;
     case 'trinkgeld':
       bindTrinkgeld();
+      break;
+    case 'simon':
+      bindSimon();
       break;
     case 'ergebnis':
       bindErgebnis(app);
@@ -2126,6 +2471,7 @@ function initDelegatedBindings() {
         if (state.route === 'signalwahl') cleanupSignalwahl();
         if (state.route === 'rechenketten') cleanupRechenketten();
         if (state.route === 'trinkgeld') cleanupTrinkgeld();
+        if (state.route === 'simon') cleanupSimon();
         state.game = null;
         state.startSignalActive = false;
         navigate('auswahl');
@@ -2165,6 +2511,15 @@ function initDelegatedBindings() {
         if (!btn) return;
         e.preventDefault();
         handleTrinkgeldChoice(Number(btn.dataset.payEuro));
+      }
+
+      if (state.route === 'simon') {
+        if (e.target.closest('#simon-sound')) return;
+        const cell = e.target.closest('[data-simon-cell]');
+        if (!cell) return;
+        e.preventDefault();
+        onSimonCellTap(Number(cell.dataset.simonCell));
+        return;
       }
 
       if (state.route === 'duell-spiel' && state.duellMatch) {
@@ -2207,6 +2562,12 @@ window.__skillcheck = {
   beginTrinkgeldLevel,
   finishTrinkgeld,
   handleTrinkgeldChoice,
+  createSimonGame,
+  finishSimon,
+  onSimonCellTap,
+  simonBeginPlayback,
+  cleanupSimon,
+  buildSimonSequence,
   loadDuellSetup,
   createDuellMatch,
   adjudicateRound,
@@ -2216,6 +2577,21 @@ window.__skillcheck = {
   onDuellPointerDown,
   DUELL_TIE_THRESHOLD_MS,
 };
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  const g = state.game;
+  if (!g || g.type !== 'simon') return;
+  if (g.phase === 'playback') {
+    g._playbackGen = (g._playbackGen ?? 0) + 1;
+    cleanupSimonTimeoutsOnly(g);
+    g.phase = 'idle';
+    g.inputIndex = 0;
+    simonClearCells();
+    simonSetFrame('dark');
+    simonBeginPlayback(g);
+  }
+});
 
 initDelegatedBindings();
 render();

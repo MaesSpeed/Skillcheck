@@ -1183,6 +1183,155 @@ html.no-anim .start-signal__ghost {
   box-shadow: 0 0 8px rgba(255, 93, 108, 0.45);
 }
 
+.simon-count {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+.simon-count .lz-goal {
+  color: rgba(244, 246, 251, 0.38);
+}
+
+.game-top--simon .game-top-center {
+  padding: 0 4px;
+}
+
+.btn-sound {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 4px 8px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.btn-sound svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+}
+
+.simon-screen {
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.simon-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 10px;
+  min-height: 0;
+}
+
+.board-frame {
+  position: relative;
+  padding: 12px;
+  border-radius: 40px;
+  border: 1.5px solid rgba(255, 255, 255, 0.08);
+  transition:
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.board-frame.is-turn {
+  border-color: rgba(46, 211, 198, 0.85);
+  box-shadow:
+    0 0 0 1px rgba(46, 211, 198, 0.25),
+    0 0 26px rgba(46, 211, 198, 0.35),
+    inset 0 0 22px rgba(46, 211, 198, 0.1);
+}
+
+.board-frame.is-error {
+  border-color: rgba(255, 93, 108, 0.8);
+  box-shadow:
+    0 0 0 1px rgba(255, 93, 108, 0.22),
+    0 0 26px rgba(255, 93, 108, 0.3),
+    inset 0 0 22px rgba(255, 93, 108, 0.08);
+}
+
+.cell-grid {
+  width: min(319px, calc(100vw - 72px), 360px);
+  aspect-ratio: 1;
+  max-height: min(319px, calc(100vw - 72px), 360px);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.cell {
+  position: relative;
+  border-radius: 20px;
+  border: 1px solid var(--glass-border);
+  background:
+    linear-gradient(150deg, rgba(120, 160, 220, 0.14) 0%, rgba(60, 90, 130, 0.08) 60%, rgba(30, 40, 70, 0.1) 100%),
+    rgba(10, 14, 26, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  padding: 0;
+  touch-action: manipulation;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cell.is-lit {
+  border-color: rgba(190, 250, 255, 0.9);
+  background: radial-gradient(120% 120% at 32% 26%, #e6feff 0%, #8bf3ff 38%, #2ed3c6 70%, #1aa79e 100%);
+  box-shadow:
+    0 0 30px rgba(46, 211, 198, 0.55),
+    0 0 80px rgba(46, 211, 198, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.cell.is-tap {
+  box-shadow:
+    0 0 28px rgba(46, 211, 198, 0.5),
+    inset 0 0 0 3px rgba(255, 255, 255, 0.75),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.cell.is-wrong {
+  border-color: rgba(255, 93, 108, 0.9);
+  background: radial-gradient(120% 120% at 30% 25%, #ff8b96 0%, #ff5d6c 45%, #c9354a 100%);
+  box-shadow: 0 0 32px rgba(255, 93, 108, 0.55);
+}
+
+.cell .x-mark {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  font:
+    600 40px/1 var(--font-ui);
+  color: rgba(20, 6, 10, 0.85);
+  pointer-events: none;
+}
+
+.cell.is-wrong .x-mark {
+  display: flex;
+}
+
+.cell.is-expected {
+  border: 2.5px dashed rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.06);
+}
+
+html.no-anim .board-frame {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-frame {
+    transition: none;
+  }
+}
+
 .kette-area {
   flex: 1;
   display: flex;
@@ -1540,9 +1689,7 @@ html.no-anim .start-signal__ghost {
   padding: 12px;
 }
 
-.storage-note {
-  font-size: 0.68rem;
-  color: var(--text-dim);
+.result-screen > .btn-primary:first-of-type {
   margin-top: 24px;
 }
 
