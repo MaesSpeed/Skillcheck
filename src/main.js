@@ -70,6 +70,9 @@ const state = {
 
 function navigate(route, opts = {}) {
   const prevRoute = state.route;
+  if (prevRoute === 'duell-setup' && route !== 'duell-setup') {
+    state.duellSetupHasOpened = false;
+  }
   if (route === 'duell-setup' && prevRoute !== 'duell-setup') {
     state.duellSetupSlideIn = true;
   }
@@ -2040,7 +2043,9 @@ function render() {
     case 'duell-setup': {
       const slideIn = !!state.duellSetupSlideIn;
       if (slideIn) state.duellSetupSlideIn = false;
-      html = renderDuellSetup(state.duellSetup || loadDuellSetup(), slideIn);
+      const skipAnim = !!state.duellSetupHasOpened;
+      state.duellSetupHasOpened = true;
+      html = renderDuellSetup(state.duellSetup || loadDuellSetup(), slideIn, skipAnim);
       break;
     }
     case 'duell-spiel':

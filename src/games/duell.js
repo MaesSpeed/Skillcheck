@@ -394,7 +394,7 @@ function colorDotRow(side, setup) {
   }).join('');
 }
 
-export function renderDuellSetup(setup, slideIn = false) {
+export function renderDuellSetup(setup, slideIn = false, skipAnim = false) {
   const seg = BEST_OF_OPTIONS.map(
     (n) =>
       `<button type="button" class="${setup.bestOf === n ? 'on' : ''}" data-duell-best="${n}">Best of ${n}</button>`
@@ -417,7 +417,7 @@ export function renderDuellSetup(setup, slideIn = false) {
     .join('');
 
   return `
-    <div class="screen duell-setup-screen setup${slideIn ? ' slide-in' : ''}" data-screen="duell-setup">
+    <div class="screen duell-setup-screen setup${slideIn ? ' slide-in' : ''}${skipAnim ? ' duell-setup-screen--still' : ''}" data-screen="duell-setup">
       <div class="nav-header">
         <button type="button" class="nav-back" id="duell-back-spielmodus">&lt; SPIELMODUS</button>
       </div>

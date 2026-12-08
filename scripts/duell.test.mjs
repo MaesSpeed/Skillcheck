@@ -224,17 +224,33 @@ async function runDuellBrowserRules() {
   });
   record('Browser: einzelner Frühstart sofort (nicht erst bei Signal)', earlyImmediate === true);
 
-  const slideAfterColor = await page.evaluate(() => {
+  const noAnimAfterColor = await page.evaluate(async () => {
     const api = window.__skillcheck;
     api.state.duellSetup = api.loadDuellSetup();
     api.navigate('duell-setup');
-    const first = document.querySelector('[data-screen="duell-setup"]')?.classList.contains('slide-in');
-    const btn = document.querySelector('[data-duell-color="violet"][data-duell-player="0"]');
-    btn?.click();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    document.querySelector('[data-duell-color="violet"][data-duell-player="0"]')?.click();
     const screen = document.querySelector('[data-screen="duell-setup"]');
-  return first === true && screen && !screen.classList.contains('slide-in');
+    if (!screen) return { ok: false, reason: 'no screen' };
+    const style = getComputedStyle(screen);
+    const animName = style.animationName;
+    const opacity = Number.parseFloat(style.opacity);
+    const running = screen.getAnimations().length;
+    const ok =
+      screen.classList.contains('duell-setup-screen--still') &&
+      !screen.classList.contains('slide-in') &&
+      (animName === 'none' || animName === '') &&
+      running === 0 &&
+      opacity >= 0.99;
+    return { ok, animName, opacity, running };
   });
-  record('Browser: nach Farbtipp keine slide-in-Klasse', slideAfterColor);
+  record(
+    'Browser: nach Farbtipp keine laufende Animation',
+    noAnimAfterColor.ok === true,
+    typeof noAnimAfterColor === 'object' && !noAnimAfterColor.ok
+      ? JSON.stringify(noAnimAfterColor)
+      : ''
+  );
 
   const colorsVisible = await page.evaluate(() => {
     const api = window.__skillcheck;

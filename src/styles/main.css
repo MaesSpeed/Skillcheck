@@ -1743,6 +1743,12 @@ html.no-anim .start-signal__ghost {
   box-shadow: 0 0 22px rgba(255, 93, 108, 0.35);
 }
 
+/* Duell-Einstellen: kein fadeIn bei Teilanpassungen (Farb-/Best-of-Tipp) */
+.screen.duell-setup-screen.duell-setup-screen--still {
+  animation: none;
+  opacity: 1;
+}
+
 /* ——— Lokales Duell ——— */
 :root {
   --duell-p1: #2ed3c6;
