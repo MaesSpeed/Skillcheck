@@ -224,6 +224,18 @@ async function runDuellBrowserRules() {
   });
   record('Browser: einzelner Frühstart sofort (nicht erst bei Signal)', earlyImmediate === true);
 
+  const slideAfterColor = await page.evaluate(() => {
+    const api = window.__skillcheck;
+    api.state.duellSetup = api.loadDuellSetup();
+    api.navigate('duell-setup');
+    const first = document.querySelector('[data-screen="duell-setup"]')?.classList.contains('slide-in');
+    const btn = document.querySelector('[data-duell-color="violet"][data-duell-player="0"]');
+    btn?.click();
+    const screen = document.querySelector('[data-screen="duell-setup"]');
+  return first === true && screen && !screen.classList.contains('slide-in');
+  });
+  record('Browser: nach Farbtipp keine slide-in-Klasse', slideAfterColor);
+
   const colorsVisible = await page.evaluate(() => {
     const api = window.__skillcheck;
     api.state.duellSetup = api.loadDuellSetup();

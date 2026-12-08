@@ -69,6 +69,10 @@ const state = {
 };
 
 function navigate(route, opts = {}) {
+  const prevRoute = state.route;
+  if (route === 'duell-setup' && prevRoute !== 'duell-setup') {
+    state.duellSetupSlideIn = true;
+  }
   state.route = route;
   Object.assign(state, opts);
   if (opts.progress) state.progress = opts.progress;
@@ -2033,9 +2037,12 @@ function render() {
     case 'ergebnis':
       html = renderErgebnis();
       break;
-    case 'duell-setup':
-      html = renderDuellSetup(state.duellSetup || loadDuellSetup());
+    case 'duell-setup': {
+      const slideIn = !!state.duellSetupSlideIn;
+      if (slideIn) state.duellSetupSlideIn = false;
+      html = renderDuellSetup(state.duellSetup || loadDuellSetup(), slideIn);
       break;
+    }
     case 'duell-spiel':
       html = state.duellMatch ? renderDuellPlay(state.duellMatch) : renderDuellSetup(loadDuellSetup());
       break;
