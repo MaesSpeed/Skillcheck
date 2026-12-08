@@ -44,6 +44,7 @@ import {
   cleanupDuellMatch,
   beginDuellGo,
   onDuellPointerDown,
+  DUELL_TIE_THRESHOLD_MS,
   renderDuellSetup,
   renderDuellPlay,
   renderDuellResult,
@@ -2203,6 +2204,8 @@ window.__skillcheck = {
   mulberry32,
   waitMsFromRng,
   winsNeeded,
+  onDuellPointerDown,
+  DUELL_TIE_THRESHOLD_MS,
 };
 
 initDelegatedBindings();

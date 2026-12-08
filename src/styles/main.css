@@ -1901,7 +1901,11 @@ html.no-anim .start-signal__ghost {
 }
 
 .duell-setup-screen .pinput {
-  flex: 0 0 138px;
+  flex: 0 1 138px;
+  width: 138px;
+  min-width: 0;
+  max-width: 138px;
+  box-sizing: border-box;
   height: 42px;
   padding: 0 12px;
   border-radius: 12px;

@@ -90,9 +90,19 @@ export function saveDuellSetup(setup) {
 }
 
 /** Pure round adjudication for tests */
-export function adjudicateRound({ signalAt, taps, earlyBeforeSignal }) {
+export function adjudicateRound({ signalAt, taps, earlyBeforeSignal, earlyTimestamps }) {
   const early = earlyBeforeSignal || [false, false];
   if (early[0] && early[1]) {
+    const t0 = earlyTimestamps?.[0];
+    const t1 = earlyTimestamps?.[1];
+    if (t0 != null && t1 != null && Math.abs(t1 - t0) < DUELL_TIE_THRESHOLD_MS) {
+      return { kind: 'repeat' };
+    }
+    if (t0 != null && t1 != null) {
+      const first = t0 <= t1 ? 0 : 1;
+      const loser = first;
+      return { kind: 'early', winner: 1 - loser, loser };
+    }
     return { kind: 'repeat' };
   }
   if (early[0] || early[1]) {
@@ -147,7 +157,9 @@ export function createDuellMatch(setup, seed = randomSeed()) {
     exitArmed: false,
     _timeouts: [],
     _pendingFirstTap: null,
+    _pendingEarlyResolve: null,
     _early: [false, false],
+    _earlyAt: [null, null],
     _taps: [],
     signalAt: null,
     shakes: false,
@@ -171,6 +183,43 @@ export function cleanupDuellMatch(match) {
     clearTimeout(match._pendingFirstTap);
     match._pendingFirstTap = null;
   }
+  if (match._pendingEarlyResolve) {
+    clearTimeout(match._pendingEarlyResolve);
+    match._pendingEarlyResolve = null;
+  }
+}
+
+function cancelWaitTimers(match) {
+  match._timeouts.forEach(clearTimeout);
+  match._timeouts = [];
+  if (match._pendingEarlyResolve) {
+    clearTimeout(match._pendingEarlyResolve);
+    match._pendingEarlyResolve = null;
+  }
+}
+
+function tryResolveDoubleEarly(match, onUpdate, onFinished) {
+  if (!match._early[0] || !match._early[1]) return false;
+  const t0 = match._earlyAt[0];
+  const t1 = match._earlyAt[1];
+  if (t0 == null || t1 == null) return false;
+  if (Math.abs(t1 - t0) >= DUELL_TIE_THRESHOLD_MS) return false;
+  cancelWaitTimers(match);
+  applyRoundResult(match, { kind: 'repeat' }, onUpdate, onFinished);
+  return true;
+}
+
+function scheduleEarlyVerdict(match, onUpdate, onFinished) {
+  if (match._pendingEarlyResolve) return;
+  match._pendingEarlyResolve = setTimeout(() => {
+    match._pendingEarlyResolve = null;
+    if (match.phase !== 'wait') return;
+    if (tryResolveDoubleEarly(match, onUpdate, onFinished)) return;
+    const loser = match._early[0] ? 0 : match._early[1] ? 1 : null;
+    if (loser == null) return;
+    cancelWaitTimers(match);
+    applyRoundResult(match, { kind: 'early', winner: 1 - loser, loser }, onUpdate, onFinished);
+  }, DUELL_TIE_THRESHOLD_MS);
 }
 
 function resetRoundVisuals(match) {
@@ -184,8 +233,13 @@ function resetRoundVisuals(match) {
   match.reactionMs = null;
   match.shakes = false;
   match._early = [false, false];
+  match._earlyAt = [null, null];
   match._taps = [];
   match.signalAt = null;
+  if (match._pendingEarlyResolve) {
+    clearTimeout(match._pendingEarlyResolve);
+    match._pendingEarlyResolve = null;
+  }
 }
 
 function matchOver(match) {
@@ -261,19 +315,10 @@ function beginRoundWait(match, onUpdate, onFinished) {
 
 function onDuellSignal(match, onUpdate, onFinished) {
   if (match.phase !== 'wait') return;
-  if (match._early[0] && match._early[1]) {
-    applyRoundResult(match, { kind: 'repeat' }, onUpdate, onFinished);
-    return;
-  }
-  if (match._early[0] || match._early[1]) {
-    const loser = match._early[0] ? 0 : 1;
-    applyRoundResult(match, { kind: 'early', winner: 1 - loser, loser }, onUpdate, onFinished);
-    return;
-  }
   match.phase = 'active';
   match.circle = 'active';
   match.circleContent = '';
-  match.signalAt = performance.timeOrigin + performance.now();
+  match.signalAt = performance.now();
   onUpdate();
 }
 
@@ -288,16 +333,15 @@ function finalizeActiveTaps(match, onUpdate, onFinished) {
 
 export function onDuellPointerDown(match, side, event, onUpdate, onFinished) {
   if (!match || match.phase === 'go' || match.phase === 'round-end' || match.phase === 'finished') return;
-  const ts = event.timeStamp;
+  const ts = performance.now();
 
   if (match.phase === 'wait') {
     if (match._early[side]) return;
     match._early[side] = true;
-    if (match._early[0] && match._early[1]) {
-      cleanupDuellMatch(match);
-      match._timeouts = [];
-      applyRoundResult(match, { kind: 'repeat' }, onUpdate, onFinished);
-    }
+    match._earlyAt[side] = ts;
+    onUpdate();
+    if (tryResolveDoubleEarly(match, onUpdate, onFinished)) return;
+    scheduleEarlyVerdict(match, onUpdate, onFinished);
     return;
   }
 
