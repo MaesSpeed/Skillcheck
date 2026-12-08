@@ -318,6 +318,18 @@ function statLine(count, label, bad) {
   return `<div><span class="${numCls}">${count}</span>x ${label}</div>`;
 }
 
+function statLineGoal(count, goal, label) {
+  return `<div><span class="num">${count}</span><span class="lz-goal">/</span><span class="num">${goal}</span> ${label}</div>`;
+}
+
+function avgPillWithLimit(avg, maxAvgMs) {
+  const lim = `<span class="lz-lim">Ziel ≤ ${maxAvgMs}</span>`;
+  if (avg != null) {
+    return `<span class="signal-pill">Ø <span class="num">${avg}</span> ms${lim}</span>`;
+  }
+  return `<span class="signal-pill signal-pill--muted">Ø <span class="num">–</span> ms${lim}</span>`;
+}
+
 function scheduleStartSignal(onReady) {
   if (state._startSignalScheduled) return;
   state._startSignalScheduled = true;
@@ -352,11 +364,6 @@ function createSignalGame(level) {
   };
 }
 
-function signalAvgHitsOnly(g) {
-  if (!g.times.length) return null;
-  return Math.round(g.times.reduce((a, b) => a + b, 0) / g.times.length);
-}
-
 function signalAvgScored(g) {
   const n = g.times.length + g.falseStarts;
   if (!n) return null;
@@ -370,7 +377,7 @@ function renderSignal() {
   const stufeLabel = STUFEN[stufe].label.toUpperCase();
   const hits = g.times.length;
   const falsch = g.falseStarts;
-  const avgHits = signalAvgHitsOnly(g);
+  const avgScored = signalAvgScored(g);
 
   let circleContent = 'Warte …';
   let circleCls = 'signal-circle wait';
@@ -387,10 +394,7 @@ function renderSignal() {
 
   const earlyHint = g.phase === 'early' ? '<p class="signal-hint signal-hint--early">Zu früh</p>' : '';
 
-  const avgPill =
-    avgHits != null
-      ? `<span class="signal-pill">Ø <span class="num">${avgHits}</span> ms</span>`
-      : `<span class="signal-pill signal-pill--muted">Ø <span class="num">–</span> ms</span>`;
+  const avgPill = avgPillWithLimit(avgScored, g.cfg.maxAvgMs);
   const penaltyPillCls = g.showPenaltyPill ? 'signal-pill signal-pill--penalty' : 'signal-pill signal-pill--muted';
 
   const timerLabel = g.timerSec ?? g.cfg.windowSec;
@@ -408,9 +412,9 @@ function renderSignal() {
         </div>
       </div>
       <div class="game-progress-row">
-        ${renderSegmentBar(g.segments)}
+        ${renderSegmentBar(g.segments, g.cfg.minHits)}
         <div class="game-stats">
-          ${statLine(hits, 'Treffer', false)}
+          ${statLineGoal(hits, g.cfg.minHits, 'Treffer')}
           ${statLine(falsch, 'falsch', true)}
         </div>
       </div>
@@ -634,11 +638,6 @@ function createSignalwahlGame(level) {
   };
 }
 
-function signalwahlAvgHitsOnly(g) {
-  if (!g.times.length) return null;
-  return Math.round(g.times.reduce((a, b) => a + b, 0) / g.times.length);
-}
-
 function signalwahlAvgScored(g) {
   const n = g.times.length + g.falseStarts;
   if (!n) return null;
@@ -711,13 +710,10 @@ function renderSignalwahl() {
   const stufeLabel = STUFEN[stufe].label.toUpperCase();
   const hits = g.times.length;
   const falsch = g.falseStarts;
-  const avgHits = signalwahlAvgHitsOnly(g);
+  const avgScored = signalwahlAvgScored(g);
   const orb = renderSignalwahlOrb(g);
 
-  const avgPill =
-    avgHits != null
-      ? `<span class="signal-pill">Ø <span class="num">${avgHits}</span> ms</span>`
-      : `<span class="signal-pill signal-pill--muted">Ø <span class="num">–</span> ms</span>`;
+  const avgPill = avgPillWithLimit(avgScored, g.cfg.maxAvgMs);
   const penaltyPillCls = g.showPenaltyPill ? 'signal-pill signal-pill--penalty' : 'signal-pill signal-pill--muted';
 
   const hintHidden = !g.hintVisible && !g.hintFade;
@@ -756,9 +752,9 @@ function renderSignalwahl() {
         </div>
       </div>
       <div class="game-progress-row">
-        ${renderSegmentBar(g.segments)}
+        ${renderSegmentBar(g.segments, g.cfg.minHits)}
         <div class="game-stats">
-          ${statLine(hits, 'Treffer', false)}
+          ${statLineGoal(hits, g.cfg.minHits, 'Treffer')}
           ${statLine(falsch, 'falsch', true)}
         </div>
       </div>
@@ -1111,9 +1107,9 @@ function renderGrundrechnen() {
         </div>
       </div>
       <div class="game-progress-row">
-        ${renderSegmentBar(g.segments)}
+        ${renderSegmentBar(g.segments, g.cfg.minCorrect)}
         <div class="game-stats">
-          ${statLine(g.correct, 'richtig', false)}
+          ${statLineGoal(g.correct, g.cfg.minCorrect, 'richtig')}
           ${statLine(g.wrong, 'falsch', true)}
         </div>
       </div>
@@ -1636,9 +1632,9 @@ function renderTrinkgeld() {
         </div>
       </div>
       <div class="game-progress-row">
-        ${renderSegmentBar(g.segments)}
+        ${renderSegmentBar(g.segments, g.cfg.minCorrect)}
         <div class="game-stats">
-          ${statLine(g.correct, 'richtig', false)}
+          ${statLineGoal(g.correct, g.cfg.minCorrect, 'richtig')}
           ${statLine(g.wrong, 'falsch', true)}
         </div>
       </div>
@@ -2046,6 +2042,7 @@ window.__skillcheck = {
   onSignalwahlFieldPointerDown,
   startSignalwahlSignal,
   queueSignalwahlPause,
+  signalAvgScored,
   signalwahlAvgScored,
   handleSignalwahlSlow,
   beginRechenkettenLevel,
