@@ -48,7 +48,7 @@ export const GAMES = {
   simon: {
     id: 'simon',
     name: 'Simon Says',
-    subtitle: 'Farbfolge nachtippen',
+    subtitle: 'Felder nachtippen',
     section: 'merken',
   },
 };

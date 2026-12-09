@@ -1193,29 +1193,53 @@ html.no-anim .start-signal__ghost {
   color: rgba(244, 246, 251, 0.38);
 }
 
-.game-top--simon .game-top-center {
-  padding: 0 4px;
-}
-
-.btn-sound {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 4px 8px;
-  line-height: 1;
-  flex-shrink: 0;
-}
-
-.btn-sound svg {
-  width: 22px;
-  height: 22px;
-  display: block;
-}
-
 .simon-screen {
   padding-left: 16px;
   padding-right: 16px;
+}
+
+.simon-screen .game-progress-row {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.simon-screen #simon-length-bar {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.simon-screen #simon-length-bar .segment-bar--kette {
+  width: 100%;
+}
+
+.simon-screen #simon-length-bar .kette-seg-wrap {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 26px;
+}
+
+.simon-screen #simon-length-bar .segment {
+  width: 100%;
+  max-width: 26px;
+}
+
+@media (max-width: 360px) {
+  .simon-screen .game-progress-row {
+    gap: 6px;
+  }
+
+  .simon-screen .segment-bar--kette {
+    gap: 3px;
+  }
+
+  .simon-screen .simon-count {
+    font-size: 0.65rem;
+  }
+
+  .simon-screen .game-stats--kette {
+    gap: 4px;
+  }
 }
 
 .simon-stage {

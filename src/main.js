@@ -41,13 +41,6 @@ import {
 } from './games/signalwahlGen.js';
 import { buildSimonSequence, sequencePrefix } from './games/simonGen.js';
 import {
-  isSoundEnabled,
-  toggleSoundEnabled,
-  playSimonCell,
-  playSimonError,
-  speakerIconSvg,
-} from './lib/simonSound.js';
-import {
   loadDuellSetup,
   saveDuellSetup,
   createDuellMatch,
@@ -1996,7 +1989,6 @@ function simonFlashCell(cellIndex, extraClass, ms, g) {
   const el = document.querySelector(`[data-simon-cell="${cellIndex}"]`);
   if (!el) return;
   el.classList.add('is-lit', extraClass);
-  playSimonCell(cellIndex);
   simonSchedule(
     g,
     () => {
@@ -2023,7 +2015,6 @@ function simonBeginPlayback(g) {
         if (g._playbackGen !== gen) return;
         const el = document.querySelector(`[data-simon-cell="${cell}"]`);
         if (el) el.classList.add('is-lit');
-        playSimonCell(cell);
         simonSchedule(
           g,
           () => {
@@ -2046,7 +2037,7 @@ function simonBeginPlayback(g) {
       g.inputIndex = 0;
       simonSetFrame('turn');
     },
-    delay + SIMON_TURN_DELAY_MS
+    delay - gapMs + SIMON_TURN_DELAY_MS
   );
 }
 
@@ -2088,7 +2079,6 @@ function onSimonCellTap(cellIndex) {
 
   g.phase = 'error';
   simonSetFrame('error');
-  playSimonError();
   try {
     navigator.vibrate?.(40);
   } catch {
@@ -2144,10 +2134,9 @@ function renderSimon() {
   const cells = Array.from({ length: 9 }, (_, i) => {
     return `<button type="button" class="cell" data-simon-cell="${i}" aria-label="Feld ${i + 1}"><span class="x-mark" aria-hidden="true">✕</span></button>`;
   }).join('');
-  const soundOn = isSoundEnabled();
   return `
     <div class="screen game-screen simon-screen" data-screen="simon">
-      <div class="game-top game-top--simon">
+      <div class="game-top">
         <button type="button" class="btn-close" id="close-game" aria-label="Schließen">×</button>
         <div class="game-top-center">
           <div class="game-name">Simon Says</div>
@@ -2156,7 +2145,6 @@ function renderSimon() {
             <span class="badge badge-stufe ${stufe}">${STUFEN[stufe].label.toUpperCase()}</span>
           </div>
         </div>
-        <button type="button" class="btn-sound${soundOn ? '' : ' btn-sound--off'}" id="simon-sound" aria-label="Ton">${speakerIconSvg(!soundOn)}</button>
       </div>
       <div class="game-progress-row">
         <div id="simon-length-bar">${renderKetteLengthBar(g.achievedLengths, SIMON_START_LENGTH, g.cfg.goalLength)}</div>
@@ -2187,17 +2175,6 @@ function bindSimon() {
 function bindSimonAfterSignal() {
   const g = state.game;
   if (!g || g.type !== 'simon') return;
-  document.getElementById('simon-sound')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    e.preventDefault();
-    const on = toggleSoundEnabled();
-    const btn = document.getElementById('simon-sound');
-    if (btn) {
-      btn.classList.toggle('btn-sound--off', !on);
-      btn.innerHTML = speakerIconSvg(!on);
-      btn.setAttribute('aria-label', on ? 'Ton' : 'Ton aus');
-    }
-  });
   if (!g._levelStarted) {
     g._levelStarted = true;
     simonBeginPlayback(g);
@@ -2514,7 +2491,6 @@ function initDelegatedBindings() {
       }
 
       if (state.route === 'simon') {
-        if (e.target.closest('#simon-sound')) return;
         const cell = e.target.closest('[data-simon-cell]');
         if (!cell) return;
         e.preventDefault();

@@ -51,6 +51,18 @@ export function validateSimonSequence(seq) {
 }
 
 /** Prüft, dass Folge n+1 mit Folge n beginnt (gleicher Seed, wachsende Länge). */
+/** Ms vom Start der Wiedergabe (erstes Aufleuchten) bis is-turn, ohne Pause nach dem letzten Feld. */
+export function simonInputReadyDelayMs(
+  sequenceLength,
+  litMs,
+  gapMs,
+  playbackPauseMs = 350,
+  turnDelayMs = 150
+) {
+  const delay = playbackPauseMs + sequenceLength * (litMs + gapMs);
+  return delay - gapMs + turnDelayMs;
+}
+
 export function checkPrefixProperty(goalLength, seed, runs = 40) {
   const full = buildSimonSequence(goalLength, seed);
   for (let len = 1; len < goalLength; len++) {

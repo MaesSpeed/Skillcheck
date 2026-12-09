@@ -7,8 +7,9 @@ import {
   validateSimonSequence,
   checkPrefixProperty,
   mulberry32,
+  simonInputReadyDelayMs,
 } from '../src/games/simonGen.js';
-import { SIMON_LEVELS, SIMON_START_LENGTH } from '../src/config/levels.js';
+import { SIMON_LEVELS, SIMON_START_LENGTH, GAMES } from '../src/config/levels.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(__dirname, '..');
@@ -55,6 +56,12 @@ for (const cfg of SIMON_LEVELS) {
   record(`SIMON_LEVELS L${cfg.level}`, okGoal && litOk && cfg.litMs >= 340, `goal=${cfg.goalLength} lit=${cfg.litMs}`);
 }
 record('SIMON_START_LENGTH', SIMON_START_LENGTH === 3);
+record('Subtitle Auswahl', GAMES.simon.subtitle === 'Felder nachtippen');
+
+record(
+  'Rahmen-Timing Formel (ohne letzte Pause)',
+  simonInputReadyDelayMs(3, 650, 250) === 350 + 3 * (650 + 250) - 250 + 150
+);
 
 async function runViewport(name, viewport, touchMode = false) {
   const browser = await chromium.launch();
@@ -133,6 +140,43 @@ async function runViewport(name, viewport, touchMode = false) {
   await waitTurn();
   const hasTurn = await page.evaluate(() => document.getElementById('simon-frame')?.classList.contains('is-turn'));
   record(`${name}: is-turn im Eingabemodus`, hasTurn);
+
+  // Rahmen ~150 ms nach Ende des letzten Felds (nicht nach extra gapMs)
+  await setupSimon({ seed: 3, level: 1, cfg: { goalLength: 4, litMs: 80, gapMs: 400 } });
+  const litMs = 80;
+  const gapMs = 400;
+  const expectedTurnMs = simonInputReadyDelayMs(3, litMs, gapMs);
+  const buggyTurnMs = expectedTurnMs + gapMs;
+  const turnMs = await page
+    .evaluate(
+      ({ litMs, gapMs }) => {
+        const api = window.__skillcheck;
+        const g = api.state.game;
+        g.cfg = { ...g.cfg, litMs, gapMs };
+        g._levelStarted = true;
+        return new Promise((resolve, reject) => {
+          const t0 = performance.now();
+          api.simonBeginPlayback(g);
+          const poll = () => {
+            if (document.getElementById('simon-frame')?.classList.contains('is-turn')) {
+              resolve(performance.now() - t0);
+              return;
+            }
+            if (performance.now() - t0 > 12000) reject(new Error('timeout'));
+            else requestAnimationFrame(poll);
+          };
+          requestAnimationFrame(poll);
+        });
+      },
+      { litMs, gapMs }
+    )
+    .catch(() => -1);
+  record(
+    `${name}: Rahmen-Timing ohne letzte Pause`,
+    turnMs > 0 && Math.abs(turnMs - expectedTurnMs) < 100 && Math.abs(turnMs - buggyTurnMs) > 200,
+    `got=${Math.round(turnMs)} exp=${expectedTurnMs} buggy=${buggyTurnMs}`
+  );
+
   const seq3 = await page.evaluate(() => {
     const g = window.__skillcheck.state.game;
     return g.fullSequence.slice(0, 3);
@@ -226,6 +270,29 @@ async function runViewport(name, viewport, touchMode = false) {
   });
   record(`${name}: kein Speicher-Hinweis Ergebnis`, noStorage);
 
+  if (viewport.width <= 320) {
+    await setupSimon({ level: 9, seed: 4 });
+    const barLayout = await page.evaluate(() => {
+      const row = document.querySelector('.simon-screen .game-progress-row');
+      const bar = document.getElementById('simon-length-bar');
+      const stats = document.querySelector('.simon-screen .game-stats--kette');
+      const barRect = bar.getBoundingClientRect();
+      const statsRect = stats.getBoundingClientRect();
+      const labels = [...document.querySelectorAll('.kette-seg-label')].map((el) => el.textContent);
+      return {
+        clip: barRect.right > statsRect.left - 1,
+        overflow: row.scrollWidth > row.clientWidth + 2,
+        labels,
+        statsVisible: statsRect.right <= window.innerWidth && statsRect.left > barRect.left,
+      };
+    });
+    record(
+      `${name}: Level-9-Leiste 320 px`,
+      !barLayout.clip && !barLayout.overflow && barLayout.labels.at(-1) === '12' && barLayout.statsVisible,
+      JSON.stringify(barLayout)
+    );
+  }
+
   if (touchMode) {
     await page.evaluate(() => {
       const api = window.__skillcheck;
@@ -282,6 +349,7 @@ async function runViewport(name, viewport, touchMode = false) {
 }
 
 await runViewport('desktop', { width: 390, height: 844 });
+await runViewport('se320', { width: 320, height: 568 }, true);
 await runViewport('iphone8', { width: 375, height: 667 }, true);
 await runViewport('pixel', { width: 412, height: 915 }, true);
 
