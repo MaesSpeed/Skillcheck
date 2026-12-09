@@ -71,6 +71,13 @@ html.no-anim .start-signal__ghost {
   opacity: 0 !important;
 }
 
+html.no-anim .gr-zeit-overlay,
+html.no-anim .gr-zeit-overlay__scrim,
+html.no-anim .gr-zeit-overlay__card {
+  animation: none !important;
+  opacity: 1 !important;
+}
+
 .screen {
   position: relative;
   z-index: 1;
@@ -468,6 +475,12 @@ html.no-anim .start-signal__ghost {
   color: var(--text-muted);
 }
 
+.level-info__meta {
+  font-size: 0.68rem;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+
 .level-row__right {
   font-size: 0.72rem;
   color: var(--text-muted);
@@ -816,6 +829,147 @@ html.no-anim .start-signal__ghost {
   color: var(--text-muted);
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
+}
+
+.timer-bar--grundrechnen .timer-bar__label {
+  font-size: 0.8rem;
+}
+
+.timer-bar--low .timer-bar__fill {
+  background: var(--segment-bad);
+  box-shadow: 0 0 10px rgba(255, 93, 108, 0.42);
+}
+
+.timer-bar--low .timer-bar__label,
+.timer-bar--grundrechnen.timer-bar--low .timer-bar__label {
+  color: #ff5d6c;
+}
+
+.signal-pill--zeit-ok {
+  color: var(--mint);
+  border-color: rgba(94, 224, 168, 0.35);
+  background: rgba(94, 224, 168, 0.1);
+}
+
+.signal-pill--zeit-neutral {
+  color: var(--text-muted);
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.zeit-pill-clock {
+  flex-shrink: 0;
+  display: block;
+  margin-right: 2px;
+  opacity: 0.85;
+}
+
+.result-zeit-pills {
+  margin: 8px 0 14px;
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+.result-zeit-pills .signal-pill {
+  white-space: nowrap;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 374px) {
+  .result-zeit-pills {
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .result-zeit-pills .signal-pill {
+    font-size: 0.7rem;
+    padding: 5px 10px;
+    gap: 3px;
+  }
+
+  .result-zeit-pills .zeit-pill-clock {
+    width: 12px;
+    height: 12px;
+  }
+}
+
+.gr-zeit-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 280;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  pointer-events: none;
+  animation: grZeitOverlayIn 0.35s ease both;
+}
+
+.gr-zeit-overlay__scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(6, 10, 20, 0.94);
+  animation: grZeitScrimIn 0.35s ease both;
+}
+
+.gr-zeit-overlay__card {
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  min-width: min(280px, calc(100vw - 48px));
+  background: rgba(10, 16, 30, 0.97);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 12px 40px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  animation: grZeitCardIn 0.4s cubic-bezier(0.33, 1, 0.68, 1) 0.05s both;
+}
+
+.gr-zeit-overlay__title {
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  font-weight: 600;
+  color: var(--segment-bad);
+  margin: 0 0 10px;
+}
+
+.gr-zeit-overlay__sub {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-main);
+  margin: 0 0 12px;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.gr-zeit-overlay__hint {
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+@keyframes grZeitOverlayIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes grZeitScrimIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes grZeitCardIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 /* Startsignal A1 — vollflächig (Variante A) */

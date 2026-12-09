@@ -211,17 +211,17 @@ export const SIGNALWAHL_LEVELS = [
   },
 ];
 
-/** Grundrechnen: Aufgabenanzahl, min. richtige Antworten */
+/** Grundrechnen: Aufgabenanzahl, min. richtige Antworten, Zeitlimit in Sekunden */
 export const GRUNDRECHNEN_LEVELS = [
-  { level: 1, tasks: 6, minCorrect: 5, ops: ['+', '-'], digits: 1 },
-  { level: 2, tasks: 7, minCorrect: 6, ops: ['+', '-'], digits: 1 },
-  { level: 3, tasks: 8, minCorrect: 7, ops: ['+', '-'], digits: 2 },
-  { level: 4, tasks: 9, minCorrect: 8, ops: ['+', '-', '×', '÷'], digits: 2 },
-  { level: 5, tasks: 9, minCorrect: 8, ops: ['+', '-', '×', '÷'], digits: 2 },
-  { level: 6, tasks: 10, minCorrect: 9, ops: ['+', '-', '×', '÷'], digits: 2 },
-  { level: 7, tasks: 10, minCorrect: 9, ops: ['+', '-', '×', '÷', '%'], digits: 3 },
-  { level: 8, tasks: 11, minCorrect: 10, ops: ['+', '-', '×', '÷', '%'], digits: 3 },
-  { level: 9, tasks: 12, minCorrect: 11, ops: ['+', '-', '×', '÷', '%'], digits: 3 },
+  { level: 1, tasks: 6, minCorrect: 5, timeSec: 24, ops: ['+', '-'], digits: 1 },
+  { level: 2, tasks: 7, minCorrect: 6, timeSec: 26, ops: ['+', '-'], digits: 1 },
+  { level: 3, tasks: 8, minCorrect: 7, timeSec: 40, ops: ['+', '-'], digits: 2 },
+  { level: 4, tasks: 9, minCorrect: 8, timeSec: 54, ops: ['+', '-', '×', '÷'], digits: 2 },
+  { level: 5, tasks: 9, minCorrect: 8, timeSec: 48, ops: ['+', '-', '×', '÷'], digits: 2 },
+  { level: 6, tasks: 10, minCorrect: 9, timeSec: 50, ops: ['+', '-', '×', '÷'], digits: 2 },
+  { level: 7, tasks: 10, minCorrect: 9, timeSec: 72, ops: ['+', '-', '×', '÷', '%'], digits: 3 },
+  { level: 8, tasks: 11, minCorrect: 10, timeSec: 72, ops: ['+', '-', '×', '÷', '%'], digits: 3 },
+  { level: 9, tasks: 12, minCorrect: 11, timeSec: 72, ops: ['+', '-', '×', '÷', '%'], digits: 3 },
 ];
 
 /** Rechenketten: Ziellänge (Kette in dieser Länge richtig = Level geschafft) */
