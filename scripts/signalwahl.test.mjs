@@ -338,11 +338,12 @@ async function runViewport(name, viewport) {
   const end = await page.evaluate(() => ({
     route: window.__skillcheck.state.route,
     passed: window.__skillcheck.state.result?.passed,
-    note: document.querySelector('.storage-note')?.textContent,
+    hasNote: !!document.querySelector('.storage-note'),
+    gespeichert: document.body.innerText.includes('gespeichert'),
   }));
   record(
-    `${name}: Ergebnis + Speicherhinweis`,
-    end.route === 'ergebnis' && end.passed === true && end.note?.includes('gespeichert'),
+    `${name}: Ergebnis ohne Speicherhinweis`,
+    end.route === 'ergebnis' && end.passed === true && !end.hasNote && !end.gespeichert,
     JSON.stringify(end)
   );
 

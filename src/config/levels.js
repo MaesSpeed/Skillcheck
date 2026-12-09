@@ -45,7 +45,28 @@ export const GAMES = {
     subtitle: 'Links, rechts oder nicht',
     section: 'reaktion',
   },
+  simon: {
+    id: 'simon',
+    name: 'Simon Says',
+    subtitle: 'Felder nachtippen',
+    section: 'merken',
+  },
 };
+
+export const SIMON_START_LENGTH = 3;
+
+/** Simon Says: Ziellänge der Folge, Tempo (ms) */
+export const SIMON_LEVELS = [
+  { level: 1, goalLength: 4, litMs: 650, gapMs: 250 },
+  { level: 2, goalLength: 5, litMs: 620, gapMs: 240 },
+  { level: 3, goalLength: 6, litMs: 600, gapMs: 230 },
+  { level: 4, goalLength: 7, litMs: 540, gapMs: 210 },
+  { level: 5, goalLength: 8, litMs: 500, gapMs: 200 },
+  { level: 6, goalLength: 9, litMs: 470, gapMs: 190 },
+  { level: 7, goalLength: 10, litMs: 420, gapMs: 170 },
+  { level: 8, goalLength: 11, litMs: 380, gapMs: 150 },
+  { level: 9, goalLength: 12, litMs: 340, gapMs: 140 },
+];
 
 /** Signal: 30-s-Fenster, Pausen (ms), Mindest-Treffer, Ø-Schwelle (ms inkl. Strafen), Frühstart-Strafe */
 export const SIGNAL_LEVELS = [
@@ -335,6 +356,7 @@ export const LEVEL_LIST_HINTS = {
     grundrechnen: 'Einstellig, plus und minus',
     rechenketten: 'Kette wächst, plus und minus',
     trinkgeld: 'Kleine Rechnungen, volle Euro',
+    simon: 'Folgen mit 4 bis 6 Schritten',
   },
   mittel: {
     signal: '',
@@ -342,6 +364,7 @@ export const LEVEL_LIST_HINTS = {
     grundrechnen: 'Zweistellig, mal und geteilt',
     rechenketten: 'Mal dazu, längere Ketten',
     trinkgeld: 'Mittlere Rechnungsbeträge',
+    simon: 'Folgen mit 7 bis 9 Schritten',
   },
   schwer: {
     signal: '',
@@ -349,11 +372,11 @@ export const LEVEL_LIST_HINTS = {
     grundrechnen: 'Dreistellig und Prozent',
     rechenketten: 'Geteilt, größte Zahlen',
     trinkgeld: 'Große Rechnungen',
+    simon: 'Folgen mit 10 bis 12 Schritten, schneller',
   },
 };
 
 export const LOCKED_GAMES = [
   { id: 'uhrzeit', name: 'Uhrzeit', subtitle: 'Uhr, Wochentag und Alter', section: 'rechnen' },
-  { id: 'simon', name: 'Simon Says', subtitle: 'Farbfolge nachtippen', section: 'merken' },
   { id: 'wolke', name: 'Wolke', subtitle: 'Welche ist größer?', section: 'schaetzen' },
 ];

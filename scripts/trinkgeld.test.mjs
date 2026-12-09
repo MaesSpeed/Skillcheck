@@ -151,12 +151,12 @@ async function runViewport(name, viewport) {
   }));
   record(`${name}: Zeit-Ende geschafft`, timed.route === 'ergebnis' && timed.passed === true);
 
-  const storageNote = await page.locator('.storage-note').textContent();
-  record(
-    `${name}: Ergebnis Speicher-Hinweis`,
-    storageNote?.includes('Fortschritt auf dem Gerät gespeichert'),
-    storageNote ?? ''
-  );
+  const storageGone = await page.evaluate(() => {
+    const note = document.querySelector('.storage-note');
+    const text = document.body.innerText;
+    return !note && !text.includes('gespeichert');
+  });
+  record(`${name}: kein Speicher-Hinweis`, storageGone);
 
   // Kapseln untereinander, Touch-Ziele, kein Overflow
   await setupTrinkgeld();

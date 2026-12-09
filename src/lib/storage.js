@@ -6,6 +6,7 @@ const defaultProgress = () => ({
   rechenketten: { passed: [], current: 1 },
   trinkgeld: { passed: [], current: 1 },
   signalwahl: { passed: [], current: 1 },
+  simon: { passed: [], current: 1 },
 });
 
 export function loadProgress() {
