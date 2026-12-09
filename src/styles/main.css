@@ -468,6 +468,12 @@ html.no-anim .start-signal__ghost {
   color: var(--text-muted);
 }
 
+.level-info__meta {
+  font-size: 0.68rem;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+
 .level-row__right {
   font-size: 0.72rem;
   color: var(--text-muted);
@@ -816,6 +822,25 @@ html.no-anim .start-signal__ghost {
   color: var(--text-muted);
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
+}
+
+.timer-bar--grundrechnen .timer-bar__label {
+  font-size: 0.8rem;
+}
+
+.timer-bar--low .timer-bar__fill {
+  background: var(--segment-bad);
+  box-shadow: none;
+}
+
+.signal-pill--zeit-ok {
+  color: var(--mint);
+  border-color: rgba(94, 224, 168, 0.35);
+  background: rgba(94, 224, 168, 0.1);
+}
+
+.result-zeit-pills {
+  margin: 8px 0 14px;
 }
 
 /* Startsignal A1 — vollflächig (Variante A) */
