@@ -98,12 +98,26 @@ async function runViewport(name, viewport) {
 
   // Rote Leiste in den letzten 5 s (statisch)
   await setupGrundrechnen({ timerSec: 4, _timerLow: true });
-  const low = await page.evaluate(() => ({
-    cls: document.getElementById('grundrechnen-timer-bar')?.classList.contains('timer-bar--low'),
-    anim: getComputedStyle(document.querySelector('#grundrechnen-timer-bar .timer-bar__fill')).animationName,
-  }));
+  const low = await page.evaluate(() => {
+    const bar = document.getElementById('grundrechnen-timer-bar');
+    const fill = bar?.querySelector('.timer-bar__fill');
+    const label = bar?.querySelector('.timer-bar__label');
+    const fillStyle = fill ? getComputedStyle(fill) : null;
+    const labelStyle = label ? getComputedStyle(label) : null;
+    return {
+      cls: bar?.classList.contains('timer-bar--low'),
+      anim: fillStyle?.animationName,
+      labelColor: labelStyle?.color,
+      glow: fillStyle?.boxShadow,
+    };
+  });
   record(`${name}: Leiste rot ≤5s`, low.cls === true, JSON.stringify(low));
   record(`${name}: kein Fill-Animation`, low.anim === 'none' || !low.anim, low.anim);
+  record(
+    `${name}: Sekundenzahl rot ≤5s`,
+    low.labelColor === 'rgb(255, 93, 108)',
+    low.labelColor
+  );
 
   // Zeitablauf: offene Aufgaben zählen als falsch
   await setupGrundrechnen({
@@ -120,8 +134,18 @@ async function runViewport(name, viewport) {
     timed.wrong === 2 && timed.correct === 4 && timed.passed === false && timed.timedOut === true,
     JSON.stringify({ wrong: timed.wrong, passed: timed.passed })
   );
-  const penaltyPills = await page.locator('.signal-pill--penalty').count();
-  record(`${name}: Ergebnis rot bei Ablauf`, penaltyPills === 2, `pills=${penaltyPills}`);
+  await page.waitForTimeout(1300);
+  const pillMix = await page.evaluate(() => ({
+    neutral: document.querySelectorAll('.signal-pill--zeit-neutral').length,
+    ok: document.querySelectorAll('.signal-pill--zeit-ok').length,
+    penalty: document.querySelectorAll('.signal-pill--penalty').length,
+    clocks: document.querySelectorAll('.zeit-pill-clock').length,
+  }));
+  record(
+    `${name}: Ergebnis Pillen bei Ablauf`,
+    pillMix.neutral === 1 && pillMix.ok === 1 && pillMix.penalty === 0 && pillMix.clocks === 2,
+    JSON.stringify(pillMix)
+  );
 
   // Mindestzahl trotzdem geschafft bei Zeitablauf
   await setupGrundrechnen({
@@ -134,6 +158,50 @@ async function runViewport(name, viewport) {
   await page.evaluate(() => window.__skillcheck.finishGrundrechnen({ timedOut: true }));
   const timedPass = await page.evaluate(() => window.__skillcheck.state.result?.passed);
   record(`${name}: Zeitablauf Mindestzahl`, timedPass === true, `passed=${timedPass}`);
+
+  // Letzte Aufgabe knapp vor Ablauf: Timer stoppt, kein timedOut
+  await setupGrundrechnen({
+    taskIndex: 5,
+    correct: 5,
+    segments: Array(5).fill('ok'),
+    cfg: { tasks: 6, minCorrect: 5, timeSec: 24 },
+    levelStartedAt: performance.now() - (24 * 1000 - 750),
+    levelEndsAt: performance.now() + 750,
+  });
+  await page.evaluate(() => {
+    const api = window.__skillcheck;
+    const g = api.state.game;
+    g.taskIndex = 5;
+    g.correct = 5;
+    g._levelEnded = false;
+    g._timerFrozen = false;
+    g.levelStartedAt = performance.now() - (24 * 1000 - 750);
+    g.levelEndsAt = performance.now() + 750;
+    g.input = '5';
+    api.checkGrundrechnenAnswer();
+  });
+  await page.waitForTimeout(700);
+  const lastBeat = await page.evaluate(() => window.__skillcheck.state.result);
+  record(
+    `${name}: letzte Aufgabe vor Ablauf`,
+    lastBeat?.timedOut === false && lastBeat?.timeUsedSec <= 23 && lastBeat?.correct === 6,
+    JSON.stringify({ timedOut: lastBeat?.timedOut, used: lastBeat?.timeUsedSec, correct: lastBeat?.correct })
+  );
+
+  // Zeitablauf-Overlay kurz sichtbar
+  await setupGrundrechnen({
+    correct: 2,
+    wrong: 0,
+    taskIndex: 2,
+    cfg: { tasks: 6, minCorrect: 5, timeSec: 24 },
+  });
+  await page.evaluate(() => window.__skillcheck.finishGrundrechnen({ timedOut: true }));
+  const overlayNow = await page.locator('[data-testid="gr-zeit-overlay"]').count();
+  const routeNow = await page.evaluate(() => window.__skillcheck.state.route);
+  record(`${name}: Overlay bei Ablauf`, overlayNow === 1 && routeNow === 'grundrechnen', `ov=${overlayNow}`);
+  await page.waitForTimeout(1300);
+  const afterOverlay = await page.evaluate(() => window.__skillcheck.state.route);
+  record(`${name}: Overlay → Ergebnis`, afterOverlay === 'ergebnis');
 
   // setTimeout nach Level-Ende wirkt nicht
   await setupGrundrechnen();

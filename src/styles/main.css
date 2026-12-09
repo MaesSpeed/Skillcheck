@@ -71,6 +71,13 @@ html.no-anim .start-signal__ghost {
   opacity: 0 !important;
 }
 
+html.no-anim .gr-zeit-overlay,
+html.no-anim .gr-zeit-overlay__scrim,
+html.no-anim .gr-zeit-overlay__card {
+  animation: none !important;
+  opacity: 1 !important;
+}
+
 .screen {
   position: relative;
   z-index: 1;
@@ -830,7 +837,12 @@ html.no-anim .start-signal__ghost {
 
 .timer-bar--low .timer-bar__fill {
   background: var(--segment-bad);
-  box-shadow: none;
+  box-shadow: 0 0 10px rgba(255, 93, 108, 0.42);
+}
+
+.timer-bar--low .timer-bar__label,
+.timer-bar--grundrechnen.timer-bar--low .timer-bar__label {
+  color: #ff5d6c;
 }
 
 .signal-pill--zeit-ok {
@@ -839,8 +851,85 @@ html.no-anim .start-signal__ghost {
   background: rgba(94, 224, 168, 0.1);
 }
 
+.signal-pill--zeit-neutral {
+  color: var(--text-muted);
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.zeit-pill-clock {
+  flex-shrink: 0;
+  margin-right: 2px;
+  opacity: 0.85;
+}
+
 .result-zeit-pills {
   margin: 8px 0 14px;
+}
+
+.gr-zeit-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 280;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  pointer-events: none;
+  animation: grZeitOverlayIn 0.35s ease both;
+}
+
+.gr-zeit-overlay__scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(6, 10, 20, 0.55);
+  animation: grZeitScrimIn 0.35s ease both;
+}
+
+.gr-zeit-overlay__card {
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  min-width: min(280px, calc(100vw - 48px));
+  animation: grZeitCardIn 0.4s cubic-bezier(0.33, 1, 0.68, 1) 0.05s both;
+}
+
+.gr-zeit-overlay__title {
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  font-weight: 600;
+  color: var(--segment-bad);
+  margin: 0 0 10px;
+}
+
+.gr-zeit-overlay__sub {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-main);
+  margin: 0;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes grZeitOverlayIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes grZeitScrimIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes grZeitCardIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 /* Startsignal A1 — vollflächig (Variante A) */

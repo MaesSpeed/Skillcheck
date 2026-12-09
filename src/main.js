@@ -475,6 +475,39 @@ function formatSecDe(sec) {
   return String(rounded).replace('.', ',');
 }
 
+const GRUNDRECHNEN_ZEIT_OVERLAY_MS = 1200;
+
+const ZEIT_PILL_CLOCK_SVG = `<svg class="zeit-pill-clock" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M7 4v3.2l2 1.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>`;
+
+function isLastGrundrechnenTask(g) {
+  return g.taskIndex >= g.cfg.tasks - 1;
+}
+
+function freezeGrundrechnenTimer(g) {
+  if (g._timerFrozen) return;
+  g._timerFrozen = true;
+  if (g._timerRaf) cancelAnimationFrame(g._timerRaf);
+  g._timerRaf = null;
+  const limit = g.timeLimitSec ?? g.cfg.timeSec;
+  const elapsedMs = Math.min(limit * 1000, Math.max(0, performance.now() - (g.levelStartedAt || performance.now())));
+  g.timeUsedSec = Math.min(limit, Math.max(0, Math.round(elapsedMs / 1000)));
+  const leftMs = Math.max(0, limit * 1000 - elapsedMs);
+  g.timerSec = Math.max(0, Math.ceil(leftMs / 1000));
+  g.timerPct = Math.max(0, (leftMs / (limit * 1000)) * 100);
+  g.levelEndsAt = performance.now() + leftMs + 1e9;
+}
+
+function renderGrundrechnenZeitOverlay(g) {
+  return `
+    <div class="gr-zeit-overlay" data-testid="gr-zeit-overlay" aria-live="polite">
+      <div class="gr-zeit-overlay__scrim"></div>
+      <div class="gr-zeit-overlay__card progress-card progress-card--glass">
+        <p class="gr-zeit-overlay__title">ZEIT ABGELAUFEN</p>
+        <p class="gr-zeit-overlay__sub">${g.correct} von ${g.cfg.tasks} richtig</p>
+      </div>
+    </div>`;
+}
+
 function avgPillWithLimit(avg, maxAvgMs) {
   const lim = `<span class="lz-lim">Ziel ≤ ${maxAvgMs}</span>`;
   if (avg != null) {
@@ -1234,6 +1267,7 @@ function cleanupGrundrechnen() {
   const g = state.game;
   if (g?._timerRaf) cancelAnimationFrame(g._timerRaf);
   if (g?._taskTimeout) clearTimeout(g._taskTimeout);
+  if (g?._zeitAblaufTimeout) clearTimeout(g._zeitAblaufTimeout);
 }
 
 function renderGrundrechnen() {
@@ -1301,7 +1335,8 @@ function renderGrundrechnen() {
     <div class="timer-bar timer-bar--grundrechnen${timerLowCls}" id="grundrechnen-timer-bar" aria-hidden="true">
       <div class="timer-bar__fill" id="grundrechnen-timer-fill" style="transform: scaleX(${(g.timerPct ?? 100) / 100})"></div>
       <span class="timer-bar__label">${g.timerSec ?? g.cfg.timeSec} s</span>
-    </div>`;
+    </div>
+    ${g._showZeitAblauf ? renderGrundrechnenZeitOverlay(g) : ''}`;
 }
 
 function bindGrundrechnen() {
@@ -1341,7 +1376,7 @@ function startGrundrechnenLevelTimer() {
   const g = state.game;
   const duration = g.cfg.timeSec * 1000;
   const tick = () => {
-    if (!state.game || state.game !== g || g.type !== 'grundrechnen' || g._levelEnded) return;
+    if (!state.game || state.game !== g || g.type !== 'grundrechnen' || g._levelEnded || g._timerFrozen) return;
     const left = g.levelEndsAt - performance.now();
     g.timerPct = Math.max(0, (left / duration) * 100);
     g.timerSec = Math.max(0, Math.ceil(left / 1000));
@@ -1393,6 +1428,7 @@ function checkGrundrechnenAnswer() {
     g._lastSolved = `${g.currentTask.text} = ${g.currentTask.answer}`;
     g.feedback = 'ok';
     g.showingWrong = false;
+    if (isLastGrundrechnenTask(g)) freezeGrundrechnenTimer(g);
     render();
     if (g._taskTimeout) clearTimeout(g._taskTimeout);
     g._taskTimeout = setTimeout(() => {
@@ -1405,6 +1441,7 @@ function checkGrundrechnenAnswer() {
     g._lastWrongLine = `${g.currentTask.text} = ${g.currentTask.answer}`;
     g.feedback = 'bad';
     g.showingWrong = true;
+    if (isLastGrundrechnenTask(g)) freezeGrundrechnenTimer(g);
     render();
     if (g._taskTimeout) clearTimeout(g._taskTimeout);
     g._taskTimeout = setTimeout(() => {
@@ -1420,7 +1457,7 @@ function checkGrundrechnenAnswer() {
 function nextGrundrechnenTask() {
   const g = state.game;
   if (!state.game || state.game !== g || g._levelEnded) return;
-  if (g.levelEndsAt - performance.now() <= 0) {
+  if (!g._timerFrozen && g.levelEndsAt - performance.now() <= 0) {
     finishGrundrechnen({ timedOut: true });
     return;
   }
@@ -1438,8 +1475,7 @@ function nextGrundrechnenTask() {
 function finishGrundrechnen(opts = {}) {
   const g = state.game;
   if (!g || g.type !== 'grundrechnen' || g._levelEnded) return;
-  g._levelEnded = true;
-  const timedOut = Boolean(opts.timedOut);
+  const timedOut = Boolean(opts.timedOut) && !g._timerFrozen;
   if (timedOut) {
     const answered = g.correct + g.wrong;
     const open = Math.max(0, g.cfg.tasks - answered);
@@ -1454,10 +1490,11 @@ function finishGrundrechnen(opts = {}) {
     limit * 1000,
     Math.max(0, performance.now() - (g.levelStartedAt || performance.now()))
   );
-  const timeUsedSec = timedOut ? limit : Math.ceil(elapsedMs / 1000);
+  const timeUsedSec =
+    g.timeUsedSec != null ? g.timeUsedSec : timedOut ? limit : Math.ceil(elapsedMs / 1000);
   const avgSecPerTask = timeUsedSec / g.cfg.tasks;
   const passed = g.correct >= g.cfg.minCorrect;
-  state.result = {
+  const result = {
     gameId: 'grundrechnen',
     level: g.level,
     passed,
@@ -1473,8 +1510,22 @@ function finishGrundrechnen(opts = {}) {
   } else {
     saveProgress(state.progress);
   }
+  if (timedOut && !opts._afterOverlay) {
+    g._levelEnded = true;
+    state.result = result;
+    g._showZeitAblauf = true;
+    render();
+    g._zeitAblaufTimeout = setTimeout(() => {
+      if (!state.game || state.game !== g) return;
+      state.game = null;
+      navigate('ergebnis', { result });
+    }, GRUNDRECHNEN_ZEIT_OVERLAY_MS);
+    return;
+  }
+  g._levelEnded = true;
+  state.result = result;
   state.game = null;
-  navigate('ergebnis', { result: state.result });
+  navigate('ergebnis', { result });
 }
 
 const KETTE_START_LENGTH = 3;
@@ -2408,7 +2459,10 @@ function renderErgebnis() {
   }
 
   if (r.gameId === 'grundrechnen') {
-    const zeitPillCls = r.timedOut ? 'signal-pill signal-pill--penalty' : 'signal-pill signal-pill--zeit-ok';
+    const zeitSumCls = r.timedOut
+      ? 'signal-pill signal-pill--zeit-neutral'
+      : 'signal-pill signal-pill--zeit-ok';
+    const zeitAvgCls = 'signal-pill signal-pill--zeit-ok';
     const used = r.timeUsedSec ?? 0;
     const limit = r.timeLimitSec ?? 0;
     const avg = formatSecDe(r.avgSecPerTask ?? 0);
@@ -2419,8 +2473,8 @@ function renderErgebnis() {
         <p class="result-sub">richtig</p>
         <p class="result-detail">${r.correct}x richtig · ${r.wrong}x falsch</p>
         <div class="signal-pills result-zeit-pills">
-          <span class="${zeitPillCls}"><span class="num">${used}</span> s von <span class="num">${limit}</span> s</span>
-          <span class="${zeitPillCls}">Ø <span class="num">${avg}</span> s pro Aufgabe</span>
+          <span class="${zeitSumCls}">${ZEIT_PILL_CLOCK_SVG}<span class="num">${used}</span> s von <span class="num">${limit}</span> s</span>
+          <span class="${zeitAvgCls}">${ZEIT_PILL_CLOCK_SVG}Ø <span class="num">${avg}</span> s pro Aufgabe</span>
         </div>
         <div class="progress-card progress-card--glass ${r.passed ? 'progress-card--pass' : 'progress-card--fail'}">
           <p class="progress-card__status ${r.passed ? 'success' : 'fail'}">${r.passed ? 'GESCHAFFT' : 'NICHT GESCHAFFT'}</p>
@@ -2691,10 +2745,12 @@ window.__skillcheck = {
   finishTrinkgeld,
   handleTrinkgeldChoice,
   beginGrundrechnenLevel,
+  startGrundrechnenLevelTimer,
   finishGrundrechnen,
   nextGrundrechnenTask,
   checkGrundrechnenAnswer,
   cleanupGrundrechnen,
+  freezeGrundrechnenTimer,
   formatSecDe,
   createSimonGame,
   finishSimon,
