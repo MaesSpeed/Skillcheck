@@ -134,16 +134,26 @@ async function runViewport(name, viewport) {
     timed.wrong === 2 && timed.correct === 4 && timed.passed === false && timed.timedOut === true,
     JSON.stringify({ wrong: timed.wrong, passed: timed.passed })
   );
-  await page.waitForTimeout(1300);
-  const pillMix = await page.evaluate(() => ({
-    neutral: document.querySelectorAll('.signal-pill--zeit-neutral').length,
-    ok: document.querySelectorAll('.signal-pill--zeit-ok').length,
-    penalty: document.querySelectorAll('.signal-pill--penalty').length,
-    clocks: document.querySelectorAll('.zeit-pill-clock').length,
-  }));
+  await page.waitForTimeout(1900);
+  const pillMix = await page.evaluate(() => {
+    const pills = [...document.querySelectorAll('.result-zeit-pills .signal-pill')];
+    return {
+      neutral: document.querySelectorAll('.signal-pill--zeit-neutral').length,
+      ok: document.querySelectorAll('.signal-pill--zeit-ok').length,
+      penalty: document.querySelectorAll('.signal-pill--penalty').length,
+      clocks: document.querySelectorAll('.zeit-pill-clock').length,
+      sumOk: pills[0]?.classList.contains('signal-pill--zeit-ok'),
+      avgNeutral: pills[1]?.classList.contains('signal-pill--zeit-neutral'),
+    };
+  });
   record(
     `${name}: Ergebnis Pillen bei Ablauf`,
-    pillMix.neutral === 1 && pillMix.ok === 1 && pillMix.penalty === 0 && pillMix.clocks === 2,
+    pillMix.neutral === 1 &&
+      pillMix.ok === 1 &&
+      pillMix.penalty === 0 &&
+      pillMix.clocks === 2 &&
+      pillMix.sumOk &&
+      pillMix.avgNeutral,
     JSON.stringify(pillMix)
   );
 
@@ -184,7 +194,7 @@ async function runViewport(name, viewport) {
   const lastBeat = await page.evaluate(() => window.__skillcheck.state.result);
   record(
     `${name}: letzte Aufgabe vor Ablauf`,
-    lastBeat?.timedOut === false && lastBeat?.timeUsedSec <= 23 && lastBeat?.correct === 6,
+    lastBeat?.timedOut === false && lastBeat?.timeUsedSec === 24 && lastBeat?.correct === 6,
     JSON.stringify({ timedOut: lastBeat?.timedOut, used: lastBeat?.timeUsedSec, correct: lastBeat?.correct })
   );
 
@@ -198,10 +208,50 @@ async function runViewport(name, viewport) {
   await page.evaluate(() => window.__skillcheck.finishGrundrechnen({ timedOut: true }));
   const overlayNow = await page.locator('[data-testid="gr-zeit-overlay"]').count();
   const routeNow = await page.evaluate(() => window.__skillcheck.state.route);
+  const hintLines = await page.evaluate(() => document.querySelectorAll('.gr-zeit-overlay__hint').length);
   record(`${name}: Overlay bei Ablauf`, overlayNow === 1 && routeNow === 'grundrechnen', `ov=${overlayNow}`);
-  await page.waitForTimeout(1300);
+  record(`${name}: Overlay-Hinweise`, hintLines === 2, `hints=${hintLines}`);
+  await page.waitForTimeout(1900);
   const afterOverlay = await page.evaluate(() => window.__skillcheck.state.route);
   record(`${name}: Overlay → Ergebnis`, afterOverlay === 'ergebnis');
+
+  const ceil = await page.evaluate(() => window.__skillcheck.ceilUsedSecFromMs(23250, 24));
+  record(`${name}: Rundung ceil`, ceil === 24, `ceil=${ceil}`);
+
+  if (viewport.width <= 320) {
+    await page.evaluate(() => {
+      const api = window.__skillcheck;
+      const result = {
+        gameId: 'grundrechnen',
+        level: 9,
+        passed: false,
+        correct: 5,
+        wrong: 7,
+        timedOut: true,
+        timeUsedSec: 72,
+        timeLimitSec: 72,
+        avgSecPerTask: 6,
+      };
+      api.state.result = result;
+      api.navigate('ergebnis', { result });
+    });
+    const pillLayout = await page.evaluate(() => {
+      const pills = [...document.querySelectorAll('.result-zeit-pills .signal-pill')];
+      return pills.map((p) => ({
+        nowrap: getComputedStyle(p).whiteSpace === 'nowrap',
+        oneLine: p.scrollHeight <= p.clientHeight + 2,
+        text: p.textContent.replace(/\s+/g, ' ').trim(),
+      }));
+    });
+    record(
+      `${name}: Pillen einzeilig L9 Ablauf`,
+      pillLayout.length === 2 &&
+        pillLayout.every((p) => p.nowrap && p.oneLine) &&
+        pillLayout[0].text.includes('72') &&
+        pillLayout[1].text.includes('pro Aufgabe'),
+      JSON.stringify(pillLayout)
+    );
+  }
 
   // setTimeout nach Level-Ende wirkt nicht
   await setupGrundrechnen();
