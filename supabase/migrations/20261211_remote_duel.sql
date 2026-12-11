@@ -47,12 +47,6 @@ create table if not exists public.code_attempts (
 create index if not exists code_attempts_player_time_idx on public.code_attempts (player_id, attempted_at desc);
 alter table public.code_attempts drop column if exists success;
 
-create or replace function public._sync_expired_duels()
-returns void language sql security definer set search_path = public as $$
-  update public.duels set status = 'expired', code = null
-  where status = 'open' and code_expires_at is not null and code_expires_at < now();
-$$;
-
 create or replace function public._i_submitted(p_duel_id uuid)
 returns boolean language sql stable security definer set search_path = public as $$
   select exists (
@@ -216,10 +210,9 @@ $$;
 create or replace function public.my_duels()
 returns table (duel_id uuid, game text, status text, opponent_id uuid, opponent_name text, opponent_color text,
   i_played boolean, seen boolean, created_at timestamptz, finished_at timestamptz)
-language plpgsql stable security definer set search_path = public as $$
-begin perform public._sync_expired_duels();
-  return query
-  select d.id, d.game, d.status,
+language sql stable security definer set search_path = public as $$
+  select d.id, d.game,
+    case when d.status = 'open' and d.code_expires_at < now() then 'expired' else d.status end,
     case when d.creator_id = auth.uid() then d.opponent_id else d.creator_id end,
     opp.name, opp.color,
     exists (select 1 from public.duel_results dr where dr.duel_id = d.id and dr.player_id = auth.uid()),
@@ -229,18 +222,19 @@ begin perform public._sync_expired_duels();
   left join public.players opp on opp.id = case when d.creator_id = auth.uid() then d.opponent_id else d.creator_id end
   where d.creator_id = auth.uid() or d.opponent_id = auth.uid()
   order by d.created_at desc;
-end; $$;
+$$;
 
 create or replace function public.my_counts()
-returns table (dran int, neu int) language plpgsql stable security definer set search_path = public as $$
-begin perform public._sync_expired_duels();
-  return query select
-    (select count(*)::int from public.duels d where d.status = 'active'
-      and (d.creator_id = auth.uid() or d.opponent_id = auth.uid())
-      and not exists (select 1 from public.duel_results dr where dr.duel_id = d.id and dr.player_id = auth.uid())),
-    (select count(*)::int from public.duels d where d.status = 'done'
-      and ((d.creator_id = auth.uid() and not d.creator_seen) or (d.opponent_id = auth.uid() and not d.opponent_seen)));
-end; $$;
+returns table (dran int, neu int) language sql stable security definer set search_path = public as $$
+  select
+    (select count(*)::int from public.duels d
+      where (case when d.status = 'open' and d.code_expires_at < now() then 'expired' else d.status end) = 'active'
+        and (d.creator_id = auth.uid() or d.opponent_id = auth.uid())
+        and not exists (select 1 from public.duel_results dr where dr.duel_id = d.id and dr.player_id = auth.uid())),
+    (select count(*)::int from public.duels d
+      where (case when d.status = 'open' and d.code_expires_at < now() then 'expired' else d.status end) = 'done'
+        and ((d.creator_id = auth.uid() and not d.creator_seen) or (d.opponent_id = auth.uid() and not d.opponent_seen)));
+$$;
 
 alter table public.players enable row level security;
 alter table public.duels enable row level security;
@@ -270,7 +264,7 @@ grant select on table public.players, public.duels, public.duel_results to authe
 do $grants$ declare r record; begin
   for r in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in (
-      '_sync_expired_duels','_random_seed','_random_duel_code','expire_old_duels',
+      '_random_seed','_random_duel_code','expire_old_duels',
       '_duel_code_alphabet','_assert_player_exists','_validate_round_ms','_avg_ms_from_rounds'
     ) loop execute format('revoke all on function %s from public, anon, authenticated', r.sig); end loop;
   revoke all on function public._i_submitted(uuid) from public, anon;
@@ -294,3 +288,4 @@ drop function if exists public._assert_player_exists(uuid);
 drop function if exists public._duel_code_alphabet();
 drop function if exists public._validate_round_ms(int[], int);
 drop function if exists public._avg_ms_from_rounds(int[]);
+drop function if exists public._sync_expired_duels();

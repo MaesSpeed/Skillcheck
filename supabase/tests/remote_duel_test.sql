@@ -22,7 +22,7 @@ declare
   v_c uuid := 'a0000000-0000-4000-8000-000000000003';
   v_duel_id uuid; v_code text; v_rows int; v_avg int; v_dr int; v_neu int; v_status text;
   v_creator_seen boolean; v_opponent_seen boolean;
-  v_join_id uuid; v_expired_id uuid; v_exp_code text; i int; v_blocked boolean := false;
+  v_join_id uuid; v_expired_id uuid; v_exp_code text; v_ro_duel_id uuid; i int; v_blocked boolean := false;
 begin
   -- A: Profil + Duell
   perform set_config('request.jwt.claims', json_build_object('sub', v_a)::text, true);
@@ -162,6 +162,21 @@ begin
     raise exception 'anon darf keine RPC ausführen';
   exception when insufficient_privilege then null;
   end;
+
+  -- Read-only: my_duels/my_counts mit virtuellem Status expired (kein UPDATE)
+  perform set_config('request.jwt.claims', json_build_object('sub', v_a)::text, true);
+  execute 'set local role authenticated';
+  select c.id into v_ro_duel_id from public.create_duel() c;
+  reset role;
+  update public.duels set code_expires_at = now() - interval '1 hour' where id = v_ro_duel_id;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_a)::text, true);
+  execute 'set local role authenticated';
+  execute 'set transaction read only';
+  select md.status into v_status from public.my_duels() md where md.duel_id = v_ro_duel_id;
+  if v_status is distinct from 'expired' then
+    raise exception 'my_duels in read-only: erwartet expired, ist %', v_status;
+  end if;
+  perform public.my_counts();
 
   raise notice 'remote_duel_test: alle Prüfungen bestanden';
 end;
