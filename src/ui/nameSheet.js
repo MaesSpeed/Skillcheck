@@ -1,62 +1,76 @@
-export function renderNameSheet(opts = {}) {
-  const title = opts.title || 'Dein Name';
-  const value = typeof opts.defaultName === 'string' ? opts.defaultName : '';
-  const error = opts.error || '';
-  const busy = !!opts.busy;
+const DEFAULT_TITLE = 'Wie heißt du?';
+const DEFAULT_SUB = 'So sieht dich dein Gegner.';
 
-  return `
-    <div class="modal-overlay name-sheet-overlay" id="name-sheet" data-testid="name-sheet">
-      <div class="name-sheet" role="dialog" aria-labelledby="name-sheet-title">
-        <h2 class="name-sheet__title" id="name-sheet-title">${title}</h2>
-        <p class="name-sheet__hint">1–12 Zeichen, für das Online-Duell sichtbar.</p>
-        <label class="name-sheet__label" for="name-sheet-input">Name</label>
-        <input
-          type="text"
-          class="name-sheet__input"
-          id="name-sheet-input"
-          data-testid="name-sheet-input"
-          maxlength="12"
-          autocomplete="nickname"
-          enterkeyhint="go"
-          value="${escapeAttr(value)}"
-          ${busy ? 'disabled' : ''}
-        />
-        ${error ? `<p class="name-sheet__error" data-testid="name-sheet-error">${error}</p>` : ''}
-        <button type="button" class="btn-primary name-sheet__go" id="name-sheet-go" data-testid="name-sheet-go" ${busy ? 'disabled' : ''}>
-          Los
-        </button>
-      </div>
-    </div>`;
+function esc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 }
 
-function escapeAttr(s) {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;');
+function escAttr(s) {
+  return esc(s).replace(/"/g, '&quot;');
 }
 
-export function bindNameSheet(root, { onSubmit, onDismiss }) {
+export function mountNameSheet(container, opts, handlers) {
+  let root = container.querySelector('#name-sheet-root');
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'name-sheet-root';
+    container.appendChild(root);
+    const title = opts.title || DEFAULT_TITLE;
+    const sub = opts.subtitle || DEFAULT_SUB;
+    const value = typeof opts.defaultName === 'string' ? opts.defaultName : '';
+    const duellHint = opts.fromDuell
+      ? '<p class="name-sheet-sheet__duell-hint" data-testid="name-sheet-duell-hint">✓ Aus deinem lokalen Duell übernommen</p>'
+      : '';
+    root.innerHTML = `
+      <div class="name-sheet-overlay name-sheet-overlay--in" id="name-sheet" data-testid="name-sheet">
+        <div class="modal-sheet name-sheet-sheet" role="dialog" aria-labelledby="name-sheet-title">
+          <div class="name-sheet-sheet__body">
+            <h2 class="modal-title" id="name-sheet-title">${esc(title)}</h2>
+            <p class="name-sheet-sheet__sub">${esc(sub)}</p>
+            ${duellHint}
+            <input type="text" class="name-sheet-sheet__input" id="name-sheet-input" data-testid="name-sheet-input" maxlength="12" autocomplete="nickname" enterkeyhint="go" value="${escAttr(value)}" />
+            <p class="name-sheet-sheet__error" id="name-sheet-error" data-testid="name-sheet-error" hidden></p>
+            <button type="button" class="btn-primary name-sheet-sheet__go" id="name-sheet-go" data-testid="name-sheet-go">Los</button>
+          </div>
+        </div>
+      </div>`;
+    const input = root.querySelector('#name-sheet-input');
+    const go = root.querySelector('#name-sheet-go');
+    const overlay = root.querySelector('#name-sheet');
+    input?.addEventListener('focus', () => input.select());
+    go?.addEventListener('click', () => {
+      if (!go.disabled) handlers.onSubmit?.(input?.value ?? '');
+    });
+    input?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (!go.disabled) handlers.onSubmit?.(input?.value ?? '');
+      }
+    });
+    overlay?.addEventListener('click', (e) => {
+      if (e.target === overlay) handlers.onDismiss?.();
+    });
+  }
+  return root;
+}
+
+export function updateNameSheetBusy(root, busy) {
   const input = root.querySelector('#name-sheet-input');
   const go = root.querySelector('#name-sheet-go');
-  const overlay = root.querySelector('#name-sheet');
+  if (input) input.disabled = busy;
+  if (go) {
+    go.disabled = busy;
+    go.textContent = busy ? '…' : 'Los';
+  }
+}
 
-  input?.addEventListener('focus', () => input.select());
+export function updateNameSheetError(root, message) {
+  const el = root.querySelector('#name-sheet-error');
+  if (!el) return;
+  el.textContent = message || '';
+  el.hidden = !message;
+}
 
-  const submit = () => {
-    if (go?.disabled) return;
-    onSubmit?.(input?.value ?? '');
-  };
-
-  go?.addEventListener('click', submit);
-  input?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      submit();
-    }
-  });
-
-  overlay?.addEventListener('click', (e) => {
-    if (e.target === overlay) onDismiss?.();
-  });
+export function unmountNameSheet(container) {
+  container.querySelector('#name-sheet-root')?.remove();
 }

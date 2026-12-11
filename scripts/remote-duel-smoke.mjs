@@ -18,7 +18,7 @@ const client = createSupabaseClient({ storage });
 const testName = `R1Test${Date.now().toString(36).slice(-4)}`;
 
 console.log('Smoke: anonyme Anmeldung…');
-const session = await client.signUpAnonymous();
+const session = await client.ensureSession();
 assert.ok(session.access_token, 'access_token fehlt');
 
 console.log('Smoke: upsert_player…');
