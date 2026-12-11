@@ -21,7 +21,7 @@ Kein direktes Schreiben für `authenticated`/`anon`; nur `SELECT` auf `players`,
 | `create_duel()` → `id, code, seed` | Offenes Duell, Code 48 h (`extensions.gen_random_bytes`) |
 | `join_by_code(p_code text)` → `duels` oder **NULL** | Erfolg: `active`, Code weg. Fehler/ungültig: NULL (Client: „Code unbekannt oder vergeben“). Abgelaufen: NULL + `expired`. Rate-Limit: 10/h/Spieler, 200/min global → dann Exception |
 | `challenge_player(p_opponent_id uuid)` | Direktd duell ohne Code (nach gemeinsamem Duell) |
-| `submit_result(p_duel_id uuid, p_round_ms int[])` | Nur `active`, einmal; `-1` oder 100–5000, kein NULL; abschließender Submit: eigener `seen` true, Gegner false |
+| `submit_result(p_duel_id uuid, p_round_ms int[])` | Einmal pro Spieler; `-1` oder 100–5000, kein NULL. Erlaubt bei `active` (Ersteller oder Gegner) oder bei `open` nur für den Ersteller (`creator_id`). Abschließender Submit: eigener `seen` unverändert/false je Rolle, Gegner `seen` false |
 | `mark_seen(p_duel_id uuid)` | Eigenen Seen-Marker `true` |
 | `last_opponents(p_limit int default 10)` | Bekannte Gegner |
 | `my_duels()` | Liste inkl. effektivem Status (`open`+ablauf → `expired` via `_sync_expired_duels`) |

@@ -1,25 +1,47 @@
 import { skillcheckAppUrl } from '../lib/appUrl.js';
+import { parseSeed } from '../lib/parseSeed.js';
 import { renderStartSignalOverlay, START_SIGNAL_TOTAL_MS } from '../lib/startSignal.js';
 import { DUELL_COLORS, DUELL_ROUND_END_MS, waitSequence } from './duell.js';
 
 export const REMOTE_DUEL_ROUNDS = 5;
 export const REMOTE_DUEL_ROUND_COUNT = REMOTE_DUEL_ROUNDS;
+export const REMOTE_ROUND_MS_MIN = 100;
+export const REMOTE_ROUND_MS_MAX = 5000;
+export const REMOTE_SIGNAL_TIMEOUT_MS = 5000;
 
+export { parseSeed };
+
+/** @deprecated Nutze parseSeed().rngSeed */
 export function seedToRngSeed(seed) {
-  if (seed == null) return 0;
-  if (typeof seed === 'bigint') return Number(seed & 0xffffffffn) >>> 0;
-  if (typeof seed === 'string' && seed.trim() !== '') {
-    try {
-      return Number(BigInt(seed) & 0xffffffffn) >>> 0;
-    } catch {
-      return Number(seed) >>> 0;
-    }
-  }
-  return Number(seed) >>> 0;
+  return parseSeed(seed).rngSeed;
 }
 
 export function waitsForDuelSeed(seed) {
-  return waitSequence(seedToRngSeed(seed), REMOTE_DUEL_ROUNDS);
+  return waitSequence(parseSeed(seed).rngSeed, REMOTE_DUEL_ROUNDS);
+}
+
+export function classifyTapMs(ms) {
+  const n = Math.round(ms);
+  if (!Number.isFinite(n) || n < REMOTE_ROUND_MS_MIN) return -1;
+  if (n > REMOTE_ROUND_MS_MAX) return -1;
+  return n;
+}
+
+export function validateRoundMsArray(roundMs) {
+  if (!Array.isArray(roundMs) || roundMs.length !== REMOTE_DUEL_ROUNDS) return null;
+  return roundMs.map((v) => {
+    if (v === -1) return -1;
+    const n = Math.round(Number(v));
+    if (!Number.isFinite(n) || n < REMOTE_ROUND_MS_MIN || n > REMOTE_ROUND_MS_MAX) return -1;
+    return n;
+  });
+}
+
+export function remoteRunAvgMs(roundMs) {
+  if (!Array.isArray(roundMs)) return null;
+  const hits = roundMs.filter((v) => v !== -1);
+  if (!hits.length) return null;
+  return Math.round(hits.reduce((a, b) => a + b, 0) / hits.length);
 }
 
 function escapeHtml(s) {
@@ -32,7 +54,7 @@ export function createRemoteDuellRun({ playerName, seed, duelId, code }) {
     type: 'remote-duell-run',
     duelId,
     code,
-    seed,
+    seed: parseSeed(seed).storage,
     playerName: playerName || 'Du',
     waits,
     waitIndex: 0,
@@ -47,9 +69,11 @@ export function createRemoteDuellRun({ playerName, seed, duelId, code }) {
     shakes: false,
     signalAt: null,
     lastMs: null,
+    exitArmed: false,
     _timeouts: [],
     _early: false,
     _goStarted: false,
+    _signalTimeout: null,
   };
 }
 
@@ -57,6 +81,10 @@ export function cleanupRemoteDuellRun(run) {
   if (!run) return;
   run._timeouts.forEach(clearTimeout);
   run._timeouts = [];
+  if (run._signalTimeout) {
+    clearTimeout(run._signalTimeout);
+    run._signalTimeout = null;
+  }
 }
 
 function schedule(run, fn, ms) {
@@ -66,6 +94,14 @@ function schedule(run, fn, ms) {
   }, ms);
   run._timeouts.push(id);
   return id;
+}
+
+function clearSignalTimeout(run) {
+  if (run._signalTimeout) {
+    clearTimeout(run._signalTimeout);
+    run._timeouts = run._timeouts.filter((x) => x !== run._signalTimeout);
+    run._signalTimeout = null;
+  }
 }
 
 function resetRoundVisuals(run) {
@@ -78,6 +114,7 @@ function resetRoundVisuals(run) {
   run.signalAt = null;
   run.lastMs = null;
   run._early = false;
+  clearSignalTimeout(run);
 }
 
 function duCol() {
@@ -89,9 +126,11 @@ function oppCol() {
 }
 
 function finishRound(run, ms, onUpdate, onFinished) {
-  run.roundMs.push(ms);
+  const stored = ms === -1 ? -1 : classifyTapMs(ms);
+  run.roundMs.push(stored);
   const mine = duCol();
-  if (ms === -1) {
+  clearSignalTimeout(run);
+  if (stored === -1) {
     run.shakes = true;
     run.circle = 'wait bad';
     run.circleContent = '';
@@ -99,9 +138,9 @@ function finishRound(run, ms, onUpdate, onFinished) {
     run.mid[1] = '<div class="dh__big bad">Zu früh!</div>';
     run.mid[0] = '<div class="dh__big dim">Wartet …</div>';
   } else {
-    run.lastMs = ms;
+    run.lastMs = stored;
     run.circle = 'active';
-    run.circleContent = `<span class="time-ms">${ms} ms</span>`;
+    run.circleContent = `<span class="time-ms">${stored} ms</span>`;
     run.circleStyle = `border-color:${mine.hex};box-shadow:0 0 60px rgba(${mine.rgb},.6),0 0 120px rgba(${mine.rgb},.25)`;
     run.mid[1] = '<div class="dh__big win">Getroffen</div>';
     run.mid[0] = '<div class="dh__big dim">Wartet …</div>';
@@ -120,6 +159,18 @@ function finishRound(run, ms, onUpdate, onFinished) {
   }, roundEndMs);
 }
 
+export function abortRemoteRun(run, onUpdate, onFinished) {
+  run._timeouts.forEach(clearTimeout);
+  run._timeouts = [];
+  clearSignalTimeout(run);
+  while (run.roundMs.length < REMOTE_DUEL_ROUNDS) {
+    run.roundMs.push(-1);
+  }
+  run.roundIndex = REMOTE_DUEL_ROUNDS;
+  run.phase = 'finished';
+  onUpdate();
+  onFinished();
+}
 
 export function beginRemoteDuellGo(run, onUpdate, onFinished) {
   run.phase = 'go';
@@ -143,6 +194,13 @@ function onRemoteSignal(run, onUpdate, onFinished) {
   run.circleContent = '';
   run.signalAt = performance.now();
   onUpdate();
+  const timeoutMs = run._testFast ? 50 : REMOTE_SIGNAL_TIMEOUT_MS;
+  run._signalTimeout = setTimeout(() => {
+    run._signalTimeout = null;
+    if (run.phase !== 'active') return;
+    finishRound(run, -1, onUpdate, onFinished);
+  }, timeoutMs);
+  run._timeouts.push(run._signalTimeout);
 }
 
 export function onRemoteDuellPointerDown(run, side, onUpdate, onFinished) {
@@ -155,6 +213,7 @@ export function onRemoteDuellPointerDown(run, side, onUpdate, onFinished) {
     run._early = true;
     run._timeouts.forEach(clearTimeout);
     run._timeouts = [];
+    clearSignalTimeout(run);
     finishRound(run, -1, onUpdate, onFinished);
     return;
   }
@@ -162,6 +221,7 @@ export function onRemoteDuellPointerDown(run, side, onUpdate, onFinished) {
   const ms = Math.round(ts - run.signalAt);
   run._timeouts.forEach(clearTimeout);
   run._timeouts = [];
+  clearSignalTimeout(run);
   finishRound(run, ms, onUpdate, onFinished);
 }
 
@@ -198,6 +258,7 @@ export function renderRemoteDuellPlay(run) {
         ${halfHtml(run, 0)}
         ${halfHtml(run, 1)}
         <div class="dline"></div>
+        <button type="button" class="dx${run.exitArmed ? ' dx--armed' : ''}" id="remote-duell-exit" aria-label="Lauf beenden">×</button>
         <div class="signal-circle ${run.circle}${shakeCls}" style="${run.circleStyle}">${run.circleContent}</div>
         ${go}
       </div>
@@ -236,10 +297,12 @@ export function renderRemoteDuellHub(busy = false) {
 
 export function renderRemoteDuellInvite({
   code,
-  playerName,
+  roundMs,
   submitPending = false,
   submitInFlight = false,
+  submitOk = false,
 }) {
+  const boxDisabled = submitInFlight ? ' disabled' : '';
   const boxes = String(code || '')
     .toUpperCase()
     .padEnd(4, ' ')
@@ -247,13 +310,26 @@ export function renderRemoteDuellInvite({
     .split('')
     .map(
       (ch, i) =>
-        `<button type="button" class="remote-code-box" data-remote-code-box="${i}" aria-label="Code Zeichen ${i + 1}">${ch.trim() ? escapeHtml(ch) : '·'}</button>`
+        `<button type="button" class="remote-code-box" data-remote-code-box="${i}" aria-label="Code Zeichen ${i + 1}"${boxDisabled}>${ch.trim() ? escapeHtml(ch) : '·'}</button>`
     )
     .join('');
-  const retryDisabled = submitInFlight ? ' disabled aria-busy="true"' : '';
-  const retryBtn = submitPending
-    ? `<button type="button" class="btn-link remote-duell-retry" id="remote-duell-retry" data-testid="remote-duell-retry"${retryDisabled}>Erneut senden</button>`
+  const avg = remoteRunAvgMs(roundMs);
+  const avgTxt = avg == null ? '–' : `${avg} ms`;
+  const draftCard = roundMs?.length === REMOTE_DUEL_ROUNDS
+    ? `<div class="remote-draft-card" data-testid="remote-draft-card">Dein Lauf steht · Signal · 5 Runden · Ø ${avgTxt}</div>`
     : '';
+
+  const shareDisabled = submitInFlight || (submitPending && !submitOk);
+  const shareLabel = submitInFlight ? 'Sendet …' : 'Code senden';
+  const shareAttrs = shareDisabled ? ' disabled aria-busy="true"' : '';
+
+  const pendingBlock =
+    submitPending && !submitInFlight
+      ? `<div class="remote-invite-pending" data-testid="remote-invite-pending">
+        <p class="remote-invite-pending__msg">Ergebnis noch nicht gesendet.</p>
+        <button type="button" class="btn-primary" id="remote-duell-retry" data-testid="remote-duell-retry">Erneut senden</button>
+      </div>`
+      : '';
 
   return `
     <div class="screen remote-duell-invite-screen slide-in" data-screen="remote-duell-einladen">
@@ -261,13 +337,14 @@ export function renderRemoteDuellInvite({
         <button type="button" class="nav-back" id="remote-invite-back" data-testid="remote-invite-back">&lt; ONLINE-DUELL</button>
       </header>
       <h1 class="screen-title">Gegner einladen</h1>
+      ${draftCard}
       <p class="remote-invite-hint">Teile den Code mit deinem Gegner.</p>
       <div class="remote-code-row" data-testid="remote-invite-code">${boxes}</div>
-      <div class="section-label" style="margin-top:28px"><span>LETZTE GEGNER</span></div>
+      <div class="section-label remote-invite-section"><span>LETZTE GEGNER</span></div>
       <p class="remote-opponents-empty" data-testid="remote-opponents-empty">Noch keine Gegner</p>
       <div class="remote-invite-actions">
-        <button type="button" class="btn-primary" id="remote-duell-share" data-testid="remote-duell-share">Code senden</button>
-        ${retryBtn}
+        <button type="button" class="btn-primary" id="remote-duell-share" data-testid="remote-duell-share"${shareAttrs}>${shareLabel}</button>
+        ${pendingBlock}
       </div>
     </div>`;
 }
