@@ -2124,6 +2124,8 @@ html.no-anim .board-frame {
   --duell-p2: #4f86ff;
   --duell-p1-rgb: 46, 211, 198;
   --duell-p2-rgb: 79, 134, 255;
+  --remote-you: #2ed3c6;
+  --remote-opponent: #c084ff;
 }
 
 .mode-card--duell {
@@ -2173,6 +2175,172 @@ html.no-anim .board-frame {
 .mode-card__dots i:last-child {
   background: var(--duell-p2);
   box-shadow: 0 0 10px rgba(var(--duell-p2-rgb), 0.7);
+}
+
+.mode-card--duell-split {
+  padding-bottom: 16px;
+  cursor: default;
+}
+
+.mode-card__label--duell {
+  margin-bottom: 12px;
+}
+
+.duell-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  width: 100%;
+}
+
+.duell-split__half {
+  position: relative;
+  min-height: 48px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 14, 24, 0.45);
+  color: #fff;
+  font-family: var(--font-ui);
+  font-size: 0.95rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 10px;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.duell-split__half:active {
+  border-color: rgba(139, 243, 255, 0.45);
+  box-shadow: 0 0 20px rgba(46, 211, 198, 0.12);
+}
+
+.duell-split__half--online {
+  border-color: rgba(192, 132, 255, 0.35);
+  background: linear-gradient(160deg, rgba(46, 211, 198, 0.08), rgba(192, 132, 255, 0.1));
+}
+
+.duell-split__badge {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: #c084ff;
+  color: #0b0f18;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+  box-shadow: 0 0 14px rgba(192, 132, 255, 0.55);
+}
+
+/* Online-Duell Platzhalter */
+.remote-duell-screen .nav-header {
+  margin-bottom: 8px;
+}
+
+.remote-duell-placeholder {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px 20px 48px;
+}
+
+.remote-duell-placeholder__kicker {
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+}
+
+.remote-duell-placeholder__title {
+  font-size: 1.75rem;
+  font-weight: 600;
+  margin: 0 0 12px;
+  color: #fff;
+}
+
+.remote-duell-placeholder__text {
+  max-width: 280px;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+/* Namens-Sheet (Gast) */
+.name-sheet-overlay {
+  align-items: flex-end;
+  z-index: 110;
+}
+
+.name-sheet {
+  width: 100%;
+  max-width: var(--app-max);
+  border-radius: 24px 24px 0 0;
+  border: 1px solid var(--glass-border);
+  background: linear-gradient(180deg, rgba(16, 24, 40, 0.98) 0%, rgba(8, 10, 18, 0.98) 100%);
+  box-shadow: 0 -12px 48px rgba(80, 160, 255, 0.12);
+  padding: 22px 20px calc(20px + env(safe-area-inset-bottom, 0px));
+  animation: sheetUp 0.35s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.name-sheet__title {
+  font-size: 1.2rem;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+
+.name-sheet__hint {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  margin: 0 0 16px;
+}
+
+.name-sheet__label {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  margin-bottom: 6px;
+}
+
+.name-sheet__input {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-family: var(--font-ui);
+  font-size: 1.05rem;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+}
+
+.name-sheet__input:focus {
+  outline: none;
+  border-color: rgba(46, 211, 198, 0.55);
+  box-shadow: 0 0 0 2px rgba(46, 211, 198, 0.15);
+}
+
+.name-sheet__error {
+  font-size: 0.82rem;
+  color: #ff8a8a;
+  margin: 0 0 12px;
+}
+
+.name-sheet__go {
+  width: 100%;
+  min-height: 48px;
 }
 
 .duell-setup-screen.setup .section-label {
