@@ -373,6 +373,15 @@ html.no-anim .gr-zeit-overlay__card {
   animation: sheetUp 0.35s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
+.sheet-grab {
+  flex-shrink: 0;
+  width: 36px;
+  height: 4px;
+  margin: 10px auto 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
 @keyframes sheetUp {
   from { transform: translateY(100%); }
   to { transform: translateY(0); }
@@ -2152,34 +2161,10 @@ html.no-anim .board-frame {
   pointer-events: none;
 }
 
-.mode-card__dots {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 10px;
-}
-
-.mode-card__dots i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  display: block;
-}
-
-.mode-card__dots i:first-child {
-  background: var(--duell-p1);
-  box-shadow: 0 0 10px rgba(var(--duell-p1-rgb), 0.7);
-}
-
-.mode-card__dots i:last-child {
-  background: var(--duell-p2);
-  box-shadow: 0 0 10px rgba(var(--duell-p2-rgb), 0.7);
-}
-
 .mode-card--duell-split {
   padding: 18px 16px 16px;
   cursor: default;
 }
-
 .mode-card__kicker {
   margin: 0 0 12px;
   font-size: 0.62rem;
@@ -2188,7 +2173,6 @@ html.no-anim .board-frame {
   text-align: center;
   font-weight: 600;
 }
-
 .duell-split {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2197,7 +2181,6 @@ html.no-anim .board-frame {
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.16);
 }
-
 .duell-split__half {
   position: relative;
   min-height: 72px;
@@ -2216,20 +2199,16 @@ html.no-anim .board-frame {
   -webkit-appearance: none;
   appearance: none;
 }
-
 .duell-split__half:first-child {
   border-right: 1px solid rgba(255, 255, 255, 0.12);
 }
-
 .duell-split__half:active:not(:disabled) {
   background: rgba(46, 211, 198, 0.08);
 }
-
 .duell-split__half:disabled {
   opacity: 0.72;
   cursor: wait;
 }
-
 .duell-split__dot {
   width: 8px;
   height: 8px;
@@ -2238,27 +2217,28 @@ html.no-anim .board-frame {
   box-shadow: 0 0 10px rgba(var(--duell-p1-rgb), 0.65);
   margin-bottom: 4px;
 }
-
 .duell-split__dot--online {
   background: var(--duell-p2);
   box-shadow: 0 0 10px rgba(var(--duell-p2-rgb), 0.65);
 }
-
+.duell-split__label-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 20px;
+}
 .duell-split__title {
   font-size: 0.92rem;
   font-weight: 600;
 }
-
 .duell-split__sub {
   font-size: 0.68rem;
   color: var(--text-muted);
   font-weight: 500;
 }
-
 .duell-split__badge {
-  position: absolute;
-  top: 6px;
-  right: 6px;
+  flex-shrink: 0;
   min-width: 20px;
   height: 20px;
   padding: 0 5px;
@@ -2271,31 +2251,15 @@ html.no-anim .board-frame {
   text-align: center;
   box-shadow: 0 0 12px rgba(var(--duell-p1-rgb), 0.55);
 }
-
-.remote-duell-placeholder {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 0 20px 40px;
+.remote-duell-screen .screen-title {
+  margin-top: 12vh;
 }
-
-.remote-duell-placeholder__text {
-  max-width: 300px;
-  font-size: 0.9rem;
-  color: var(--text-muted);
-  margin: 10px 0 0;
-}
-
 #name-sheet-root {
   position: fixed;
   inset: 0;
   z-index: 110;
   pointer-events: none;
 }
-
 #name-sheet-root .name-sheet-overlay {
   pointer-events: auto;
   position: fixed;
@@ -2305,37 +2269,19 @@ html.no-anim .board-frame {
   justify-content: center;
   background: rgba(5, 8, 14, 0.52);
 }
-
-.name-sheet-overlay--in .name-sheet-sheet {
-  animation: sheetUp 0.35s cubic-bezier(0.32, 0.72, 0, 1);
-}
-
 .name-sheet-sheet {
   min-height: auto;
   max-height: min(70dvh, 420px);
   border-radius: 24px 24px 0 0;
 }
-
 .name-sheet-sheet__body {
-  padding: 20px 20px calc(16px + env(safe-area-inset-bottom, 0px));
+  padding: 4px 20px calc(16px + env(safe-area-inset-bottom, 0px));
 }
-
 .name-sheet-sheet__sub {
   font-size: 0.84rem;
   color: var(--text-muted);
   margin: 0 0 14px;
 }
-
-.name-sheet-sheet__duell-hint {
-  font-size: 0.75rem;
-  color: var(--duell-p1);
-  margin: -6px 0 12px;
-}
-
-.name-sheet-sheet__duell-hint--hidden {
-  display: none;
-}
-
 .name-sheet-sheet__input {
   width: 100%;
   min-height: 48px;
@@ -2346,9 +2292,16 @@ html.no-anim .board-frame {
   font-family: var(--font-ui);
   font-size: 1.05rem;
   padding: 12px 14px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
-
+.name-sheet-sheet__duell-hint {
+  font-size: 0.75rem;
+  color: var(--duell-p1);
+  margin: 0 0 12px;
+}
+.name-sheet-sheet__duell-hint[hidden] {
+  display: none;
+}
 .name-sheet-sheet__input:focus {
   outline: none;
   border-color: rgba(46, 211, 198, 0.55);

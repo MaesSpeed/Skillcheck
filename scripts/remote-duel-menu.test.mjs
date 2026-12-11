@@ -27,7 +27,6 @@ const page = await browser.newPage({
 
 const url = 'http://127.0.0.1:4181/Skillcheck/?screenshot=1';
 let signups = 0;
-let countCalls = 0;
 
 await page.route('**/*supabase.co/**', async (route) => {
   const u = route.request().url();
@@ -55,7 +54,6 @@ await page.route('**/*supabase.co/**', async (route) => {
     });
   }
   if (u.includes('/rpc/my_counts')) {
-    countCalls += 1;
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -68,35 +66,48 @@ await page.route('**/*supabase.co/**', async (route) => {
   return route.fulfill({ status: 404, body: 'not mocked' });
 });
 
+async function startMutationCount() {
+  await page.evaluate(() => {
+    const app = document.getElementById('app');
+    window.__scMutations = 0;
+    window.__scObs?.disconnect();
+    window.__scObs = new MutationObserver(() => {
+      window.__scMutations += 1;
+    });
+    window.__scObs.observe(app, { childList: true, subtree: true });
+  });
+}
+
+async function stopMutationCount() {
+  return page.evaluate(() => {
+    window.__scObs?.disconnect();
+    return window.__scMutations ?? 0;
+  });
+}
+
 await page.goto(url, { waitUntil: 'networkidle' });
-await page.evaluate(() => {
-  window.__scRenderCount = 0;
-});
+await startMutationCount();
 await page.evaluate(() => window.__skillcheck.navigate('auswahl'));
 await page.evaluate(() => window.__skillcheck.navigate('spielmodus'));
 await page.waitForTimeout(400);
-
-const menuRenders = await page.evaluate(() => window.__scRenderCount ?? 0);
-assert.ok(menuRenders <= 3, `zu viele Renders im Menü: ${menuRenders}`);
+const menuMutations = await stopMutationCount();
+assert.ok(menuMutations <= 12, `zu viele DOM-Mutationen im Menü: ${menuMutations}`);
 
 signups = 0;
 await page.evaluate(() => {
   localStorage.removeItem('skillcheck-supabase-session-v1');
   localStorage.removeItem('skillcheck-remote-player-v1');
-  window.__scRenderCount = 0;
 });
+await startMutationCount();
 await page.click('[data-testid="duell-online"]');
 await page.waitForTimeout(600);
-
-const onlineStats = await page.evaluate(() => ({
-  renders: window.__scRenderCount ?? 0,
-  sheet: !!document.querySelector('[data-testid="name-sheet"]'),
-}));
+const onlineMutations = await stopMutationCount();
+const sheet = await page.locator('[data-testid="name-sheet"]').count();
 assert.equal(signups, 1, `erwartet 1 Signup, war ${signups}`);
-assert.ok(onlineStats.renders <= 4, `zu viele Renders nach Online-Tipp: ${onlineStats.renders}`);
-assert.ok(onlineStats.sheet, 'Namens-Sheet sollte erscheinen');
+assert.ok(onlineMutations <= 16, `zu viele DOM-Mutationen nach Online-Tipp: ${onlineMutations}`);
+assert.equal(sheet, 1, 'Namens-Sheet sollte erscheinen');
 
-console.log(`PASS Menü-Renders=${menuRenders}, Online-Signups=${signups}, Online-Renders=${onlineStats.renders}`);
+console.log(`PASS Menü-Mutationen=${menuMutations}, Online-Signups=${signups}, Online-Mutationen=${onlineMutations}`);
 
 await browser.close();
 server.kill('SIGTERM');

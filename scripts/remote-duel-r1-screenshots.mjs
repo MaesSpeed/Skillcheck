@@ -21,53 +21,53 @@ const preview = spawn('npm', ['run', 'preview', '--', '--host', '127.0.0.1', '--
 await new Promise((r) => setTimeout(r, 2500));
 
 const browser = await chromium.launch();
+const page = await browser.newPage({
+  ...devices['iPhone SE'],
+  viewport: { width: 375, height: 667 },
+  hasTouch: true,
+  deviceScaleFactor: 2,
+});
 const url = 'http://127.0.0.1:4179/Skillcheck/?screenshot=1';
 await mkdir(outDir, { recursive: true });
+await page.goto(url, { waitUntil: 'networkidle' });
 
-async function shot(page, file) {
-  await page.screenshot({ path: path.join(outDir, file) });
-}
+await page.evaluate(
+  ({ key }) => {
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        access_token: 'screenshot-session',
+        refresh_token: 'screenshot-refresh',
+        expires_at: Date.now() + 3600000,
+      })
+    );
+    const api = window.__skillcheck;
+    api.state.remoteBadgeCount = 3;
+    api.render();
+  },
+  { key: SESSION_STORAGE_KEY }
+);
+await page.waitForTimeout(120);
+await page.screenshot({ path: path.join(outDir, 'spielmodus-mit-badge-375x667.png') });
 
-for (const [label, viewport] of [
-  ['375x667', { width: 375, height: 667 }],
-  ['412x915', { width: 412, height: 915 }],
-]) {
-  const page = await browser.newPage({
-    ...devices['iPhone SE'],
-    viewport,
-    hasTouch: true,
-    deviceScaleFactor: 2,
-  });
-  await page.goto(url, { waitUntil: 'networkidle' });
-  await page.waitForTimeout(150);
-  await shot(page, `spielmodus-ohne-badge-${label}.png`);
+await page.evaluate(() => {
+  localStorage.removeItem('skillcheck-duell-v1');
+  document.getElementById('name-sheet-root')?.remove();
+  window.__skillcheck.openNameSheet();
+});
+await page.waitForTimeout(300);
+await page.screenshot({ path: path.join(outDir, 'name-sheet-leer-375x667.png') });
 
-  await page.evaluate(
-    ({ key }) => {
-      localStorage.setItem(
-        key,
-        JSON.stringify({
-          access_token: 'screenshot-session',
-          refresh_token: 'screenshot-refresh',
-          expires_at: Date.now() + 3600000,
-        })
-      );
-      const api = window.__skillcheck;
-      api.state.remoteBadgeCount = 3;
-      api.render();
-    },
-    { key: SESSION_STORAGE_KEY }
+await page.evaluate(() => {
+  document.getElementById('name-sheet-root')?.remove();
+  localStorage.setItem(
+    'skillcheck-duell-v1',
+    JSON.stringify({ bestOf: 5, names: ['Alex', 'Spieler 2'], colors: ['turquoise', 'blue'] })
   );
-  await page.waitForTimeout(120);
-  await shot(page, `spielmodus-mit-badge-${label}.png`);
-
-  await page.evaluate(() => {
-    window.__skillcheck.openNameSheet({ defaultName: 'Alex' });
-  });
-  await page.waitForTimeout(150);
-  await shot(page, `name-sheet-${label}.png`);
-  await page.close();
-}
+  window.__skillcheck.openNameSheet();
+});
+await page.waitForTimeout(300);
+await page.screenshot({ path: path.join(outDir, 'name-sheet-vorbefuellt-375x667.png') });
 
 await browser.close();
 preview.kill('SIGTERM');
