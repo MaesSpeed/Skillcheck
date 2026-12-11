@@ -1871,6 +1871,25 @@ html.no-anim .board-frame {
   transform: none;
 }
 
+.btn-secondary {
+  display: block;
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 14px 20px;
+  font-family: var(--font-ui);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--cyan);
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(var(--duell-p1-rgb), 0.45);
+  border-radius: var(--radius-btn);
+  cursor: pointer;
+}
+
+.btn-secondary:active {
+  transform: scale(0.98);
+}
+
 .btn-link {
   display: block;
   width: 100%;
@@ -2272,8 +2291,21 @@ html.no-anim .board-frame {
   font-size: 1.05rem;
 }
 .remote-duell-invite-screen .screen-title {
-  margin-top: 4vh;
-  margin-bottom: 8px;
+  margin-top: 2vh;
+  margin-bottom: 6px;
+}
+.remote-duell-invite-screen .progress-card.remote-run-card {
+  margin: 0 16px 8px;
+}
+.remote-hub-new-hint {
+  margin: 10px 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-align: center;
+  line-height: 1.35;
+}
+.remote-duell-discard--armed {
+  color: var(--red);
 }
 .remote-hub-pending {
   margin: 0 20px 12px;
@@ -2346,13 +2378,14 @@ html.no-anim .board-frame {
   color: var(--text-muted);
 }
 .remote-invite-hint {
-  font-size: 0.88rem;
+  font-size: 0.85rem;
   color: var(--text-muted);
-  margin: 0 0 20px;
-  padding: 0;
+  margin: 0 0 10px;
+  padding: 0 16px;
+  text-align: center;
 }
 .remote-invite-section {
-  margin-top: 28px;
+  margin-top: 10px;
 }
 .remote-code-row {
   display: flex;
@@ -2382,9 +2415,9 @@ html.no-anim .board-frame {
   border-color: rgba(var(--duell-p1-rgb), 0.75);
 }
 .remote-opponents-empty {
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   color: var(--text-muted);
-  margin: 12px 0 0;
+  margin: 6px 0 0;
 }
 .remote-invite-pending {
   display: flex;
@@ -2399,16 +2432,19 @@ html.no-anim .board-frame {
 }
 .remote-invite-actions {
   margin-top: auto;
-  padding: 28px 20px calc(20px + env(safe-area-inset-bottom, 0px));
+  flex-shrink: 0;
+  padding: 16px 20px calc(16px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 .remote-invite-actions .btn-primary {
   max-width: none;
 }
 .remote-duell-invite-screen {
-  min-height: 100dvh;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
@@ -2499,7 +2535,8 @@ html.no-anim .board-frame {
 .app-toast {
   position: fixed;
   left: 50%;
-  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  bottom: auto;
   transform: translateX(-50%);
   z-index: 120;
   max-width: min(340px, calc(100vw - 32px));
@@ -2512,6 +2549,12 @@ html.no-anim .board-frame {
   border: 1px dashed rgba(255, 255, 255, 0.28);
   border-radius: var(--radius-pill);
   background: rgba(12, 18, 28, 0.92);
+  pointer-events: none;
+}
+
+.app-toast--run {
+  top: auto;
+  bottom: calc(52% + 8px);
 }
 
 .app-toast[hidden] {

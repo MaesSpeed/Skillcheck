@@ -293,14 +293,19 @@ export async function copyInviteShareText(playerName, code, opts = {}) {
 }
 
 export function renderRemoteDuellHub(busy = false, opts = {}) {
-  const disabled = busy ? ' disabled aria-busy="true"' : '';
-  const label = busy ? 'Wird gestartet …' : 'Neues Duell';
   const pendingCode = opts.pendingCode;
+  const blockNew = Boolean(pendingCode);
+  const disabled = busy || blockNew ? ' disabled' : '';
+  const busyAttr = busy ? ' aria-busy="true"' : '';
+  const label = busy ? 'Wird gestartet …' : 'Neues Duell';
   const pendingBanner = pendingCode
     ? `<div class="remote-hub-pending" data-testid="remote-hub-pending">
         <p class="remote-hub-pending__text">Ergebnis noch nicht gesendet.</p>
-        <button type="button" class="btn-link" id="remote-open-invite" data-testid="remote-open-invite">Code ${escapeHtml(String(pendingCode).toUpperCase())} · Einladen</button>
+        <button type="button" class="btn-secondary" id="remote-open-invite" data-testid="remote-open-invite">Code ${escapeHtml(String(pendingCode).toUpperCase())} · Einladen</button>
       </div>`
+    : '';
+  const newHint = blockNew
+    ? '<p class="remote-hub-new-hint">Erst das offene Duell senden oder verwerfen.</p>'
     : '';
   return `
     <div class="screen remote-duell-screen slide-in" data-screen="remote-duell">
@@ -310,7 +315,8 @@ export function renderRemoteDuellHub(busy = false, opts = {}) {
       <h1 class="screen-title">Online-Duell</h1>
       ${pendingBanner}
       <div class="remote-duell-hub">
-        <button type="button" class="btn-primary remote-duell-new" id="remote-duell-new" data-testid="remote-duell-new"${disabled}>${label}</button>
+        <button type="button" class="btn-primary remote-duell-new" id="remote-duell-new" data-testid="remote-duell-new"${disabled}${busyAttr}>${label}</button>
+        ${newHint}
       </div>
     </div>`;
 }
@@ -322,6 +328,7 @@ export function renderRemoteDuellInvite({
   submitPending = false,
   submitInFlight = false,
   submitOk = false,
+  discardArmed = false,
 }) {
   const boxDisabled = submitInFlight ? ' disabled' : '';
   const boxes = String(code || '')
@@ -359,11 +366,11 @@ export function renderRemoteDuellInvite({
   const shareAttrs = shareDisabled ? ' disabled aria-busy="true"' : '';
 
   const pendingBlock =
-    submitPending && !submitInFlight
+    (submitPending || submitInFlight) && !submitOk
       ? `<div class="remote-invite-pending" data-testid="remote-invite-pending">
-        <p class="remote-invite-pending__msg">Ergebnis noch nicht gesendet.</p>
-        <button type="button" class="btn-primary" id="remote-duell-retry" data-testid="remote-duell-retry">Erneut senden</button>
-        <button type="button" class="btn-link remote-duell-discard" id="remote-duell-discard" data-testid="remote-duell-discard">Verwerfen</button>
+        <p class="remote-invite-pending__msg">${submitInFlight ? 'Sendet …' : 'Ergebnis noch nicht gesendet.'}</p>
+        ${submitPending && !submitInFlight ? '<button type="button" class="btn-primary" id="remote-duell-retry" data-testid="remote-duell-retry">Erneut senden</button>' : ''}
+        <button type="button" class="btn-link remote-duell-discard${discardArmed ? ' remote-duell-discard--armed' : ''}" id="remote-duell-discard" data-testid="remote-duell-discard">Verwerfen</button>
       </div>`
       : '';
 

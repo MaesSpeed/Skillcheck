@@ -154,6 +154,9 @@ function navigate(route, opts = {}) {
   Object.assign(state, opts);
   if (opts.progress) state.progress = opts.progress;
   render();
+  if (route === 'remote-duell' && prevRoute !== 'remote-duell') {
+    void tryFlushPendingSubmit({ silent: true, stayOnHub: true });
+  }
   if (route === 'spielmodus') void refreshRemoteMenuBadge();
 }
 
@@ -198,6 +201,7 @@ function ensureRemoteDuelSession(data) {
     submitPending: data.submitPending ?? Boolean(roundMs && !data.submitOk),
     submitInFlight: data.submitInFlight ?? false,
     submitOk: data.submitOk ?? state.remoteDuel?.submitOk ?? false,
+    discardArmed: data.discardArmed ?? state.remoteDuel?.discardArmed ?? false,
   };
 }
 
@@ -208,7 +212,20 @@ function pendingInviteCode() {
   return null;
 }
 
+/** @type {Set<string>} */
+const discardedRemoteDuelIds = new Set();
+
+function remoteSubmitStillWanted(duelId) {
+  if (!duelId || discardedRemoteDuelIds.has(duelId)) return false;
+  if (state.remoteDuel?.duelId !== duelId) return false;
+  const stored = loadRemoteDuelPending();
+  if (stored && stored.duelId !== duelId) return false;
+  return true;
+}
+
 function discardPendingRemoteDuel() {
+  const duelId = state.remoteDuel?.duelId ?? loadRemoteDuelPending()?.duelId;
+  if (duelId) discardedRemoteDuelIds.add(duelId);
   clearRemoteDuelPending();
   state.remoteDuel = null;
   navigate('remote-duell');
@@ -218,7 +235,7 @@ async function tryFlushPendingSubmit(opts = {}) {
   const silent = opts.silent ?? false;
   const stayOnHub = opts.stayOnHub ?? false;
   const pending = loadRemoteDuelPending();
-  if (!pending) return;
+  if (!pending || discardedRemoteDuelIds.has(pending.duelId)) return;
   ensureRemoteDuelSession({ ...pending, submitPending: true });
   if (!stayOnHub && (state.route === 'remote-duell' || state.route === 'remote-duell-spiel')) {
     navigate('remote-duell-einladen');
@@ -228,7 +245,7 @@ async function tryFlushPendingSubmit(opts = {}) {
   }
 }
 
-function showAppToast(message) {
+function showAppToast(message, placement = 'top') {
   let el = document.getElementById('app-toast');
   if (!el) {
     el = document.createElement('p');
@@ -237,6 +254,7 @@ function showAppToast(message) {
     el.setAttribute('role', 'status');
     document.body.appendChild(el);
   }
+  el.classList.toggle('app-toast--run', placement === 'run');
   el.textContent = message;
   el.hidden = false;
   clearTimeout(showAppToast._t);
@@ -397,7 +415,6 @@ async function startOnlineDuell() {
     if (pending) {
       ensureRemoteDuelSession({ ...pending, submitPending: true });
       navigate('remote-duell');
-      void tryFlushPendingSubmit({ silent: true, stayOnHub: true });
       return;
     }
     navigate('remote-duell');
@@ -440,17 +457,21 @@ async function submitRemoteResult(roundMs, opts = {}) {
   const validated = validateRoundMsArray(roundMs);
   if (!duel?.duelId || !validated) return;
   if (remoteSubmitInFlight) return;
+  const duelId = duel.duelId;
+  if (discardedRemoteDuelIds.has(duelId)) return;
   remoteSubmitInFlight = true;
   duel.submitInFlight = true;
   if (state.route === 'remote-duell-einladen') render();
 
   try {
-    await supabase.rpc('submit_result', { p_duel_id: duel.duelId, p_round_ms: validated });
+    await supabase.rpc('submit_result', { p_duel_id: duelId, p_round_ms: validated });
+    if (!remoteSubmitStillWanted(duelId)) return;
     duel.roundMs = validated;
     duel.submitPending = false;
     duel.submitOk = true;
     clearRemoteDuelPending();
   } catch (e) {
+    if (!remoteSubmitStillWanted(duelId)) return;
     const kind = classifySubmitRpcError(e);
     if (kind === 'already_submitted') {
       duel.roundMs = validated;
@@ -468,7 +489,7 @@ async function submitRemoteResult(roundMs, opts = {}) {
       duel.submitPending = true;
       duel.submitOk = false;
       saveRemoteDuelPending({
-        duelId: duel.duelId,
+        duelId,
         code: duel.code,
         seed: duel.seed,
         roundMs: validated,
@@ -477,7 +498,7 @@ async function submitRemoteResult(roundMs, opts = {}) {
     }
   } finally {
     remoteSubmitInFlight = false;
-    duel.submitInFlight = false;
+    if (state.remoteDuel?.duelId === duelId) duel.submitInFlight = false;
     render();
   }
 }
@@ -494,7 +515,6 @@ async function startNewRemoteDuell() {
     };
     ensureRemoteDuelSession({ ...src, submitPending: true });
     navigate('remote-duell');
-    void tryFlushPendingSubmit({ silent: true, stayOnHub: true });
     return;
   }
   if (state.remoteDuel?.run) return;
@@ -547,7 +567,6 @@ function bindRemoteDuell(root) {
     if (pending) ensureRemoteDuelSession({ ...pending, submitPending: true });
     navigate('remote-duell-einladen');
   });
-  void tryFlushPendingSubmit({ silent: true, stayOnHub: true });
 }
 
 function bindRemoteDuellSpiel(root) {
@@ -562,7 +581,7 @@ function bindRemoteDuellSpiel(root) {
     if (run.phase === 'go' || run.phase === 'finished') return;
     if (!run.exitArmed) {
       run.exitArmed = true;
-      showAppToast('Nochmal tippen zum Beenden');
+      showAppToast('Nochmal tippen zum Beenden', 'run');
       render();
       return;
     }
@@ -611,6 +630,13 @@ function bindRemoteDuellInvite(root) {
   });
 
   root.querySelector('#remote-duell-discard')?.addEventListener('click', () => {
+    if (!duel.discardArmed) {
+      duel.discardArmed = true;
+      showAppToast('Nochmal tippen zum Verwerfen');
+      render();
+      return;
+    }
+    duel.discardArmed = false;
     discardPendingRemoteDuel();
   });
 }
@@ -641,7 +667,6 @@ async function submitNameSheet(nameRaw) {
     if (pending) {
       ensureRemoteDuelSession({ ...pending, submitPending: true });
       navigate('remote-duell');
-      void tryFlushPendingSubmit({ silent: true, stayOnHub: true });
     } else {
       navigate('remote-duell');
     }
@@ -3115,6 +3140,7 @@ function render() {
           submitPending: state.remoteDuel.submitPending,
           submitInFlight: state.remoteDuel.submitInFlight,
           submitOk: state.remoteDuel.submitOk,
+          discardArmed: state.remoteDuel.discardArmed,
         });
       } else {
         html = renderRemoteDuellHub(state.remoteNewBusy, { pendingCode: pendingInviteCode() });
@@ -3129,6 +3155,7 @@ function render() {
             submitPending: state.remoteDuel.submitPending,
             submitInFlight: state.remoteDuel.submitInFlight,
             submitOk: state.remoteDuel.submitOk,
+            discardArmed: state.remoteDuel.discardArmed,
           })
         : renderRemoteDuellHub(state.remoteNewBusy, { pendingCode: pendingInviteCode() });
       break;
@@ -3389,6 +3416,7 @@ window.__skillcheck = {
   tryFlushPendingSubmit,
   loadRemoteDuelPending,
   ensureRemoteDuelSession,
+  discardPendingRemoteDuel,
 };
 
 document.addEventListener('visibilitychange', () => {

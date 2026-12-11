@@ -154,6 +154,7 @@ let submitResults = 0;
 let failSubmit = false;
 /** @type {'ok'|'err'|'already'|'gone'} */
 let submitMode = 'ok';
+let submitHoldMs = 0;
 
 await page.route('**/*supabase.co/**', async (route) => {
   const u = route.request().url();
@@ -179,6 +180,7 @@ await page.route('**/*supabase.co/**', async (route) => {
   }
   if (u.includes('/rpc/submit_result')) {
     submitResults += 1;
+    if (submitHoldMs > 0) await new Promise((r) => setTimeout(r, submitHoldMs));
     if (submitMode === 'already') {
       return route.fulfill({
         status: 400,
@@ -282,25 +284,36 @@ record(
   (await page.locator('[data-screen="remote-duell"]').count()) === 1
 );
 
-submitResults = 0;
-failSubmit = false;
-submitMode = 'ok';
-await page.evaluate(() => window.__skillcheck.tryFlushPendingSubmit({ silent: true, stayOnHub: true }));
-await page.waitForTimeout(600);
-record('Persistenz: Auto-Submit nach Öffnen', submitResults >= 1, `submit=${submitResults}`);
-record(
-  'Auto-Flush: kein Sprung zu Einladen',
-  (await page.locator('[data-screen="remote-duell"]').count()) === 1
-);
-
 await page.click('[data-testid="remote-open-invite"]');
 await page.waitForSelector('[data-screen="remote-duell-einladen"]');
 await page.click('[data-testid="remote-invite-back"]');
 await page.waitForSelector('[data-screen="remote-duell"]');
-await page.waitForTimeout(400);
+await page.waitForFunction(
+  () => document.querySelector('[data-screen="remote-duell-einladen"]') === null
+);
 record(
   'Zurück von Einladen: kein Auto-Rücksprung',
   (await page.locator('[data-screen="remote-duell-einladen"]').count()) === 0
+);
+
+submitResults = 0;
+failSubmit = false;
+submitMode = 'ok';
+await page.waitForFunction(
+  () => window.__skillcheck.state.remoteDuel?.submitInFlight !== true,
+  null,
+  { timeout: 15000 }
+);
+await page.evaluate(() => window.__skillcheck.tryFlushPendingSubmit({ silent: true, stayOnHub: true }));
+await page.waitForFunction(
+  () => window.__skillcheck.loadRemoteDuelPending() == null,
+  null,
+  { timeout: 15000 }
+);
+record('Persistenz: Auto-Submit nach Öffnen', submitResults >= 1, `submit=${submitResults}`);
+record(
+  'Auto-Flush: kein Sprung zu Einladen',
+  (await page.locator('[data-screen="remote-duell"]').count()) === 1
 );
 
 failSubmit = true;
@@ -352,6 +365,7 @@ record(
 );
 
 submitMode = 'already';
+failSubmit = false;
 submitResults = 0;
 await page.evaluate(async () => {
   window.__skillcheck.ensureRemoteDuelSession({
@@ -363,7 +377,14 @@ await page.evaluate(async () => {
   });
   await window.__skillcheck.submitRemoteResult([200, 200, 200, 200, 200]);
 });
-await page.waitForTimeout(300);
+await page.waitForFunction(
+  () => {
+    const api = window.__skillcheck;
+    return !api.loadRemoteDuelPending() && api.state.remoteDuel?.submitOk === true;
+  },
+  null,
+  { timeout: 8000 }
+);
 record(
   'H3: bereits eingereicht = Erfolg',
   (await page.evaluate(() => !window.__skillcheck.loadRemoteDuelPending() && window.__skillcheck.state.remoteDuel?.submitOk))
@@ -371,6 +392,7 @@ record(
 record('H3: bereits eingereicht löscht Pending', submitResults >= 1);
 
 submitMode = 'gone';
+failSubmit = false;
 await page.evaluate(() => {
   localStorage.setItem('skillcheck-remote-duel-pending-v1', JSON.stringify({
     duelId: 'd-dead',
@@ -399,6 +421,55 @@ record(
 );
 record('H3: Pending weg nach Duell weg', (await page.evaluate(() => !window.__skillcheck.loadRemoteDuelPending())));
 
+await page.waitForFunction(
+  () => window.__skillcheck.state.remoteDuel?.submitInFlight !== true,
+  null,
+  { timeout: 15000 }
+);
+submitMode = 'ok';
+failSubmit = false;
+submitHoldMs = 800;
+await page.evaluate(() => {
+  localStorage.setItem('skillcheck-remote-duel-pending-v1', JSON.stringify({
+    duelId: 'd-inflight',
+    code: 'FLY1',
+    seed: '3',
+    roundMs: [200, 200, 200, 200, 200],
+  }));
+  window.__skillcheck.ensureRemoteDuelSession({
+    duelId: 'd-inflight',
+    code: 'FLY1',
+    seed: '3',
+    roundMs: [200, 200, 200, 200, 200],
+    submitPending: true,
+  });
+  window.__skillcheck.navigate('remote-duell-einladen');
+  void window.__skillcheck.submitRemoteResult([200, 200, 200, 200, 200]);
+});
+await page.waitForFunction(
+  () => window.__skillcheck.state.remoteDuel?.submitInFlight === true,
+  null,
+  { timeout: 10000 }
+);
+await page.locator('[data-testid="remote-duell-discard"]').click({ force: true });
+await page.waitForSelector('[data-testid="remote-duell-discard"].remote-duell-discard--armed');
+await page.locator('[data-testid="remote-duell-discard"]').click({ force: true });
+await page.waitForSelector('[data-screen="remote-duell"]');
+await page.waitForFunction(
+  () => window.__skillcheck.state.remoteDuel?.submitInFlight !== true,
+  null,
+  { timeout: 15000 }
+);
+submitHoldMs = 0;
+record(
+  'H4: Verwerfen während Senden hält Pending weg',
+  await page.evaluate(() => !window.__skillcheck.loadRemoteDuelPending())
+);
+record(
+  'H4: Hub ohne erneuten Pending-Banner',
+  (await page.locator('[data-testid="remote-hub-pending"]').count()) === 0
+);
+
 await page.evaluate(() => {
   localStorage.setItem('skillcheck-remote-duel-pending-v1', JSON.stringify({
     duelId: 'd-discard',
@@ -415,7 +486,9 @@ await page.evaluate(() => {
   });
   window.__skillcheck.navigate('remote-duell-einladen');
 });
-await page.click('[data-testid="remote-duell-discard"]');
+await page.locator('[data-testid="remote-duell-discard"]').click({ force: true });
+await page.waitForSelector('[data-testid="remote-duell-discard"].remote-duell-discard--armed');
+await page.locator('[data-testid="remote-duell-discard"]').click({ force: true });
 await page.waitForSelector('[data-screen="remote-duell"]');
 record('Verwerfen: zurück zum Hub', (await page.evaluate(() => !window.__skillcheck.loadRemoteDuelPending())));
 
@@ -456,6 +529,10 @@ await page.evaluate(() => {
   window.__skillcheck.navigate('remote-duell-einladen');
 });
 await page.waitForSelector('[data-testid="remote-draft-card"]');
+record(
+  'M7: Einladen scrollHeight ≤ 667',
+  (await page.evaluate(() => document.documentElement.scrollHeight)) <= 667
+);
 await page.screenshot({ path: path.join(root, 'scripts/remote-duel-r2-screenshots/375x667-einladen-fehler.png'), fullPage: true });
 
 await browser.close();
