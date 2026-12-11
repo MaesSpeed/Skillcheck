@@ -1864,6 +1864,32 @@ html.no-anim .board-frame {
   transform: scale(0.98);
 }
 
+.btn-primary:disabled {
+  opacity: 0.45;
+  cursor: default;
+  box-shadow: none;
+  transform: none;
+}
+
+.btn-secondary {
+  display: block;
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 14px 20px;
+  font-family: var(--font-ui);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--cyan);
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(var(--duell-p1-rgb), 0.45);
+  border-radius: var(--radius-btn);
+  cursor: pointer;
+}
+
+.btn-secondary:active {
+  transform: scale(0.98);
+}
+
 .btn-link {
   display: block;
   width: 100%;
@@ -2254,6 +2280,218 @@ html.no-anim .board-frame {
 .remote-duell-screen .screen-title {
   margin-top: 12vh;
 }
+.remote-duell-hub {
+  margin-top: 18vh;
+  padding: 0 20px;
+}
+.remote-duell-hub .btn-primary {
+  width: 100%;
+  max-width: none;
+  min-height: 56px;
+  font-size: 1.05rem;
+}
+.remote-duell-invite-screen .screen-title {
+  margin-top: 2vh;
+  margin-bottom: 6px;
+}
+.remote-duell-invite-screen .progress-card.remote-run-card {
+  margin: 0 16px 8px;
+}
+.remote-hub-new-hint {
+  margin: 10px 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  text-align: center;
+  line-height: 1.35;
+}
+.remote-duell-discard--armed {
+  color: var(--red);
+}
+.remote-hub-pending {
+  margin: 0 20px 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 180, 180, 0.35);
+  background: rgba(255, 92, 106, 0.08);
+  text-align: center;
+}
+.remote-hub-pending__text {
+  margin: 0 0 6px;
+  font-size: 0.88rem;
+  color: #ffb4b4;
+}
+.remote-run-card {
+  margin: 0 16px 14px;
+  padding: 16px 18px;
+}
+.remote-run-card__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.remote-run-card__avatar {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--duell-p1);
+  color: #051018;
+  font-weight: 700;
+  font-size: 1.1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 16px rgba(var(--duell-p1-rgb), 0.45);
+}
+.remote-run-card__text {
+  flex: 1;
+  min-width: 0;
+}
+.remote-run-card__title {
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: #fff;
+}
+.remote-run-card__sub {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.remote-run-card__avg {
+  flex-shrink: 0;
+  text-align: right;
+  line-height: 1.1;
+}
+.remote-run-card__avg-label {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+.remote-run-card__avg-val {
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 600;
+  color: var(--duell-p1);
+}
+.remote-run-card__avg-unit {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+.remote-invite-hint {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 0 0 10px;
+  padding: 0 16px;
+  text-align: left;
+}
+.remote-invite-section {
+  margin-top: 10px;
+}
+.remote-code-row {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  padding: 0 16px;
+}
+.remote-code-box {
+  flex: 1;
+  max-width: 72px;
+  aspect-ratio: 1;
+  border-radius: 16px;
+  border: 1px solid rgba(var(--duell-p1-rgb), 0.45);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 24px rgba(var(--duell-p1-rgb), 0.12);
+}
+.remote-code-box:active {
+  transform: scale(0.97);
+  border-color: rgba(var(--duell-p1-rgb), 0.75);
+}
+.remote-opponents-empty {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 6px 0 0;
+}
+.remote-invite-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.remote-invite-pending__msg {
+  font-size: 0.88rem;
+  color: #ffb4b4;
+  margin: 0;
+  text-align: center;
+}
+.remote-invite-actions {
+  margin-top: auto;
+  flex-shrink: 0;
+  padding: 16px 20px calc(16px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.remote-invite-actions .btn-primary {
+  max-width: none;
+}
+.remote-duell-invite-screen {
+  min-height: 100dvh;
+  max-height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-height: 600px) {
+  .remote-duell-invite-screen .screen-title {
+    margin-top: 1vh;
+    margin-bottom: 4px;
+  }
+  .remote-duell-invite-screen .progress-card.remote-run-card {
+    margin: 0 12px 6px;
+    padding: 12px 14px;
+  }
+  .remote-duell-invite-screen .remote-run-card__avg-val {
+    font-size: 1.45rem;
+  }
+  .remote-duell-invite-screen .remote-invite-hint {
+    margin-bottom: 6px;
+  }
+  .remote-duell-invite-screen .remote-invite-section {
+    margin-top: 6px;
+  }
+  .remote-duell-invite-screen .remote-code-box {
+    max-width: 64px;
+    font-size: 1.45rem;
+  }
+  .remote-duell-invite-screen .remote-invite-actions {
+    padding: 10px 20px calc(12px + env(safe-area-inset-bottom, 0px));
+    gap: 8px;
+  }
+}
+.remote-duell-play-screen .dh--top {
+  pointer-events: none;
+}
+.remote-duell-play-screen .dx {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin-top: -22px;
+}
+.remote-duell-retry {
+  text-align: center;
+  margin: 0;
+}
 #name-sheet-root {
   position: fixed;
   inset: 0;
@@ -2327,7 +2565,8 @@ html.no-anim .board-frame {
 .app-toast {
   position: fixed;
   left: 50%;
-  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  top: calc(6.25rem + env(safe-area-inset-top, 0px));
+  bottom: auto;
   transform: translateX(-50%);
   z-index: 120;
   max-width: min(340px, calc(100vw - 32px));
@@ -2340,6 +2579,12 @@ html.no-anim .board-frame {
   border: 1px dashed rgba(255, 255, 255, 0.28);
   border-radius: var(--radius-pill);
   background: rgba(12, 18, 28, 0.92);
+  pointer-events: none;
+}
+
+.app-toast--run {
+  top: auto;
+  bottom: calc(52% + 8px);
 }
 
 .app-toast[hidden] {

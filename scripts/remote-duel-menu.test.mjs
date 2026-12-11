@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import net from 'node:net';
 import { chromium, devices } from 'playwright';
 import { spawn } from 'child_process';
 import path from 'path';
@@ -7,12 +8,24 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(__dirname, '..');
 
-const preview = spawn('npm', ['run', 'build'], { cwd: root, stdio: 'inherit' });
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.listen(0, '127.0.0.1', () => {
+      const port = s.address().port;
+      s.close((err) => (err ? reject(err) : resolve(port)));
+    });
+    s.on('error', reject);
+  });
+}
+
 await new Promise((resolve, reject) => {
+  const preview = spawn('npm', ['run', 'build'], { cwd: root, stdio: 'inherit' });
   preview.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`build ${code}`))));
 });
 
-const server = spawn('npm', ['run', 'preview', '--', '--host', '127.0.0.1', '--port', '4181'], {
+const port = await getFreePort();
+const server = spawn('npm', ['run', 'preview', '--', '--host', '127.0.0.1', '--port', String(port)], {
   cwd: root,
   stdio: 'ignore',
 });
@@ -25,7 +38,7 @@ const page = await browser.newPage({
   hasTouch: true,
 });
 
-const url = 'http://127.0.0.1:4181/Skillcheck/?screenshot=1';
+const url = `http://127.0.0.1:${port}/Skillcheck/?screenshot=1`;
 let signups = 0;
 
 await page.route('**/*supabase.co/**', async (route) => {
