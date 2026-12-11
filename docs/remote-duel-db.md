@@ -1,44 +1,43 @@
 # Remote-Duell (Paket D0) – Datenbank
 
-Backend für asynchrone Remote-Duelle im Quizduell-Stil. Erstes Spiel: **signal** (Reaktionstest). Clients nutzen Supabase Auth (Gast: anonymous, sonst E-Mail); in der DB arbeitet alles über `auth.uid()` als Rolle `authenticated`.
+Asynchrones Quizduell für **signal** (fest: `game = 'signal'`, `rounds = 5`). Auth: `auth.uid()` als `authenticated` (Gast oder E-Mail).
 
-## Tabellen (`public`, RLS aktiv)
+## Tabellen
 
-| Tabelle | Zweck |
+| Tabelle | Inhalt |
 |--------|--------|
-| `players` | Profil pro `auth.users`: `name` (1–12 Zeichen, getrimmt), optional `color` |
-| `duels` | Duell-Metadaten: `code` (4 Zeichen, nur bei `open`), `seed`, `game`, `rounds`, `status` (`open` → `active` → `done` / `expired`), `creator_seen` / `opponent_seen` |
-| `duel_results` | Pro Spieler ein Satz: `round_ms` (Länge = `rounds`, `-1` = Frühstart, sonst 100–5000), `avg_ms` (ohne Frühstarts) |
-| `code_attempts` | Fehlgeschlagene Code-Eingaben (Rate-Limit, nicht lesbar für Clients) |
+| `players` | `id`, `name` (1–12, getrimmt), `color?`, `created_at` |
+| `duels` | `code?` (4 Zeichen, nur `open`), `seed`, `status`, `creator_seen` / `opponent_seen`, Zeitstempel |
+| `duel_results` | `(duel_id, player_id)`, `round_ms[5]`, `avg_ms` |
+| `code_attempts` | Fehlversuche für Rate-Limits (nicht lesbar) |
 
-Direktes `INSERT`/`UPDATE`/`DELETE` für `anon`/`authenticated` ist entzogen; Schreiben nur über RPCs (`SECURITY DEFINER`, `search_path = public`).
+Kein direktes Schreiben für `authenticated`/`anon`; nur `SELECT` auf `players`, `duels`, `duel_results` (RLS).
 
-## RPCs (alle `GRANT EXECUTE` an `authenticated`)
+## RPCs (Client-Vertrag, nur `authenticated`)
 
-| Funktion | Kurzbeschreibung |
-|----------|------------------|
-| `upsert_player(name)` | Eigenes Spielerprofil anlegen/aktualisieren |
-| `create_duel(game, rounds)` | Offenes Duell + zufälliger `seed`, Code gültig 48 h; Ersteller spielt zuerst (clientseitig) |
-| `join_by_code(code)` | Atomar Gegner werden, `active`, Code ungültig; max. 10 Fehlversuche/Stunde |
-| `challenge_player(opponent_id, …)` | Direktd duell ohne Code, nur nach früherem gemeinsamen Duell |
-| `submit_result(duel_id, round_ms)` | Einmaliges Ergebnis; bei beiden fertig → `done`; setzt gegnerischen `*_seen` auf `false` |
-| `mark_seen(duel_id)` | Eigenen Seen-Marker auf `true` |
-| `last_opponents(limit)` | Bekannte Gegner mit letztem Duell-Datum |
-| `my_duels()` | Eigene Duelle inkl. Gegnername, Status, `i_played`, `seen` |
-| `my_counts()` | `dran` (aktiv, noch nicht gespielt), `neu` (`done`, eigener Seen = false) |
-| `expire_old_duels()` | Setzt abgelaufene `open`-Duelle auf `expired` (wird bei `create_duel` / `join_by_code` mit aufgerufen) |
+| Signatur | Verhalten |
+|----------|-----------|
+| `upsert_player(p_name text, p_color text default null)` | Profil anlegen/ändern |
+| `create_duel()` → `id, code, seed` | Offenes Duell, Code 48 h (`extensions.gen_random_bytes`) |
+| `join_by_code(p_code text)` → `duels` oder **NULL** | Erfolg: `active`, Code weg. Fehler/ungültig: NULL (Client: „Code unbekannt oder vergeben“). Abgelaufen: NULL + `expired`. Rate-Limit: 10/h/Spieler, 200/min global → dann Exception |
+| `challenge_player(p_opponent_id uuid)` | Direktd duell ohne Code (nach gemeinsamem Duell) |
+| `submit_result(p_duel_id uuid, p_round_ms int[])` | Nur `active`, einmal; `-1` oder 100–5000, kein NULL; abschließender Submit: eigener `seen` true, Gegner false |
+| `mark_seen(p_duel_id uuid)` | Eigenen Seen-Marker `true` |
+| `last_opponents(p_limit int default 10)` | Bekannte Gegner |
+| `my_duels()` | Liste inkl. effektivem Status (`open`+ablauf → `expired` via `_sync_expired_duels`) |
+| `my_counts()` → `dran`, `neu` | `dran`: aktiv ohne eigenes Ergebnis; `neu`: `done` ohne eigenen Seen |
 
 ## Lese-RLS
 
-- **players:** eigene Zeile + Spieler, mit denen man ein Duell teilt
-- **duels:** nur Ersteller oder Gegner (offene Duelle für Fremde unsichtbar)
-- **duel_results:** eigenes Ergebnis immer; Gegner-Ergebnis erst nach eigenem Submit für dieses Duell
+- **players:** eigenes Profil + Duellpartner
+- **duels:** nur Ersteller/Gegner
+- **duel_results:** `player_id = auth.uid()` oder `_i_submitted(duel_id)` (keine rekursive Policy)
 
-## Migration & Test
+## Lokal testen
 
 ```bash
-supabase db reset   # oder Migration einspielen
-psql "$DATABASE_URL" -f supabase/tests/remote_duel_test.sql
+psql -d remote_duel_test -f supabase/tests/local_bootstrap.sql
+psql -d remote_duel_test -f supabase/migrations/20261211_remote_duel.sql
+psql -d remote_duel_test -f supabase/migrations/20261211_remote_duel.sql   # Idempotenz
+psql -d remote_duel_test -f supabase/tests/remote_duel_test.sql
 ```
-
-Der Test legt zwei Auth-Nutzer an, simuliert JWT per `set_config('request.jwt.claims', …)` und `SET LOCAL ROLE authenticated`, prüft Code-Join, Sichtbarkeit und `my_counts`, und beendet mit `ROLLBACK`.

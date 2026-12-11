@@ -30,9 +30,3 @@ Die App ist für GitHub Pages unter `/Skillcheck/` gebaut (`base` in `vite.confi
 Nach dem Merge in `main` deployt die Action `.github/workflows/deploy.yml` automatisch.
 
 **Manuell im Repository:** *Settings → Pages → Build and deployment → Source: **GitHub Actions*** (einmalig aktivieren).
-
-## Remote-Duell (Paket D0, Datenbank)
-
-Supabase-Migration und SQL-Ablauf-Test für asynchrone Remote-Duelle (Spiel **signal**). Kein Client-Code in diesem Paket.
-
-Details: [docs/remote-duel-db.md](docs/remote-duel-db.md)
