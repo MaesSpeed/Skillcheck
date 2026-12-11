@@ -1,9 +1,5 @@
 import './styles/fonts.css';
 import './styles/main.css';
-
-if (new URLSearchParams(location.search).has('screenshot')) {
-  document.documentElement.classList.add('no-anim');
-}
 import {
   GAMES,
   LOCKED_GAMES,
@@ -40,6 +36,13 @@ import {
   TARGET_RIGHT,
 } from './games/signalwahlGen.js';
 import { buildSimonSequence, sequencePrefix } from './games/simonGen.js';
+import { supabase } from './lib/supabaseClient.js';
+import {
+  mountNameSheet,
+  unmountNameSheet,
+  updateNameSheetBusy,
+  updateNameSheetError,
+} from './ui/nameSheet.js';
 import {
   loadDuellSetup,
   saveDuellSetup,
@@ -57,6 +60,34 @@ import {
   winsNeeded,
 } from './games/duell.js';
 
+if (new URLSearchParams(location.search).has('screenshot')) {
+  document.documentElement.classList.add('no-anim');
+}
+
+const DUELL_STORAGE_KEY = 'skillcheck-duell-v1';
+const DUELL_DEFAULT_PLAYER_NAME = 'Spieler 1';
+const REMOTE_PLAYER_KEY = 'skillcheck-remote-player-v1';
+const REMOTE_CONN_MSG = 'Keine Verbindung. Bitte später erneut versuchen.';
+const NAME_LEN_MSG = 'Bitte 1–12 Zeichen eingeben.';
+
+function loadRemotePlayer() {
+  try {
+    const raw = localStorage.getItem(REMOTE_PLAYER_KEY);
+    if (!raw) return null;
+    const name = JSON.parse(raw)?.name;
+    return typeof name === 'string' && name.trim() ? name.trim().slice(0, 12) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveRemotePlayer(name) {
+  const trimmed = String(name).trim().slice(0, 12);
+  localStorage.setItem(REMOTE_PLAYER_KEY, JSON.stringify({ name: trimmed }));
+}
+let onlineAuthInFlight = false;
+let nameSheetSubmitCtrl = null;
+
 const app = document.getElementById('app');
 
 const state = {
@@ -69,6 +100,9 @@ const state = {
   startSignalDone: false,
   duellSetup: null,
   duellMatch: null,
+  remoteBadgeCount: 0,
+  nameSheet: null,
+  remoteOnlineBusy: false,
 };
 
 function navigate(route, opts = {}) {
@@ -83,6 +117,82 @@ function navigate(route, opts = {}) {
   Object.assign(state, opts);
   if (opts.progress) state.progress = opts.progress;
   render();
+  if (route === 'spielmodus') void refreshRemoteMenuBadge();
+}
+
+function normalizePlayerName(raw) {
+  const trimmed = String(raw ?? '').trim();
+  if (trimmed.length < 1 || trimmed.length > 12) return null;
+  return trimmed;
+}
+
+function prefillNameFromLocalDuell() {
+  try {
+    if (!localStorage.getItem(DUELL_STORAGE_KEY)) return { name: '', fromDuell: false };
+    const n = JSON.parse(localStorage.getItem(DUELL_STORAGE_KEY))?.names?.[0];
+    if (typeof n !== 'string') return { name: '', fromDuell: false };
+    const name = n.trim().slice(0, 12);
+    if (!name || name === DUELL_DEFAULT_PLAYER_NAME) return { name: '', fromDuell: false };
+    return { name, fromDuell: true };
+  } catch {
+    return { name: '', fromDuell: false };
+  }
+}
+
+function isRemoteConnError(e) {
+  const code = e?.code;
+  return code === 'offline' || code === 'timeout' || code === 'rate' || code === 'auth' || code === 'rpc';
+}
+
+function showAppToast(message) {
+  let el = document.getElementById('app-toast');
+  if (!el) {
+    el = document.createElement('p');
+    el.id = 'app-toast';
+    el.className = 'app-toast';
+    el.setAttribute('role', 'status');
+    document.body.appendChild(el);
+  }
+  el.textContent = message;
+  el.hidden = false;
+  clearTimeout(showAppToast._t);
+  showAppToast._t = setTimeout(() => {
+    el.hidden = true;
+  }, 3200);
+}
+
+function patchDuellOnlineHalf() {
+  const btn = document.getElementById('duell-online');
+  if (!btn) return;
+  const title = btn.querySelector('.duell-split__title');
+  if (!title) return;
+  if (state.remoteOnlineBusy) {
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    title.textContent = '…';
+  } else {
+    btn.disabled = false;
+    btn.removeAttribute('aria-busy');
+    title.textContent = 'Online';
+  }
+}
+
+function patchDuellMenuBadge() {
+  const row = document.querySelector('#duell-online .duell-split__label-row');
+  if (!row) return;
+  let badge = row.querySelector('[data-testid="duell-online-badge"]');
+  if (state.remoteBadgeCount > 0) {
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.className = 'duell-split__badge';
+      badge.dataset.testid = 'duell-online-badge';
+      row.appendChild(badge);
+    }
+    badge.textContent = String(state.remoteBadgeCount);
+    badge.setAttribute('aria-label', `${state.remoteBadgeCount} offen`);
+  } else {
+    badge?.remove();
+  }
 }
 
 function ripple(el, e) {
@@ -102,6 +212,12 @@ function ripple(el, e) {
 
 /* ——— Spielmodus ——— */
 function renderSpielmodus() {
+  const badge =
+    state.remoteBadgeCount > 0
+      ? `<span class="duell-split__badge" data-testid="duell-online-badge" aria-label="${state.remoteBadgeCount} offen">${state.remoteBadgeCount}</span>`
+      : '';
+  const onlineTitle = state.remoteOnlineBusy ? '…' : 'Online';
+  const onlineDisabled = state.remoteOnlineBusy ? ' disabled aria-busy="true"' : '';
   return `
     <div class="screen spielmodus-screen" data-screen="spielmodus">
       <h1 class="spielmodus-title">Spielmodus</h1>
@@ -113,25 +229,140 @@ function renderSpielmodus() {
           <span class="mode-card__label mode-card__label--muted">Rangliste</span>
           <span class="mode-card__bald">Bald</span>
         </div>
-        <button type="button" class="mode-card mode-card--active mode-card--duell" id="card-duell" data-testid="card-duell">
-          <span class="mode-card__dots" aria-hidden="true"><i></i><i></i></span>
-          <span class="mode-card__label">Lokales Duell</span>
-        </button>
+        <div class="mode-card mode-card--duell mode-card--duell-split" data-testid="card-duell">
+          <p class="mode-card__kicker">DUELL</p>
+          <div class="duell-split" role="group" aria-label="Duell">
+            <button type="button" class="duell-split__half" id="duell-local" data-testid="duell-local">
+              <span class="duell-split__dot" aria-hidden="true"></span>
+              <span class="duell-split__title">Am Handy</span>
+              <span class="duell-split__sub">Zu zweit</span>
+            </button>
+            <button type="button" class="duell-split__half duell-split__half--online" id="duell-online" data-testid="duell-online"${onlineDisabled}>
+              <span class="duell-split__dot duell-split__dot--online" aria-hidden="true"></span>
+              <span class="duell-split__label-row">
+                <span class="duell-split__title">${onlineTitle}</span>
+                ${badge}
+              </span>
+              <span class="duell-split__sub">Mit Gegner</span>
+            </button>
+          </div>
+        </div>
       </div>
       <p class="spielmodus-footer"><span class="footer-pill">Navigation vorläufig</span></p>
     </div>`;
 }
 
-function bindSpielmodus(root) {
-  root.querySelector('#card-allgemein')?.addEventListener('click', (e) => {
-    ripple(e.currentTarget, e);
-    setTimeout(() => navigate('auswahl'), 80);
+async function refreshRemoteMenuBadge() {
+  if (!supabase.hasStoredSession()) return;
+  try {
+    const row = await supabase.rpc('my_counts', {});
+    const total = Number(row?.dran ?? 0) + Number(row?.neu ?? 0);
+    const next = total > 0 ? total : 0;
+    if (next === state.remoteBadgeCount) return;
+    state.remoteBadgeCount = next;
+    if (state.route === 'spielmodus') patchDuellMenuBadge();
+  } catch {
+    /* optional */
+  }
+}
+
+function openNameSheet(opts = {}) {
+  const prefill =
+    opts.defaultName != null
+      ? { name: String(opts.defaultName).slice(0, 12), fromDuell: !!opts.fromDuell }
+      : prefillNameFromLocalDuell();
+  state.nameSheet = {
+    title: opts.title,
+    subtitle: opts.subtitle,
+    defaultName: prefill.name,
+    fromDuell: prefill.fromDuell,
+  };
+  const root = mountNameSheet(app, state.nameSheet, {
+    onSubmit: (value) => submitNameSheet(value),
+    onDismiss: () => closeNameSheet(),
   });
-  root.querySelector('#card-duell')?.addEventListener('click', (e) => {
-    ripple(e.currentTarget, e);
-    state.duellSetup = loadDuellSetup();
-    setTimeout(() => navigate('duell-setup'), 80);
-  });
+  root.querySelector('#name-sheet-input')?.focus({ preventScroll: true });
+}
+
+function closeNameSheet() {
+  nameSheetSubmitCtrl?.abort();
+  nameSheetSubmitCtrl = null;
+  state.nameSheet = null;
+  unmountNameSheet(app);
+}
+
+async function startOnlineDuell() {
+  if (onlineAuthInFlight) return;
+  onlineAuthInFlight = true;
+  state.remoteOnlineBusy = true;
+  patchDuellOnlineHalf();
+
+  try {
+    await supabase.ensureSession();
+  } catch (e) {
+    if (isRemoteConnError(e)) showAppToast(REMOTE_CONN_MSG);
+    return;
+  } finally {
+    onlineAuthInFlight = false;
+    state.remoteOnlineBusy = false;
+    patchDuellOnlineHalf();
+  }
+
+  if (loadRemotePlayer()) {
+    navigate('remote-duell');
+    return;
+  }
+  openNameSheet();
+}
+
+function renderRemoteDuell() {
+  return `
+    <div class="screen remote-duell-screen slide-in" data-screen="remote-duell">
+      <header class="nav-header">
+        <button type="button" class="nav-back" id="remote-duell-back" data-testid="remote-duell-back">&lt; SPIELMODUS</button>
+      </header>
+      <h1 class="screen-title">Online-Duell</h1>
+      <p class="footer-hint">Übersicht folgt in den nächsten Paketen.</p>
+    </div>`;
+}
+
+function bindRemoteDuell(root) {
+  root.querySelector('#remote-duell-back')?.addEventListener('click', () => navigate('spielmodus'));
+}
+
+async function submitNameSheet(nameRaw) {
+  const sheetRoot = app.querySelector('#name-sheet-root');
+  const name = normalizePlayerName(nameRaw);
+  if (!name) {
+    if (sheetRoot) {
+      updateNameSheetError(sheetRoot, NAME_LEN_MSG);
+      updateNameSheetBusy(sheetRoot, false);
+    }
+    return;
+  }
+  nameSheetSubmitCtrl?.abort();
+  nameSheetSubmitCtrl = new AbortController();
+  const { signal } = nameSheetSubmitCtrl;
+  if (sheetRoot) {
+    updateNameSheetError(sheetRoot, '');
+    updateNameSheetBusy(sheetRoot, true);
+  }
+  try {
+    await supabase.rpc('upsert_player', { p_name: name, p_color: null });
+    if (signal.aborted) return;
+    saveRemotePlayer(name);
+    closeNameSheet();
+    navigate('remote-duell');
+  } catch (e) {
+    if (signal.aborted) return;
+    if (sheetRoot) {
+      updateNameSheetBusy(sheetRoot, false);
+      updateNameSheetError(
+        sheetRoot,
+        isRemoteConnError(e) ? REMOTE_CONN_MSG : 'Speichern fehlgeschlagen. Bitte erneut versuchen.'
+      );
+    }
+  }
 }
 
 function bindDuellSetup(root) {
@@ -2578,6 +2809,9 @@ function render() {
     case 'duell-ergebnis':
       html = state.duellMatch ? renderDuellResult(state.duellMatch) : renderDuellSetup(loadDuellSetup());
       break;
+    case 'remote-duell':
+      html = renderRemoteDuell();
+      break;
     default:
       html = renderSpielmodus();
   }
@@ -2599,7 +2833,6 @@ function render() {
   if (!screen) return;
   switch (state.route) {
     case 'spielmodus':
-      bindSpielmodus(app);
       break;
     case 'auswahl':
       bindAuswahl(app);
@@ -2633,6 +2866,9 @@ function render() {
       break;
     case 'duell-ergebnis':
       bindDuellErgebnis(app);
+      break;
+    case 'remote-duell':
+      bindRemoteDuell(app);
       break;
   }
   if (state.modal) bindLevelModal(app, state.modal);
@@ -2715,6 +2951,28 @@ function initDelegatedBindings() {
         e.preventDefault();
         const side = Number(half.dataset.duellHalf);
         onDuellPointerDown(state.duellMatch, side, e, duellOnUpdate, duellOnFinished);
+        return;
+      }
+
+      if (state.route === 'spielmodus') {
+        const allgemein = e.target.closest('#card-allgemein');
+        if (allgemein) {
+          ripple(allgemein, e);
+          setTimeout(() => navigate('auswahl'), 80);
+          return;
+        }
+        const local = e.target.closest('#duell-local');
+        if (local) {
+          ripple(local, e);
+          state.duellSetup = loadDuellSetup();
+          setTimeout(() => navigate('duell-setup'), 80);
+          return;
+        }
+        const online = e.target.closest('#duell-online');
+        if (online && !online.disabled) {
+          ripple(online, e);
+          setTimeout(() => startOnlineDuell(), 80);
+        }
       }
     },
     { passive: false }
@@ -2772,10 +3030,15 @@ window.__skillcheck = {
   winsNeeded,
   onDuellPointerDown,
   DUELL_TIE_THRESHOLD_MS,
+  startOnlineDuell,
+  openNameSheet,
 };
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
+  if (state.route === 'spielmodus') {
+    refreshRemoteMenuBadge();
+  }
   const g = state.game;
   if (!g || g.type !== 'simon') return;
   if (g.phase === 'playback') {
@@ -2791,4 +3054,5 @@ document.addEventListener('visibilitychange', () => {
 
 initDelegatedBindings();
 render();
+if (state.route === 'spielmodus') void refreshRemoteMenuBadge();
 registerSW();
