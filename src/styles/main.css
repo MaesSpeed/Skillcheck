@@ -2382,7 +2382,7 @@ html.no-anim .board-frame {
   color: var(--text-muted);
   margin: 0 0 10px;
   padding: 0 16px;
-  text-align: center;
+  text-align: left;
 }
 .remote-invite-section {
   margin-top: 10px;
@@ -2442,11 +2442,41 @@ html.no-anim .board-frame {
   max-width: none;
 }
 .remote-duell-invite-screen {
-  height: 100dvh;
+  min-height: 100dvh;
   max-height: 100dvh;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-height: 600px) {
+  .remote-duell-invite-screen .screen-title {
+    margin-top: 1vh;
+    margin-bottom: 4px;
+  }
+  .remote-duell-invite-screen .progress-card.remote-run-card {
+    margin: 0 12px 6px;
+    padding: 12px 14px;
+  }
+  .remote-duell-invite-screen .remote-run-card__avg-val {
+    font-size: 1.45rem;
+  }
+  .remote-duell-invite-screen .remote-invite-hint {
+    margin-bottom: 6px;
+  }
+  .remote-duell-invite-screen .remote-invite-section {
+    margin-top: 6px;
+  }
+  .remote-duell-invite-screen .remote-code-box {
+    max-width: 64px;
+    font-size: 1.45rem;
+  }
+  .remote-duell-invite-screen .remote-invite-actions {
+    padding: 10px 20px calc(12px + env(safe-area-inset-bottom, 0px));
+    gap: 8px;
+  }
 }
 .remote-duell-play-screen .dh--top {
   pointer-events: none;
@@ -2535,7 +2565,7 @@ html.no-anim .board-frame {
 .app-toast {
   position: fixed;
   left: 50%;
-  top: calc(14px + env(safe-area-inset-top, 0px));
+  top: calc(6.25rem + env(safe-area-inset-top, 0px));
   bottom: auto;
   transform: translateX(-50%);
   z-index: 120;

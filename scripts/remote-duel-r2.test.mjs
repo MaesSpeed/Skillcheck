@@ -529,11 +529,59 @@ await page.evaluate(() => {
   window.__skillcheck.navigate('remote-duell-einladen');
 });
 await page.waitForSelector('[data-testid="remote-draft-card"]');
+await page.setViewportSize({ width: 375, height: 667 });
 record(
-  'M7: Einladen scrollHeight ≤ 667',
-  (await page.evaluate(() => document.documentElement.scrollHeight)) <= 667
+  'M7: Einladen ohne Scroll 667',
+  await page.evaluate(() => {
+    const s = document.querySelector('.remote-duell-invite-screen');
+    return s ? s.scrollHeight <= s.clientHeight + 1 : false;
+  })
 );
+await page.evaluate(() => {
+  const d = window.__skillcheck.state.remoteDuel;
+  d.submitInFlight = true;
+  d.submitPending = true;
+  d.submitOk = false;
+  window.__skillcheck.render();
+});
+record('N12: „Sendet …“ nur einmal', (await page.getByText('Sendet …').count()) === 1);
+await page.evaluate(() => {
+  const d = window.__skillcheck.state.remoteDuel;
+  d.submitInFlight = false;
+  d.submitPending = true;
+  window.__skillcheck.render();
+});
 await page.screenshot({ path: path.join(root, 'scripts/remote-duel-r2-screenshots/375x667-einladen-fehler.png'), fullPage: true });
+
+await page.setViewportSize({ width: 375, height: 553 });
+await page.waitForSelector('[data-testid="remote-duell-discard"]');
+const discard = page.locator('[data-testid="remote-duell-discard"]');
+const inviteMetrics = await page.evaluate(() => {
+  const s = document.querySelector('.remote-duell-invite-screen');
+  const d = document.querySelector('[data-testid="remote-duell-discard"]');
+  const overflowY = s ? getComputedStyle(s).overflowY : '';
+  const canScroll = s ? s.scrollHeight > s.clientHeight + 1 : false;
+  const clipped = d ? d.getBoundingClientRect().bottom > window.innerHeight + 2 : false;
+  return { overflowY, canScroll, clipped };
+});
+record('M9: overflow-y auto', inviteMetrics.overflowY === 'auto');
+if (inviteMetrics.clipped) record('M9: Inhalt scrollt', inviteMetrics.canScroll);
+await discard.scrollIntoViewIfNeeded();
+await page.waitForFunction(
+  () => {
+    const el = document.querySelector('[data-testid="remote-duell-discard"]');
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= window.innerHeight;
+  },
+  null,
+  { timeout: 5000 }
+);
+await discard.click({ force: true });
+await page.waitForSelector('[data-testid="remote-duell-discard"].remote-duell-discard--armed');
+await discard.click({ force: true });
+await page.waitForSelector('[data-screen="remote-duell"]');
+record('M9: Verwerfen nach Scroll tippbar', true);
 
 await browser.close();
 server.kill('SIGTERM');

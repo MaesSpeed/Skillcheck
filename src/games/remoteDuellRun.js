@@ -368,7 +368,7 @@ export function renderRemoteDuellInvite({
   const pendingBlock =
     (submitPending || submitInFlight) && !submitOk
       ? `<div class="remote-invite-pending" data-testid="remote-invite-pending">
-        <p class="remote-invite-pending__msg">${submitInFlight ? 'Sendet …' : 'Ergebnis noch nicht gesendet.'}</p>
+        ${submitPending && !submitInFlight ? '<p class="remote-invite-pending__msg">Ergebnis noch nicht gesendet.</p>' : ''}
         ${submitPending && !submitInFlight ? '<button type="button" class="btn-primary" id="remote-duell-retry" data-testid="remote-duell-retry">Erneut senden</button>' : ''}
         <button type="button" class="btn-link remote-duell-discard${discardArmed ? ' remote-duell-discard--armed' : ''}" id="remote-duell-discard" data-testid="remote-duell-discard">Verwerfen</button>
       </div>`
