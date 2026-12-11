@@ -37,6 +37,17 @@ export function validateRoundMsArray(roundMs) {
   });
 }
 
+export function classifySubmitRpcError(e) {
+  const msg = String(e?.message || '').toLowerCase();
+  if (msg.includes('bereits eingereicht')) return 'already_submitted';
+  if (msg.includes('nicht gefunden')) return 'duel_gone';
+  return 'retry';
+}
+
+export function remoteRoundFailLabel(reason) {
+  return reason === 'slow' ? 'Zu langsam' : 'Zu früh!';
+}
+
 export function remoteRunAvgMs(roundMs) {
   if (!Array.isArray(roundMs)) return null;
   const hits = roundMs.filter((v) => v !== -1);
@@ -125,7 +136,7 @@ function oppCol() {
   return DUELL_COLORS.violet;
 }
 
-function finishRound(run, ms, onUpdate, onFinished) {
+function finishRound(run, ms, onUpdate, onFinished, failReason = 'early') {
   const stored = ms === -1 ? -1 : classifyTapMs(ms);
   run.roundMs.push(stored);
   const mine = duCol();
@@ -135,7 +146,8 @@ function finishRound(run, ms, onUpdate, onFinished) {
     run.circle = 'wait bad';
     run.circleContent = '';
     run.badHalf = 1;
-    run.mid[1] = '<div class="dh__big bad">Zu früh!</div>';
+    const badLabel = remoteRoundFailLabel(failReason);
+    run.mid[1] = `<div class="dh__big bad">${badLabel}</div>`;
     run.mid[0] = '<div class="dh__big dim">Wartet …</div>';
   } else {
     run.lastMs = stored;
@@ -198,7 +210,7 @@ function onRemoteSignal(run, onUpdate, onFinished) {
   run._signalTimeout = setTimeout(() => {
     run._signalTimeout = null;
     if (run.phase !== 'active') return;
-    finishRound(run, -1, onUpdate, onFinished);
+    finishRound(run, -1, onUpdate, onFinished, 'slow');
   }, timeoutMs);
   run._timeouts.push(run._signalTimeout);
 }
@@ -280,15 +292,23 @@ export async function copyInviteShareText(playerName, code, opts = {}) {
   return false;
 }
 
-export function renderRemoteDuellHub(busy = false) {
+export function renderRemoteDuellHub(busy = false, opts = {}) {
   const disabled = busy ? ' disabled aria-busy="true"' : '';
   const label = busy ? 'Wird gestartet …' : 'Neues Duell';
+  const pendingCode = opts.pendingCode;
+  const pendingBanner = pendingCode
+    ? `<div class="remote-hub-pending" data-testid="remote-hub-pending">
+        <p class="remote-hub-pending__text">Ergebnis noch nicht gesendet.</p>
+        <button type="button" class="btn-link" id="remote-open-invite" data-testid="remote-open-invite">Code ${escapeHtml(String(pendingCode).toUpperCase())} · Einladen</button>
+      </div>`
+    : '';
   return `
     <div class="screen remote-duell-screen slide-in" data-screen="remote-duell">
       <header class="nav-header">
         <button type="button" class="nav-back" id="remote-duell-back" data-testid="remote-duell-back">&lt; SPIELMODUS</button>
       </header>
       <h1 class="screen-title">Online-Duell</h1>
+      ${pendingBanner}
       <div class="remote-duell-hub">
         <button type="button" class="btn-primary remote-duell-new" id="remote-duell-new" data-testid="remote-duell-new"${disabled}>${label}</button>
       </div>
@@ -297,6 +317,7 @@ export function renderRemoteDuellHub(busy = false) {
 
 export function renderRemoteDuellInvite({
   code,
+  playerName = 'Du',
   roundMs,
   submitPending = false,
   submitInFlight = false,
@@ -314,9 +335,23 @@ export function renderRemoteDuellInvite({
     )
     .join('');
   const avg = remoteRunAvgMs(roundMs);
-  const avgTxt = avg == null ? '–' : `${avg} ms`;
+  const avgVal = avg == null ? '–' : String(avg);
+  const initial = escapeHtml(String(playerName || 'D').trim().charAt(0).toUpperCase() || 'D');
+  const avgBlock =
+    avgVal === '–'
+      ? '<span class="remote-run-card__avg-val">–</span>'
+      : `<span class="remote-run-card__avg-val">${avgVal}</span><span class="remote-run-card__avg-unit"> ms</span>`;
   const draftCard = roundMs?.length === REMOTE_DUEL_ROUNDS
-    ? `<div class="remote-draft-card" data-testid="remote-draft-card">Dein Lauf steht · Signal · 5 Runden · Ø ${avgTxt}</div>`
+    ? `<div class="progress-card remote-run-card" data-testid="remote-draft-card">
+        <div class="remote-run-card__row">
+          <div class="remote-run-card__avatar" aria-hidden="true">${initial}</div>
+          <div class="remote-run-card__text">
+            <div class="remote-run-card__title">Dein Lauf steht</div>
+            <div class="remote-run-card__sub">Signal · 5 Runden</div>
+          </div>
+          <div class="remote-run-card__avg"><span class="remote-run-card__avg-label">Ø</span>${avgBlock}</div>
+        </div>
+      </div>`
     : '';
 
   const shareDisabled = submitInFlight || (submitPending && !submitOk);
@@ -328,6 +363,7 @@ export function renderRemoteDuellInvite({
       ? `<div class="remote-invite-pending" data-testid="remote-invite-pending">
         <p class="remote-invite-pending__msg">Ergebnis noch nicht gesendet.</p>
         <button type="button" class="btn-primary" id="remote-duell-retry" data-testid="remote-duell-retry">Erneut senden</button>
+        <button type="button" class="btn-link remote-duell-discard" id="remote-duell-discard" data-testid="remote-duell-discard">Verwerfen</button>
       </div>`
       : '';
 

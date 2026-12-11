@@ -1,6 +1,8 @@
 /**
- * Einheitlicher Seed-Parse für Remote-Duell (R2/R3).
- * Supabase liefert bigint oft als String; keine Konvertierung über Number für die Speicherung.
+ * Einheitlicher Seed-Parse für Remote-Duell (R2/R3) – alle Clients müssen dieselbe Funktion nutzen.
+ * Supabase/PostgREST liefert `seed` meist als JSON-Zahl; ab ~2^53 ist dabei Genauigkeit weg,
+ * aber für alle Spieler identisch → fürs Duell fair. `storage` hält die kanonische Ziffernfolge;
+ * `rngSeed` nutzt nur die unteren 32 Bit für `mulberry32`/`waitSequence`.
  */
 export function parseSeed(seed) {
   if (seed == null || seed === '') {

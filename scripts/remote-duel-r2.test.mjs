@@ -7,10 +7,12 @@ import { fileURLToPath } from 'url';
 import { waitSequence } from '../src/games/duell.js';
 import {
   buildInviteShareText,
+  classifySubmitRpcError,
   classifyTapMs,
   copyInviteShareText,
   createRemoteDuellRun,
   onRemoteDuellPointerDown,
+  remoteRoundFailLabel,
   REMOTE_DUEL_ROUNDS,
   validateRoundMsArray,
   waitsForDuelSeed,
@@ -55,6 +57,16 @@ record(
     waitSequence(p.rngSeed, 5).every((v, i) => v === waitSequence(parseSeed(seedA).rngSeed, 5)[i])
   );
 }
+
+record('Zu langsam Label', remoteRoundFailLabel('slow') === 'Zu langsam');
+record(
+  'classifySubmitRpcError bereits eingereicht',
+  classifySubmitRpcError(new Error('Ergebnis bereits eingereicht')) === 'already_submitted'
+);
+record(
+  'classifySubmitRpcError nicht gefunden',
+  classifySubmitRpcError(new Error('Duell nicht gefunden')) === 'duel_gone'
+);
 
 record('Tap 41 ms → Frühstart/-1', classifyTapMs(41) === -1);
 record('Tap 6011 ms → -1', classifyTapMs(6011) === -1);
@@ -140,6 +152,8 @@ const url = `http://127.0.0.1:${port}/Skillcheck/?screenshot=1`;
 let createDuels = 0;
 let submitResults = 0;
 let failSubmit = false;
+/** @type {'ok'|'err'|'already'|'gone'} */
+let submitMode = 'ok';
 
 await page.route('**/*supabase.co/**', async (route) => {
   const u = route.request().url();
@@ -165,7 +179,21 @@ await page.route('**/*supabase.co/**', async (route) => {
   }
   if (u.includes('/rpc/submit_result')) {
     submitResults += 1;
-    if (failSubmit) {
+    if (submitMode === 'already') {
+      return route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'Ergebnis bereits eingereicht' }),
+      });
+    }
+    if (submitMode === 'gone') {
+      return route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'Duell nicht gefunden' }),
+      });
+    }
+    if (failSubmit || submitMode === 'err') {
       return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'err' }) });
     }
     const ms = post.p_round_ms || [];
@@ -246,18 +274,67 @@ await page.waitForFunction(() => window.__skillcheck?.navigate);
 await page.evaluate(() => window.__skillcheck.navigate('remote-duell'));
 await page.waitForTimeout(500);
 record(
-  'Persistenz: Fehlerzustand sichtbar',
-  (await page.locator('[data-testid="remote-invite-pending"]').count()) === 1
+  'Persistenz: Hub-Hinweis bei Pending',
+  (await page.locator('[data-testid="remote-hub-pending"]').count()) === 1
+);
+record(
+  'Zurück ohne Rücksprung: bleibt auf Hub',
+  (await page.locator('[data-screen="remote-duell"]').count()) === 1
 );
 
 submitResults = 0;
 failSubmit = false;
-await page.evaluate(() => window.__skillcheck.tryFlushPendingSubmit({ silent: true }));
+submitMode = 'ok';
+await page.evaluate(() => window.__skillcheck.tryFlushPendingSubmit({ silent: true, stayOnHub: true }));
 await page.waitForTimeout(600);
 record('Persistenz: Auto-Submit nach Öffnen', submitResults >= 1, `submit=${submitResults}`);
+record(
+  'Auto-Flush: kein Sprung zu Einladen',
+  (await page.locator('[data-screen="remote-duell"]').count()) === 1
+);
+
+await page.click('[data-testid="remote-open-invite"]');
+await page.waitForSelector('[data-screen="remote-duell-einladen"]');
+await page.click('[data-testid="remote-invite-back"]');
+await page.waitForSelector('[data-screen="remote-duell"]');
+await page.waitForTimeout(400);
+record(
+  'Zurück von Einladen: kein Auto-Rücksprung',
+  (await page.locator('[data-screen="remote-duell-einladen"]').count()) === 0
+);
+
+failSubmit = true;
+submitMode = 'err';
+await page.evaluate(() => {
+  localStorage.setItem('skillcheck-remote-duel-pending-v1', JSON.stringify({
+    duelId: 'd0000000-0000-4000-8000-000000000099',
+    code: 'K7QM',
+    seed: '42424242',
+    roundMs: [210, 220, -1, 240, 250],
+  }));
+  window.__skillcheck.navigate('remote-duell-einladen');
+});
+await page.waitForTimeout(200);
+await page.evaluate(async () => {
+  window.__skillcheck.ensureRemoteDuelSession({
+    duelId: 'd0000000-0000-4000-8000-000000000099',
+    code: 'K7QM',
+    seed: '42424242',
+    roundMs: [210, 220, -1, 240, 250],
+    submitPending: true,
+    submitOk: false,
+  });
+  await window.__skillcheck.submitRemoteResult([210, 220, -1, 240, 250]);
+});
+await page.waitForTimeout(200);
+record(
+  'M2-Rest: Toast bei Fehler',
+  (await page.locator('#app-toast').textContent())?.includes('nicht geklappt')
+);
 
 createDuels = 0;
 failSubmit = true;
+submitMode = 'err';
 await page.evaluate(async () => {
   localStorage.setItem('skillcheck-remote-duel-pending-v1', JSON.stringify({
     duelId: 'd0000000-0000-4000-8000-000000000001',
@@ -270,10 +347,115 @@ await page.evaluate(async () => {
 await page.waitForTimeout(300);
 record('Kein Überschreiben: kein zweites create_duel', createDuels === 0, `create=${createDuels}`);
 record(
-  'Kein Überschreiben: Einladen bleibt',
-  (await page.locator('[data-screen="remote-duell-einladen"]').count()) === 1
+  'Kein Überschreiben: bleibt auf Hub',
+  (await page.locator('[data-screen="remote-duell"]').count()) === 1
 );
 
+submitMode = 'already';
+submitResults = 0;
+await page.evaluate(async () => {
+  window.__skillcheck.ensureRemoteDuelSession({
+    duelId: 'd0000000-0000-4000-8000-000000000001',
+    code: 'ABCD',
+    seed: '99',
+    roundMs: [200, 200, 200, 200, 200],
+    submitPending: true,
+  });
+  await window.__skillcheck.submitRemoteResult([200, 200, 200, 200, 200]);
+});
+await page.waitForTimeout(300);
+record(
+  'H3: bereits eingereicht = Erfolg',
+  (await page.evaluate(() => !window.__skillcheck.loadRemoteDuelPending() && window.__skillcheck.state.remoteDuel?.submitOk))
+);
+record('H3: bereits eingereicht löscht Pending', submitResults >= 1);
+
+submitMode = 'gone';
+await page.evaluate(() => {
+  localStorage.setItem('skillcheck-remote-duel-pending-v1', JSON.stringify({
+    duelId: 'd-dead',
+    code: 'DEAD',
+    seed: '1',
+    roundMs: [200, 200, 200, 200, 200],
+  }));
+  window.__skillcheck.ensureRemoteDuelSession({
+    duelId: 'd-dead',
+    code: 'DEAD',
+    seed: '1',
+    roundMs: [200, 200, 200, 200, 200],
+    submitPending: true,
+  });
+});
+await page.evaluate(() => window.__skillcheck.navigate('remote-duell-einladen'));
+await page.evaluate(() => window.__skillcheck.tryFlushPendingSubmit());
+await page.waitForTimeout(400);
+record(
+  'H3: Duell weg → Hub',
+  (await page.locator('[data-screen="remote-duell"]').count()) === 1
+);
+record(
+  'H3: Duell weg Toast',
+  (await page.locator('#app-toast').textContent())?.includes('nicht mehr')
+);
+record('H3: Pending weg nach Duell weg', (await page.evaluate(() => !window.__skillcheck.loadRemoteDuelPending())));
+
+await page.evaluate(() => {
+  localStorage.setItem('skillcheck-remote-duel-pending-v1', JSON.stringify({
+    duelId: 'd-discard',
+    code: 'DISC',
+    seed: '2',
+    roundMs: [200, 200, 200, 200, 200],
+  }));
+  window.__skillcheck.ensureRemoteDuelSession({
+    duelId: 'd-discard',
+    code: 'DISC',
+    seed: '2',
+    roundMs: [200, 200, 200, 200, 200],
+    submitPending: true,
+  });
+  window.__skillcheck.navigate('remote-duell-einladen');
+});
+await page.click('[data-testid="remote-duell-discard"]');
+await page.waitForSelector('[data-screen="remote-duell"]');
+record('Verwerfen: zurück zum Hub', (await page.evaluate(() => !window.__skillcheck.loadRemoteDuelPending())));
+
+record(
+  'Signal-Timeout: Zu langsam im UI',
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const api = window.__skillcheck;
+        const run = api.createRemoteDuellRun({ playerName: 'T', seed: 3, duelId: 'x', code: 'SLOW' });
+        run._testFast = true;
+        run.waits = [0, 0, 0, 0, 0];
+        run.waitIndex = 0;
+        run.roundIndex = 1;
+        api.beginRemoteDuellGo(run, () => {}, () => {});
+        setTimeout(() => resolve(Boolean(run.mid?.[1]?.includes('Zu langsam'))), 1300);
+      })
+  )
+);
+
+failSubmit = true;
+submitMode = 'err';
+await page.evaluate(() => {
+  localStorage.setItem('skillcheck-remote-duel-pending-v1', JSON.stringify({
+    duelId: 'd0000000-0000-4000-8000-000000000099',
+    code: 'K7QM',
+    seed: '42424242',
+    roundMs: [210, 220, -1, 240, 250],
+  }));
+  window.__skillcheck.ensureRemoteDuelSession({
+    duelId: 'd0000000-0000-4000-8000-000000000099',
+    code: 'K7QM',
+    seed: '42424242',
+    roundMs: [210, 220, -1, 240, 250],
+    submitPending: true,
+    submitOk: false,
+  });
+  window.__skillcheck.navigate('remote-duell-einladen');
+});
+await page.waitForSelector('[data-testid="remote-draft-card"]');
 await page.screenshot({ path: path.join(root, 'scripts/remote-duel-r2-screenshots/375x667-einladen-fehler.png'), fullPage: true });
 
 await browser.close();
