@@ -246,20 +246,22 @@ await page.evaluate(async () => {
   await api.finishRemoteRunAndSubmit();
 });
 
-await page.waitForSelector('[data-screen="remote-duell-einladen"]', { timeout: 5000 });
+await page.waitForSelector('[data-screen="remote-duell-ergebnis"]', { timeout: 5000 });
 record(
   'E2E: kein Hub-Aufblitzen',
   (await page.locator('[data-testid="remote-duell-new"]').count()) === 0
 );
 
-record('E2E: sofort Einladen-Screen', (await page.locator('[data-screen="remote-duell-einladen"]').count()) === 1);
+record('E2E: sofort Ergebnis-Screen', (await page.locator('[data-screen="remote-duell-ergebnis"]').count()) === 1);
 record('E2E: genau 1 create_duel', createDuels === 1, `count=${createDuels}`);
 record('E2E: genau 1 submit_result', submitResults === 1, `count=${submitResults}`);
 record(
   'E2E: submit round_ms gültig',
-  (await page.evaluate(() => window.__skillcheck.state.remoteDuel?.roundMs?.every(
-    (v) => v === -1 || (v >= 100 && v <= 5000)
-  )))
+  (await page.evaluate(() =>
+    window.__skillcheck.state.remoteResultView?.myRoundMs?.every(
+      (v) => v === -1 || (v >= 100 && v <= 5000)
+    )
+  ))
 );
 
 failSubmit = true;

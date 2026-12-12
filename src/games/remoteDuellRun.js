@@ -1,7 +1,7 @@
 import { skillcheckAppUrl } from '../lib/appUrl.js';
 import { parseSeed } from '../lib/parseSeed.js';
 import { START_SIGNAL_TOTAL_MS } from '../lib/startSignal.js';
-import { DUELL_COLORS, DUELL_ROUND_END_MS, waitSequence } from './duell.js';
+import { DUELL_COLORS, DUELL_ROUND_END_MS, DUELL_TIE_THRESHOLD_MS, waitSequence } from './duell.js';
 import {
   inviteOpponentLimit,
   renderRemoteOpponentsList,
@@ -58,6 +58,77 @@ export function remoteRunAvgMs(roundMs) {
   const hits = roundMs.filter((v) => v !== -1);
   if (!hits.length) return null;
   return Math.round(hits.reduce((a, b) => a + b, 0) / hits.length);
+}
+
+export function remoteMsBest(roundMs) {
+  if (!Array.isArray(roundMs)) return null;
+  const hits = roundMs.filter((v) => v !== -1);
+  return hits.length ? Math.min(...hits) : null;
+}
+
+/** Async-Rundenwertung (analog Duell/R2: Frühstart, 10-ms-Gleichstand) */
+export function adjudicateRemoteRound(myMs, oppMs) {
+  const mine = myMs === -1 ? -1 : Math.round(Number(myMs));
+  const opp = oppMs === -1 ? -1 : Math.round(Number(oppMs));
+  if (mine === -1 && opp === -1) return { kind: 'neutral', winner: null };
+  if (mine === -1) return { kind: 'early', winner: 'opp' };
+  if (opp === -1) return { kind: 'early', winner: 'me' };
+  if (Math.abs(mine - opp) < DUELL_TIE_THRESHOLD_MS) return { kind: 'tie', winner: null };
+  return mine < opp ? { kind: 'win', winner: 'me' } : { kind: 'win', winner: 'opp' };
+}
+
+export function summarizeRemoteDuel(myRoundMs, oppRoundMs) {
+  const rounds = [];
+  let myPts = 0;
+  let oppPts = 0;
+  for (let i = 0; i < REMOTE_DUEL_ROUNDS; i++) {
+    const myMs = myRoundMs?.[i] ?? -1;
+    const oppMs = oppRoundMs?.[i] ?? -1;
+    const verdict = adjudicateRemoteRound(myMs, oppMs);
+    rounds.push({ round: i + 1, myMs, oppMs, verdict });
+    if (verdict.winner === 'me') myPts += 1;
+    else if (verdict.winner === 'opp') oppPts += 1;
+  }
+  let title = 'Unentschieden';
+  let titleTone = 'draw';
+  if (myPts > oppPts) {
+    title = 'Gewonnen';
+    titleTone = 'win';
+  } else if (myPts < oppPts) {
+    title = 'Verloren';
+    titleTone = 'lose';
+  }
+  return {
+    rounds,
+    myPts,
+    oppPts,
+    title,
+    titleTone,
+    myAvg: remoteRunAvgMs(myRoundMs),
+    oppAvg: remoteRunAvgMs(oppRoundMs),
+    myBest: remoteMsBest(myRoundMs),
+    oppBest: remoteMsBest(oppRoundMs),
+  };
+}
+
+const REMOTE_ME_COL = DUELL_COLORS.turquoise;
+const REMOTE_OPP_COL = DUELL_COLORS.violet;
+
+function fmtRemoteMsCell(v) {
+  if (v === -1) return 'zu früh';
+  if (v == null || !Number.isFinite(Number(v))) return '–';
+  return `${Math.round(Number(v))} ms`;
+}
+
+function fmtRemoteStatMs(v) {
+  if (v == null || !Number.isFinite(Number(v))) return '–';
+  return `${Math.round(Number(v))} ms`;
+}
+
+function resultWrap(body) {
+  return `<div class="screen remote-duell-result-screen" data-screen="remote-duell-ergebnis">
+    <header class="nav-header"><button type="button" class="nav-back" id="remote-result-back" data-testid="remote-result-back">&lt; ONLINE-DUELL</button></header>
+    <div class="remote-result-scroll" data-testid="remote-result-scroll">${body}</div></div>`;
 }
 
 function escapeHtml(s) {
@@ -134,42 +205,94 @@ function hubOverviewSections(groups, { blockDran = false, turnMeta = {} } = {}) 
   );
 }
 
-export function renderRemoteDuellResult(view) {
-  const opp = escapeHtml(view.opponentName || 'Gegner');
-  const myName = escapeHtml(view.myName || 'Du');
-  const fmt = (v) => (v == null || !Number.isFinite(Number(v)) ? '–' : String(Math.round(Number(v))));
-  const myAvg = fmt(view.myAvg);
-  const oppAvg = fmt(view.oppAvg);
-  let headline = 'Duell';
-  if (!view.loading && !view.error && myAvg !== '–' && oppAvg !== '–') {
-    const myN = Number(view.myAvg);
-    const oppN = Number(view.oppAvg);
-    if (myN < oppN) headline = 'Du hast gewonnen!';
-    else if (myN > oppN) headline = 'Du hast verloren';
-    else headline = 'Unentschieden';
+export function renderRemoteDuellResult(view, opts = {}) {
+  const oppName = escapeHtml(String(view.opponentName || 'Gegner').trim() || 'Gegner');
+  const myName = escapeHtml(String(view.myName || 'Du').trim() || 'Du');
+  const myInitial = myName.charAt(0).toUpperCase();
+  const pendingBlock = opts.revancheBlocked ? ' remote-result-revanche--blocked' : '';
+  const revancheBusy = opts.revancheBusy ? ' disabled aria-busy="true"' : '';
+  const revancheDis = opts.revancheBlocked || opts.revancheBusy || !view.opponentId ? ' disabled' : '';
+  const revBtn = `<button type="button" class="btn-primary remote-result-revanche${pendingBlock}" id="remote-result-revanche" data-testid="remote-result-revanche"${revancheDis}${revancheBusy}>Revanche</button>`;
+
+  if (view.loading) {
+    return resultWrap('<p class="remote-result-loading" data-testid="remote-result-loading">Lade Ergebnis …</p>');
   }
-  const extra = view.loading
-    ? '<p class="remote-result-loading" data-testid="remote-result-loading">Lade Ergebnis …</p>'
-    : view.error
-      ? `<p class="remote-result-error" data-testid="remote-result-error">${escapeHtml(view.error)}</p>`
-      : '';
-  return `<div class="screen remote-duell-result-screen slide-in" data-screen="remote-duell-ergebnis">
-    <header class="nav-header"><button type="button" class="nav-back" id="remote-result-back" data-testid="remote-result-back">&lt; ONLINE-DUELL</button></header>
-    <h1 class="screen-title">${escapeHtml(headline)}</h1>
-    <p class="remote-result-sub" data-testid="remote-result-sub">Signal · 5 Runden · Ø Reaktionszeit</p>
-    ${extra}
-    <div class="remote-result-cards" data-testid="remote-result-cards">
-      <div class="progress-card remote-result-card remote-result-card--me"><div class="remote-run-card__row">
-        <div class="remote-run-card__avatar" aria-hidden="true">${myName.charAt(0).toUpperCase()}</div>
-        <div class="remote-run-card__text"><div class="remote-run-card__title">${myName}</div><div class="remote-run-card__sub">Du</div></div>
-        <div class="remote-run-card__avg"><span class="remote-run-card__avg-label">Ø</span><span class="remote-run-card__avg-val">${myAvg}</span><span class="remote-run-card__avg-unit"> ms</span></div>
+  if (view.error) {
+    return resultWrap(
+      `<p class="remote-result-error" data-testid="remote-result-error">${escapeHtml(view.error)}</p>${revBtn}`
+    );
+  }
+
+  if (view.waiting) {
+    const avg = remoteRunAvgMs(view.myRoundMs);
+    const avgBlock =
+      avg == null
+        ? '<span class="remote-run-card__avg-val">–</span>'
+        : `<span class="remote-run-card__avg-val">${avg}</span><span class="remote-run-card__avg-unit"> ms</span>`;
+    return resultWrap(`<p class="remote-result-tag">Signal · 5 Runden</p>
+      <div class="progress-card remote-run-card" data-testid="remote-result-wait-card"><div class="remote-run-card__row">
+        <div class="remote-run-card__avatar" aria-hidden="true">${myInitial}</div>
+        <div class="remote-run-card__text"><div class="remote-run-card__title">Dein Lauf steht</div><div class="remote-run-card__sub">${myName}</div></div>
+        <div class="remote-run-card__avg"><span class="remote-run-card__avg-label">Ø</span>${avgBlock}</div>
       </div></div>
-      <div class="progress-card remote-result-card"><div class="remote-run-card__row">
-        <div class="remote-run-card__avatar remote-run-card__avatar--opp" aria-hidden="true">${opp.charAt(0).toUpperCase()}</div>
-        <div class="remote-run-card__text"><div class="remote-run-card__title">${opp}</div><div class="remote-run-card__sub">Gegner</div></div>
-        <div class="remote-run-card__avg"><span class="remote-run-card__avg-label">Ø</span><span class="remote-run-card__avg-val">${oppAvg}</span><span class="remote-run-card__avg-unit"> ms</span></div>
-      </div></div>
-    </div></div>`;
+      <p class="remote-result-wait" data-testid="remote-result-wait">Wartet auf ${oppName}</p>${revBtn}`);
+  }
+
+  const summary = summarizeRemoteDuel(view.myRoundMs, view.oppRoundMs);
+  const titleCls =
+    summary.titleTone === 'lose' ? ' remote-result-title--lose' : summary.titleTone === 'draw' ? ' remote-result-title--draw' : '';
+  const pips = summary.rounds
+    .map((r) => {
+      let cls = 'remote-result-pip--neutral';
+      if (r.verdict.winner === 'me') cls = 'remote-result-pip--me';
+      else if (r.verdict.winner === 'opp') cls = 'remote-result-pip--opp';
+      const neutral = r.verdict.kind === 'tie' || r.verdict.kind === 'neutral';
+      return `<i class="remote-result-pip ${cls}${neutral ? ' remote-result-pip--tie' : ''}" aria-hidden="true"></i>`;
+    })
+    .join('');
+  const tableOpen = Boolean(view.roundsOpen);
+  const tableRows = summary.rounds
+    .map((r) => {
+      const myCell = fmtRemoteMsCell(r.myMs);
+      const oppCell = fmtRemoteMsCell(r.oppMs);
+      const myWin = r.verdict.winner === 'me' ? ' remote-result-td--win-me' : '';
+      const oppWin = r.verdict.winner === 'opp' ? ' remote-result-td--win-opp' : '';
+      return `<tr><th scope="row">Runde ${r.round}</th><td class="remote-result-td${myWin}">${escapeHtml(myCell)}</td><td class="remote-result-td${oppWin}">${escapeHtml(oppCell)}</td></tr>`;
+    })
+    .join('');
+  const toggleLabel = tableOpen ? 'Runden ausblenden' : 'Runden ansehen';
+
+  return resultWrap(`<p class="remote-result-tag">Signal · 5 Runden</p>
+      <p class="remote-result-title${titleCls}" data-testid="remote-result-title">${escapeHtml(summary.title)}</p>
+      <div class="remote-result-score" data-testid="remote-result-score">
+        <div class="remote-result-score__side remote-result-score__side--me" style="--p:${REMOTE_ME_COL.hex};--pr:${REMOTE_ME_COL.rgb}">
+          <span class="remote-result-score__name">${myName}</span>
+          <span class="remote-result-score__pts" data-testid="remote-result-my-pts">${summary.myPts}</span>
+        </div>
+        <span class="remote-result-score__colon">:</span>
+        <div class="remote-result-score__side remote-result-score__side--opp" style="--p:${REMOTE_OPP_COL.hex};--pr:${REMOTE_OPP_COL.rgb}">
+          <span class="remote-result-score__pts" data-testid="remote-result-opp-pts">${summary.oppPts}</span>
+          <span class="remote-result-score__name">${oppName}</span>
+        </div>
+      </div>
+      <div class="remote-result-pips" data-testid="remote-result-pips" aria-label="Rundenpunkte">${pips}</div>
+      <div class="remote-result-metrics" data-testid="remote-result-metrics">
+        <div class="remote-result-metrics__col" style="--p:${REMOTE_ME_COL.hex}">
+          <span class="remote-result-metrics__name">${myName}</span>
+          <span class="remote-result-metrics__pair"><span>Ø</span><b>${fmtRemoteStatMs(summary.myAvg)}</b></span>
+          <span class="remote-result-metrics__pair"><span>Best</span><b>${fmtRemoteStatMs(summary.myBest)}</b></span>
+        </div>
+        <div class="remote-result-metrics__col remote-result-metrics__col--opp" style="--p:${REMOTE_OPP_COL.hex}">
+          <span class="remote-result-metrics__name">${oppName}</span>
+          <span class="remote-result-metrics__pair"><span>Ø</span><b>${fmtRemoteStatMs(summary.oppAvg)}</b></span>
+          <span class="remote-result-metrics__pair"><span>Best</span><b>${fmtRemoteStatMs(summary.oppBest)}</b></span>
+        </div>
+      </div>
+      <button type="button" class="btn-secondary remote-result-rounds-toggle" id="remote-result-rounds-toggle" data-testid="remote-result-rounds-toggle" aria-expanded="${tableOpen ? 'true' : 'false'}">${toggleLabel}</button>
+      <div class="remote-result-table-wrap${tableOpen ? '' : ' remote-result-table-wrap--hidden'}" data-testid="remote-result-table-wrap">
+        <table class="remote-result-table"><thead><tr><th></th><th scope="col">${myName}</th><th scope="col">${oppName}</th></tr></thead><tbody>${tableRows}</tbody></table>
+      </div>
+      ${revBtn}`);
 }
 
 export function createRemoteDuellRun({ playerName, seed, duelId, code }) {
