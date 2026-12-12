@@ -1,7 +1,8 @@
 import { skillcheckAppUrl } from '../lib/appUrl.js';
 import { parseSeed } from '../lib/parseSeed.js';
-import { renderStartSignalOverlay, START_SIGNAL_TOTAL_MS } from '../lib/startSignal.js';
+import { START_SIGNAL_TOTAL_MS } from '../lib/startSignal.js';
 import { DUELL_COLORS, DUELL_ROUND_END_MS, waitSequence } from './duell.js';
+import { renderRemoteOpponentsList, renderRemoteTurnRow } from './remoteDuellJoin.js';
 
 export const REMOTE_DUEL_ROUNDS = 5;
 export const REMOTE_DUEL_ROUND_COUNT = REMOTE_DUEL_ROUNDS;
@@ -81,6 +82,8 @@ export function createRemoteDuellRun({ playerName, seed, duelId, code }) {
     signalAt: null,
     lastMs: null,
     exitArmed: false,
+    roundHint: '',
+    trefferMs: null,
     _timeouts: [],
     _early: false,
     _goStarted: false,
@@ -124,16 +127,13 @@ function resetRoundVisuals(run) {
   run.shakes = false;
   run.signalAt = null;
   run.lastMs = null;
+  run.roundHint = '';
   run._early = false;
   clearSignalTimeout(run);
 }
 
 function duCol() {
   return DUELL_COLORS.turquoise;
-}
-
-function oppCol() {
-  return DUELL_COLORS.violet;
 }
 
 function finishRound(run, ms, onUpdate, onFinished, failReason = 'early') {
@@ -145,17 +145,16 @@ function finishRound(run, ms, onUpdate, onFinished, failReason = 'early') {
     run.shakes = true;
     run.circle = 'wait bad';
     run.circleContent = '';
-    run.badHalf = 1;
-    const badLabel = remoteRoundFailLabel(failReason);
-    run.mid[1] = `<div class="dh__big bad">${badLabel}</div>`;
-    run.mid[0] = '<div class="dh__big dim">Wartet …</div>';
+    run.roundHint = failReason === 'slow' ? 'slow' : 'early';
+    run.mid = ['', ''];
   } else {
     run.lastMs = stored;
+    run.trefferMs = stored;
     run.circle = 'active';
     run.circleContent = `<span class="time-ms">${stored} ms</span>`;
     run.circleStyle = `border-color:${mine.hex};box-shadow:0 0 60px rgba(${mine.rgb},.6),0 0 120px rgba(${mine.rgb},.25)`;
-    run.mid[1] = '<div class="dh__big win">Getroffen</div>';
-    run.mid[0] = '<div class="dh__big dim">Wartet …</div>';
+    run.roundHint = '';
+    run.mid = ['', ''];
   }
   run.phase = 'round-end';
   onUpdate();
@@ -215,9 +214,8 @@ function onRemoteSignal(run, onUpdate, onFinished) {
   run._timeouts.push(run._signalTimeout);
 }
 
-export function onRemoteDuellPointerDown(run, side, onUpdate, onFinished) {
+export function onRemoteDuellPointerDown(run, _side, onUpdate, onFinished) {
   if (!run || run.phase === 'go' || run.phase === 'round-end' || run.phase === 'finished') return;
-  if (side !== 1) return;
 
   const ts = performance.now();
   if (run.phase === 'wait') {
@@ -237,44 +235,67 @@ export function onRemoteDuellPointerDown(run, side, onUpdate, onFinished) {
   finishRound(run, ms, onUpdate, onFinished);
 }
 
-function halfHtml(run, side) {
-  const col = side === 0 ? oppCol() : duCol();
-  const name = side === 0 ? 'Gegner' : run.playerName;
-  const cls = side === 0 ? 'dh dh--top' : 'dh dh--bot';
-  const bad = run.badHalf === side ? ' bad' : '';
+export function renderRemoteDuellPlay(run) {
+  const col = duCol();
+  let circleContent = 'Warte …';
+  let circleCls = 'signal-circle wait';
+  if (run.phase === 'active') {
+    circleCls = 'signal-circle active';
+    circleContent = '';
+  } else if (run.phase === 'round-end' || (run.lastMs != null && run.phase === 'wait' && run.roundMs.length)) {
+    if (run.lastMs != null && run.lastMs !== -1) {
+      circleCls = 'signal-circle active';
+      circleContent = `<span class="time-ms">${run.lastMs} ms</span>`;
+    }
+  } else if (run.circle === 'wait' || run.phase === 'wait') {
+    circleContent = run.circleContent || 'Warte …';
+  }
+  if (run.shakes || run.roundHint) circleCls += ' shake';
+  const style =
+    run.circleStyle ||
+    (run.phase === 'active' || (run.lastMs != null && run.lastMs !== -1)
+      ? `border-color:${col.hex};box-shadow:0 0 60px rgba(${col.rgb},.6),0 0 120px rgba(${col.rgb},.25)`
+      : '');
+
+  const earlyHint =
+    run.roundHint === 'early'
+      ? '<p class="signal-hint signal-hint--early" data-testid="remote-round-hint">Zu früh!</p>'
+      : '';
+  const slowHint =
+    run.roundHint === 'slow'
+      ? '<p class="signal-hint signal-hint--early" data-testid="remote-round-hint">Zu langsam</p>'
+      : '';
+  const treffer =
+    run.trefferMs != null && run.trefferMs !== -1
+      ? `${run.trefferMs} ms`
+      : '–';
+
   return `
-    <div class="${cls}" data-remote-half="${side}" style="--p:${col.hex};--pr:${col.rgb}">
-      <div class="dh__bg"></div>
-      <div class="dh__win${bad}" style="--wo:${side === 1 && run.badHalf === 1 ? 1 : side === 1 && run.lastMs != null ? 1 : 0}"></div>
-      <div class="dh__mid">${run.mid[side] || ''}</div>
-      <div class="dh__bar">
-        <div class="dh__who"><span class="dh__dot"></span>${escapeHtml(name)}</div>
-        <span class="dh__round">Runde ${run.roundIndex} von ${REMOTE_DUEL_ROUNDS}</span>
+    <div class="screen game-screen signal-screen remote-duell-play-screen" data-screen="remote-duell-spiel" id="remote-duell-signal-screen" style="touch-action:manipulation">
+      <div class="game-top">
+        <button type="button" class="btn-close${run.exitArmed ? ' btn-close--armed' : ''}" id="close-game" aria-label="Schließen">×</button>
+        <div class="game-top-center">
+          <div class="game-name">Signal</div>
+          <div class="game-badges">
+            <span class="badge badge-level">DUELL</span>
+            <span class="badge badge-stufe bronze">5 RUNDEN</span>
+          </div>
+        </div>
       </div>
+      <div class="game-progress-row remote-duell-progress">
+        <div class="game-stats remote-duell-stats">
+          ${statLineRemote(`Runde ${run.roundIndex} von ${REMOTE_DUEL_ROUNDS}`)}
+          ${statLineRemote(`Treffer ${treffer}`, false)}
+        </div>
+      </div>
+      ${earlyHint}
+      ${slowHint}
+      <div class="${circleCls}" id="signal-circle" data-testid="remote-signal-circle" style="${style}">${circleContent}</div>
     </div>`;
 }
 
-export function renderRemoteDuellPlay(run) {
-  const shakeCls = run.shakes ? ' shake' : '';
-  const go =
-    run.phase === 'go'
-      ? `<div class="duell-go" aria-hidden="true">
-      <div class="gh gh--top">${renderStartSignalOverlay()}</div>
-      <div class="gh gh--bot">${renderStartSignalOverlay()}</div>
-    </div>`
-      : '';
-
-  return `
-    <div class="screen duell-play-screen remote-duell-play-screen" data-screen="remote-duell-spiel" style="touch-action:manipulation">
-      <div class="duel">
-        ${halfHtml(run, 0)}
-        ${halfHtml(run, 1)}
-        <div class="dline"></div>
-        <button type="button" class="dx${run.exitArmed ? ' dx--armed' : ''}" id="remote-duell-exit" aria-label="Lauf beenden">×</button>
-        <div class="signal-circle ${run.circle}${shakeCls}" style="${run.circleStyle}">${run.circleContent}</div>
-        ${go}
-      </div>
-    </div>`;
+function statLineRemote(text, muted = true) {
+  return `<div class="signal-stat${muted ? '' : ' signal-stat--hit'}"><span class="signal-stat__text">${text}</span></div>`;
 }
 
 export function buildInviteShareText(playerName, code) {
@@ -298,6 +319,13 @@ export function renderRemoteDuellHub(busy = false, opts = {}) {
   const disabled = busy || blockNew ? ' disabled' : '';
   const busyAttr = busy ? ' aria-busy="true"' : '';
   const label = busy ? 'Wird gestartet …' : 'Neues Duell';
+  const codeBtnDisabled = busy || blockNew || opts.joinBusy ? ' disabled' : '';
+  const turnRows = (opts.turnDuels || [])
+    .map((d) => renderRemoteTurnRow(d))
+    .join('');
+  const opponentsBlock = opts.opponents?.length
+    ? renderRemoteOpponentsList(opts.opponents, { compact: true })
+    : '';
   const pendingBanner = pendingCode
     ? `<div class="remote-hub-pending" data-testid="remote-hub-pending">
         <p class="remote-hub-pending__text">Ergebnis noch nicht gesendet.</p>
@@ -314,10 +342,13 @@ export function renderRemoteDuellHub(busy = false, opts = {}) {
       </header>
       <h1 class="screen-title">Online-Duell</h1>
       ${pendingBanner}
+      ${turnRows ? `<div class="remote-hub-turns" data-testid="remote-hub-turns">${turnRows}</div>` : ''}
       <div class="remote-duell-hub">
         <button type="button" class="btn-primary remote-duell-new" id="remote-duell-new" data-testid="remote-duell-new"${disabled}${busyAttr}>${label}</button>
+        <button type="button" class="btn-secondary" id="remote-duell-enter-code" data-testid="remote-duell-enter-code"${codeBtnDisabled}>Code eingeben</button>
         ${newHint}
       </div>
+      ${opponentsBlock}
     </div>`;
 }
 
@@ -329,6 +360,8 @@ export function renderRemoteDuellInvite({
   submitInFlight = false,
   submitOk = false,
   discardArmed = false,
+  opponents = [],
+  challengeAsk = null,
 }) {
   const boxDisabled = submitInFlight ? ' disabled' : '';
   const boxes = String(code || '')
@@ -384,7 +417,7 @@ export function renderRemoteDuellInvite({
       <p class="remote-invite-hint">Teile den Code mit deinem Gegner.</p>
       <div class="remote-code-row" data-testid="remote-invite-code">${boxes}</div>
       <div class="section-label remote-invite-section"><span>LETZTE GEGNER</span></div>
-      <p class="remote-opponents-empty" data-testid="remote-opponents-empty">Noch keine Gegner</p>
+      ${renderRemoteOpponentsList(opponents, { challengeAsk })}
       <div class="remote-invite-actions">
         <button type="button" class="btn-primary" id="remote-duell-share" data-testid="remote-duell-share"${shareAttrs}>${shareLabel}</button>
         ${pendingBlock}

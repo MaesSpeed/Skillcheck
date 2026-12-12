@@ -504,7 +504,7 @@ record(
         run.waitIndex = 0;
         run.roundIndex = 1;
         api.beginRemoteDuellGo(run, () => {}, () => {});
-        setTimeout(() => resolve(Boolean(run.mid?.[1]?.includes('Zu langsam'))), 1300);
+        setTimeout(() => resolve(run.roundHint === 'slow'), 1300);
       })
   )
 );

@@ -86,6 +86,14 @@ import {
   loadRemoteDuelPending,
   saveRemoteDuelPending,
 } from './lib/remoteDuelPending.js';
+import { forgetDuelSeed, loadDuelSeedMeta, rememberDuelSeed } from './lib/remoteDuelSeeds.js';
+import {
+  classifyJoinByCodeError,
+  normalizeRemoteCodeInput,
+  renderRemoteAcceptSheet,
+  renderRemoteCodeEntrySheet,
+} from './games/remoteDuellJoin.js';
+import { createRemoteHubApi } from './games/remoteDuellHub.js';
 
 if (new URLSearchParams(location.search).has('screenshot')) {
   document.documentElement.classList.add('no-anim');
@@ -118,6 +126,7 @@ let onlineAuthInFlight = false;
 let nameSheetSubmitCtrl = null;
 let remoteCreateInFlight = false;
 let remoteSubmitInFlight = false;
+const remoteChallengeBusyRef = { value: false };
 
 const app = document.getElementById('app');
 
@@ -136,6 +145,10 @@ const state = {
   remoteOnlineBusy: false,
   remoteDuel: null,
   remoteNewBusy: false,
+  remoteOpponents: [],
+  remoteTurnDuels: [],
+  remoteJoinSheet: null,
+  remoteChallengeAsk: null,
 };
 
 function navigate(route, opts = {}) {
@@ -156,6 +169,10 @@ function navigate(route, opts = {}) {
   render();
   if (route === 'remote-duell' && prevRoute !== 'remote-duell') {
     void tryFlushPendingSubmit({ silent: true, stayOnHub: true });
+    void remoteHub.refreshHubLists();
+  }
+  if (route === 'remote-duell-einladen' && prevRoute !== 'remote-duell-einladen') {
+    void remoteHub.refreshOpponents();
   }
   if (route === 'spielmodus') void refreshRemoteMenuBadge();
 }
@@ -202,6 +219,9 @@ function ensureRemoteDuelSession(data) {
     submitInFlight: data.submitInFlight ?? false,
     submitOk: data.submitOk ?? state.remoteDuel?.submitOk ?? false,
     discardArmed: data.discardArmed ?? state.remoteDuel?.discardArmed ?? false,
+    postSubmitTarget: data.postSubmitTarget ?? state.remoteDuel?.postSubmitTarget ?? 'invite',
+    postSubmitToast: data.postSubmitToast ?? state.remoteDuel?.postSubmitToast ?? null,
+    role: data.role ?? state.remoteDuel?.role ?? 'creator',
   };
 }
 
@@ -448,7 +468,8 @@ async function finishRemoteRunAndSubmit() {
     seed: duel.seed,
     roundMs,
   });
-  navigate('remote-duell-einladen');
+  const toHub = duel.postSubmitTarget === 'hub';
+  navigate(toHub ? 'remote-duell' : 'remote-duell-einladen');
   await submitRemoteResult(roundMs);
 }
 
@@ -470,6 +491,12 @@ async function submitRemoteResult(roundMs, opts = {}) {
     duel.submitPending = false;
     duel.submitOk = true;
     clearRemoteDuelPending();
+    if (duel.postSubmitToast) showAppToast(duel.postSubmitToast);
+    if (duel.postSubmitTarget === 'hub') {
+      forgetDuelSeed(duelId);
+      state.remoteDuel = null;
+      void remoteHub.refreshHubLists();
+    }
   } catch (e) {
     if (!remoteSubmitStillWanted(duelId)) return;
     const kind = classifySubmitRpcError(e);
@@ -478,6 +505,12 @@ async function submitRemoteResult(roundMs, opts = {}) {
       duel.submitPending = false;
       duel.submitOk = true;
       clearRemoteDuelPending();
+      if (duel.postSubmitToast) showAppToast(duel.postSubmitToast);
+      if (duel.postSubmitTarget === 'hub') {
+        forgetDuelSeed(duelId);
+        state.remoteDuel = null;
+        void remoteHub.refreshHubLists();
+      }
     } else if (kind === 'duel_gone') {
       clearRemoteDuelPending();
       state.remoteDuel = null;
@@ -553,20 +586,60 @@ async function startNewRemoteDuell() {
     submitPending: false,
     submitInFlight: false,
     submitOk: false,
+    postSubmitTarget: 'invite',
+    postSubmitToast: null,
+    role: 'creator',
   });
   navigate('remote-duell-spiel');
 }
+
+const remoteHub = createRemoteHubApi({
+  state,
+  supabase,
+  render,
+  navigate,
+  app,
+  loadRemoteDuelPending,
+  loadRemotePlayer,
+  saveRemotePlayer,
+  ensureRemoteDuelSession,
+  normalizePlayerName,
+  isRemoteConnError,
+  showAppToast,
+  showRemoteRpcError,
+  NAME_LEN_MSG,
+  REMOTE_CONN_MSG,
+  REMOTE_FAIL_MSG,
+  remoteChallengeBusyRef,
+});
 
 function bindRemoteDuell(root) {
   root.querySelector('#remote-duell-back')?.addEventListener('click', () => navigate('spielmodus'));
   root.querySelector('#remote-duell-new')?.addEventListener('click', () => {
     void startNewRemoteDuell();
   });
+  root.querySelector('#remote-duell-enter-code')?.addEventListener('click', () => remoteHub.openCodeSheet());
   root.querySelector('#remote-open-invite')?.addEventListener('click', () => {
     const pending = loadRemoteDuelPending();
     if (pending) ensureRemoteDuelSession({ ...pending, submitPending: true });
     navigate('remote-duell-einladen');
   });
+  root.querySelectorAll('[data-remote-turn-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.remoteTurnId;
+      const turn = state.remoteTurnDuels.find((d) => d.duelId === id);
+      if (turn) remoteHub.playTurn(turn);
+    });
+  });
+  root.querySelectorAll('[data-remote-challenge-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.remoteChallengeId;
+      const row = state.remoteOpponents.find((o) => o.id === id);
+      if (!row) return;
+      void remoteHub.challenge(row.id, row.name || 'Gegner');
+    });
+  });
+  remoteHub.bindJoinSheet(root);
 }
 
 function bindRemoteDuellSpiel(root) {
@@ -576,18 +649,6 @@ function bindRemoteDuellSpiel(root) {
     run._goStarted = true;
     beginRemoteDuellGo(run, remoteOnUpdate, remoteRunFinished);
   }
-
-  root.querySelector('#remote-duell-exit')?.addEventListener('click', () => {
-    if (run.phase === 'go' || run.phase === 'finished') return;
-    if (!run.exitArmed) {
-      run.exitArmed = true;
-      showAppToast('Nochmal tippen zum Beenden', 'run');
-      render();
-      return;
-    }
-    run.exitArmed = false;
-    abortRemoteRun(run, remoteOnUpdate, remoteRunFinished);
-  });
 }
 
 function bindRemoteDuellInvite(root) {
@@ -638,6 +699,21 @@ function bindRemoteDuellInvite(root) {
     }
     duel.discardArmed = false;
     discardPendingRemoteDuel();
+  });
+
+  root.querySelectorAll('[data-remote-challenge-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.remoteChallengeId;
+      const row = state.remoteOpponents.find((o) => o.id === id);
+      if (!row) return;
+      state.remoteChallengeAsk = { id: row.id, name: row.name || 'Gegner' };
+      render();
+    });
+  });
+  root.querySelector('#remote-challenge-go')?.addEventListener('click', () => {
+    const ask = state.remoteChallengeAsk;
+    if (!ask) return;
+    void remoteHub.challenge(ask.id, ask.name);
   });
 }
 
@@ -3127,7 +3203,23 @@ function render() {
       html = state.duellMatch ? renderDuellResult(state.duellMatch) : renderDuellSetup(loadDuellSetup());
       break;
     case 'remote-duell':
-      html = renderRemoteDuellHub(state.remoteNewBusy, { pendingCode: pendingInviteCode() });
+      html = renderRemoteDuellHub(state.remoteNewBusy, {
+        pendingCode: pendingInviteCode(),
+        opponents: state.remoteOpponents,
+        turnDuels: state.remoteTurnDuels,
+        joinBusy: remoteHub.isJoinBusy(),
+      });
+      if (state.remoteJoinSheet?.phase === 'code') {
+        html += renderRemoteCodeEntrySheet(state.remoteJoinSheet);
+      } else if (state.remoteJoinSheet?.phase === 'accept') {
+        html += renderRemoteAcceptSheet({
+          creatorName: state.remoteJoinSheet.creatorName,
+          playerName: state.remoteJoinSheet.acceptName,
+          hasStoredName: Boolean(loadRemotePlayer()),
+          nameError: state.remoteJoinSheet.nameError,
+          busy: state.remoteJoinSheet.busy,
+        });
+      }
       break;
     case 'remote-duell-spiel':
       if (state.remoteDuel?.run) {
@@ -3141,6 +3233,8 @@ function render() {
           submitInFlight: state.remoteDuel.submitInFlight,
           submitOk: state.remoteDuel.submitOk,
           discardArmed: state.remoteDuel.discardArmed,
+          opponents: state.remoteOpponents,
+          challengeAsk: state.remoteChallengeAsk,
         });
       } else {
         html = renderRemoteDuellHub(state.remoteNewBusy, { pendingCode: pendingInviteCode() });
@@ -3156,6 +3250,8 @@ function render() {
             submitInFlight: state.remoteDuel.submitInFlight,
             submitOk: state.remoteDuel.submitOk,
             discardArmed: state.remoteDuel.discardArmed,
+            opponents: state.remoteOpponents,
+            challengeAsk: state.remoteChallengeAsk,
           })
         : renderRemoteDuellHub(state.remoteNewBusy, { pendingCode: pendingInviteCode() });
       break;
@@ -3172,6 +3268,9 @@ function render() {
       state.route === 'trinkgeld' ||
       state.route === 'simon')
   ) {
+    html += renderStartSignalOverlay();
+  }
+  if (state.route === 'remote-duell-spiel' && state.remoteDuel?.run?.phase === 'go') {
     html += renderStartSignalOverlay();
   }
   app.innerHTML = html;
@@ -3243,6 +3342,19 @@ function initDelegatedBindings() {
     (e) => {
       if (e.target.closest('#close-game')) {
         e.preventDefault();
+        if (state.route === 'remote-duell-spiel' && state.remoteDuel?.run) {
+          const run = state.remoteDuel.run;
+          if (run.phase === 'go' || run.phase === 'finished') return;
+          if (!run.exitArmed) {
+            run.exitArmed = true;
+            showAppToast('Nochmal tippen zum Beenden', 'run');
+            render();
+            return;
+          }
+          run.exitArmed = false;
+          abortRemoteRun(run, remoteOnUpdate, remoteRunFinished);
+          return;
+        }
         if (state.route === 'signal') cleanupSignal();
         if (state.route === 'signalwahl') cleanupSignalwahl();
         if (state.route === 'rechenketten') cleanupRechenketten();
@@ -3308,11 +3420,9 @@ function initDelegatedBindings() {
       }
 
       if (state.route === 'remote-duell-spiel' && state.remoteDuel?.run) {
-        const half = e.target.closest('[data-remote-half]');
-        if (!half) return;
+        if (e.target.closest('#close-game')) return;
         e.preventDefault();
-        const side = Number(half.dataset.remoteHalf);
-        onRemoteDuellPointerDown(state.remoteDuel.run, side, remoteOnUpdate, remoteRunFinished);
+        onRemoteDuellPointerDown(state.remoteDuel.run, 1, remoteOnUpdate, remoteRunFinished);
         return;
       }
 
@@ -3417,6 +3527,15 @@ window.__skillcheck = {
   loadRemoteDuelPending,
   ensureRemoteDuelSession,
   discardPendingRemoteDuel,
+  normalizeRemoteCodeInput,
+  classifyJoinByCodeError,
+  tryJoinByCodeInput: (code) => remoteHub.tryJoin(code),
+  refreshRemoteOpponents: () => remoteHub.refreshOpponents(),
+  rememberDuelSeed,
+  loadDuelSeedMeta,
+  challengeRemoteOpponent: (id, name) => remoteHub.challenge(id, name),
+  _resetRemoteJoinBusy: () => remoteHub.resetJoinBusy(),
+  openRemoteCodeSheet: () => remoteHub.openCodeSheet(),
 };
 
 document.addEventListener('visibilitychange', () => {

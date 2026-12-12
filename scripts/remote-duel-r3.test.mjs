@@ -1,0 +1,361 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'url';
+import { spawn } from 'child_process';
+import { chromium, devices } from 'playwright';
+import { waitsForDuelSeed } from '../src/games/remoteDuellRun.js';
+import { parseSeed } from '../src/lib/parseSeed.js';
+import {
+  classifyJoinByCodeError,
+  normalizeRemoteCodeInput,
+} from '../src/games/remoteDuellJoin.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(__dirname, '..');
+const shotDir = path.join(root, 'scripts/remote-duel-r3-screenshots');
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.listen(0, '127.0.0.1', () => {
+      const port = s.address().port;
+      s.close((err) => (err ? reject(err) : resolve(port)));
+    });
+    s.on('error', reject);
+  });
+}
+
+const results = [];
+function record(name, ok, detail = '') {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`);
+}
+
+record('Code: lowercase → uppercase', normalizeRemoteCodeInput('k7qm') === 'K7QM');
+record('Code: Leerzeichen ignorieren', normalizeRemoteCodeInput('K 7 Q M') === 'K7QM');
+record('Code: Paste voller Code', normalizeRemoteCodeInput('  ab7k  ') === 'AB7K');
+record('Code: ungültige Zeichen weg', normalizeRemoteCodeInput('K0I1') === 'K');
+record(
+  'classifyJoin rate_limit',
+  classifyJoinByCodeError(new Error('Zu viele Fehlversuche, bitte später erneut versuchen')) === 'rate_limit'
+);
+record(
+  'classifyJoin network',
+  classifyJoinByCodeError(Object.assign(new Error('x'), { code: 'offline' })) === 'network'
+);
+
+await new Promise((resolve, reject) => {
+  const build = spawn('npm', ['run', 'build'], { cwd: root, stdio: 'inherit' });
+  build.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`build ${code}`))));
+});
+
+const port = await getFreePort();
+const server = spawn('npm', ['run', 'preview', '--', '--host', '127.0.0.1', '--port', String(port)], {
+  cwd: root,
+  stdio: 'ignore',
+});
+await new Promise((r) => setTimeout(r, 2200));
+
+const browser = await chromium.launch();
+const page = await browser.newPage({
+  ...devices['iPhone SE'],
+  viewport: { width: 375, height: 667 },
+  hasTouch: true,
+});
+
+const url = `http://127.0.0.1:${port}/Skillcheck/?screenshot=1`;
+/** @type {'ok'|'null'|'rate'} */
+let joinMode = 'ok';
+let joinSeed = '91919191';
+let submitFails = false;
+let opponents = [];
+let myDuels = [];
+
+await page.route('**/*supabase.co/**', async (route) => {
+  const u = route.request().url();
+  const post = route.request().postDataJSON?.() ?? {};
+  if (u.includes('/auth/v1/signup') || u.includes('/auth/v1/token')) {
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        access_token: 'mock-access',
+        refresh_token: 'mock-refresh',
+        expires_in: 3600,
+      }),
+    });
+  }
+  if (u.includes('/rpc/create_duel')) {
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([{ id: 'd-create', code: 'ZZZZ', seed: '42424242' }]),
+    });
+  }
+  if (u.includes('/rpc/join_by_code')) {
+    if (joinMode === 'rate') {
+      return route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'Zu viele Fehlversuche, bitte später erneut versuchen' }),
+      });
+    }
+    if (joinMode === 'null') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: 'null' });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        {
+          id: 'd-join',
+          seed: joinSeed,
+          creator_id: 'c-1',
+          status: 'active',
+        },
+      ]),
+    });
+  }
+  if (u.includes('/rpc/last_opponents')) {
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(opponents) });
+  }
+  if (u.includes('/rpc/my_duels')) {
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(myDuels) });
+  }
+  if (u.includes('/rpc/challenge_player')) {
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { id: 'd-chal', seed: '13131313', opponent_id: post.p_opponent_id, status: 'active' },
+      ]),
+    });
+  }
+  if (u.includes('/rpc/submit_result')) {
+    if (submitFails) {
+      return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'err' }) });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ duel_id: post.p_duel_id }),
+    });
+  }
+  if (u.includes('/rpc/my_counts') || u.includes('/rpc/upsert_player')) {
+    return route.fulfill({ status: 200, contentType: 'application/json', body: 'null' });
+  }
+  return route.fulfill({ status: 404, body: 'not mocked' });
+});
+
+await page.goto(url, { waitUntil: 'networkidle' });
+await page.waitForFunction(() => window.__skillcheck?.navigate);
+await page.evaluate(() => {
+  localStorage.setItem('skillcheck-supabase-session-v1', JSON.stringify({
+    access_token: 'mock-access',
+    refresh_token: 'mock-refresh',
+    expires_at: Date.now() + 3600000,
+  }));
+  localStorage.setItem('skillcheck-remote-player-v1', JSON.stringify({ name: 'Tester' }));
+  window.__skillcheck.navigate('remote-duell');
+});
+
+await page.click('[data-testid="remote-duell-new"]');
+await page.waitForSelector('[data-screen="remote-duell-spiel"]');
+record('Layout: signal-screen', (await page.locator('.signal-screen.remote-duell-play-screen').count()) === 1);
+record('Layout: kein dh--top', (await page.locator('.remote-duell-play-screen .dh--top').count()) === 0);
+record('Layout: kein dline', (await page.locator('.remote-duell-play-screen .dline').count()) === 0);
+
+await page.evaluate(() => window.__skillcheck.navigate('remote-duell'));
+
+joinMode = 'null';
+await page.click('[data-testid="remote-duell-enter-code"]');
+await page.waitForSelector('[data-testid="remote-code-sheet"]');
+await page.fill('#remote-code-input', 'FAKE');
+await page.waitForFunction(() => document.querySelector('[data-testid="remote-code-error"]')?.textContent?.includes('unbekannt'));
+record('Join: unbekannter Code', true);
+
+joinMode = 'rate';
+await page.fill('#remote-code-input', 'RATE');
+await page.waitForFunction(() =>
+  document.querySelector('[data-testid="remote-code-error"]')?.textContent?.includes('Fehlversuche')
+);
+record('Join: Rate-Limit-Text', true);
+await page.waitForTimeout(600);
+joinMode = 'null';
+
+const ownErr = await page.evaluate(async () => {
+  window.__skillcheck._resetRemoteJoinBusy();
+  localStorage.setItem('skillcheck-remote-duel-pending-v1', JSON.stringify({
+    duelId: 'd-own',
+    code: 'K7QM',
+    seed: '1',
+    roundMs: [200, 200, 200, 200, 200],
+  }));
+  window.__skillcheck.ensureRemoteDuelSession({
+    duelId: 'd-own',
+    code: 'K7QM',
+    seed: '1',
+    submitPending: true,
+    roundMs: [200, 200, 200, 200, 200],
+  });
+  window.__skillcheck.state.remoteJoinSheet = { phase: 'code', code: '', error: '', busy: false };
+  await window.__skillcheck.tryJoinByCodeInput('K7QM');
+  return window.__skillcheck.state.remoteJoinSheet?.error || '';
+});
+record('Join: eigenes Duell', ownErr.includes('eigenes Duell'), ownErr);
+
+joinMode = 'ok';
+joinSeed = '9223372036854775807';
+myDuels = [{ duel_id: 'd-join', opponent_name: 'Creator', status: 'active', i_played: false }];
+await page.evaluate(() => {
+  window.__skillcheck._resetRemoteJoinBusy();
+  localStorage.removeItem('skillcheck-remote-duel-pending-v1');
+  window.__skillcheck.state.remoteDuel = null;
+  window.__skillcheck.state.remoteJoinSheet = null;
+  window.__skillcheck.navigate('remote-duell');
+});
+await page.click('[data-testid="remote-duell-enter-code"]');
+await page.waitForSelector('#remote-code-input');
+await page.fill('#remote-code-input', 'G7QD');
+await page.evaluate(async () => {
+  window.__skillcheck._resetRemoteJoinBusy();
+  await window.__skillcheck.tryJoinByCodeInput('G7QD');
+});
+await page.waitForSelector('[data-testid="remote-accept-sheet"]');
+record('Accept-Sheet sichtbar', (await page.locator('[data-testid="remote-accept-sheet"]').count()) === 1);
+record(
+  'Accept ohne Namensfeld',
+  (await page.locator('[data-testid="remote-accept-name"]').count()) === 0
+);
+if (!fs.existsSync(shotDir)) fs.mkdirSync(shotDir, { recursive: true });
+await page.screenshot({ path: path.join(shotDir, '375x667-accept.png'), fullPage: true });
+
+const seedCreator = waitsForDuelSeed(joinSeed);
+await page.click('[data-testid="remote-accept-go"]');
+await page.waitForSelector('[data-screen="remote-duell-spiel"]');
+const seedJoiner = await page.evaluate(() => window.__skillcheck.state.remoteDuel.run.waits);
+record(
+  'Gleicher Seed-Pfad',
+  seedCreator.every((v, i) => v === seedJoiner[i])
+);
+
+await page.evaluate(async () => {
+  const api = window.__skillcheck;
+  const run = api.state.remoteDuel.run;
+  run._testFast = true;
+  for (let i = 0; i < 5; i += 1) {
+    run.roundIndex = i + 1;
+    run.phase = 'active';
+    run.signalAt = performance.now() - (200 + i * 5);
+    api.onRemoteDuellPointerDown(run, 1, () => api.render(), () => {});
+  }
+  await api.finishRemoteRunAndSubmit();
+});
+await page.waitForSelector('[data-screen="remote-duell"]');
+record('Gegner: Hub nach Lauf', true);
+record(
+  'Toast Ergebnis gesendet',
+  (await page.locator('#app-toast').textContent())?.includes('Ergebnis gesendet')
+);
+
+submitFails = true;
+await page.evaluate(
+  (seed) => {
+    localStorage.setItem('skillcheck-remote-duel-pending-v1', JSON.stringify({
+      duelId: 'd-join',
+      code: 'G7QD',
+      seed,
+      roundMs: [210, 210, 210, 210, 210],
+    }));
+    window.__skillcheck.ensureRemoteDuelSession({
+      duelId: 'd-join',
+      seed,
+      roundMs: [210, 210, 210, 210, 210],
+      submitPending: true,
+      postSubmitTarget: 'hub',
+    });
+  },
+  joinSeed
+);
+await page.evaluate(() => window.__skillcheck.tryFlushPendingSubmit({ silent: true, stayOnHub: true }));
+await page.waitForTimeout(400);
+record(
+  'Pending bei Sendefehler',
+  (await page.evaluate(() => window.__skillcheck.loadRemoteDuelPending() != null))
+);
+
+opponents = [];
+await page.evaluate(() => {
+  window.__skillcheck.state.remoteOpponents = [];
+  window.__skillcheck.render();
+  window.__skillcheck.navigate('remote-duell-einladen');
+  window.__skillcheck.ensureRemoteDuelSession({
+    duelId: 'd-create',
+    code: 'ZZZZ',
+    seed: '42424242',
+    roundMs: [200, 200, 200, 200, 200],
+    submitOk: true,
+  });
+  window.__skillcheck.render();
+});
+record(
+  'Gegner leer',
+  (await page.locator('[data-testid="remote-opponents-empty"]').count()) === 1
+);
+
+opponents = [{ id: 'opp-1', name: 'Alex', color: null }];
+await page.evaluate(() => {
+  window.__skillcheck.state.remoteOpponents = [{ id: 'opp-1', name: 'Alex', color: null }];
+  window.__skillcheck.render();
+});
+record(
+  'Gegner Liste',
+  (await page.locator('[data-testid="remote-opponents-list"]').count()) === 1
+);
+await page.click('[data-testid="remote-challenge"]');
+await page.waitForSelector('[data-testid="remote-challenge-ask"]');
+await page.click('[data-testid="remote-challenge-go"]');
+await page.waitForSelector('[data-screen="remote-duell-spiel"]');
+record('Herausfordern-Flow', true);
+
+await page.evaluate(() => window.__skillcheck.navigate('remote-duell'));
+myDuels = [
+  {
+    duel_id: 'd-turn',
+    status: 'active',
+    opponent_name: 'Robin',
+    i_played: false,
+  },
+];
+await page.evaluate(() => {
+  window.__skillcheck.rememberDuelSeed('d-turn', '42424242', 'Robin');
+  window.__skillcheck.state.remoteTurnDuels = [
+    { duelId: 'd-turn', opponentName: 'Robin', seed: '42424242' },
+  ];
+  window.__skillcheck.render();
+});
+record('Dran-Zeile', (await page.locator('[data-testid="remote-turn-row"]').count()) === 1);
+
+if (!fs.existsSync(shotDir)) fs.mkdirSync(shotDir, { recursive: true });
+await page.setViewportSize({ width: 375, height: 667 });
+await page.evaluate(() => {
+  localStorage.removeItem('skillcheck-remote-duel-pending-v1');
+  window.__skillcheck.state.remoteDuel = null;
+  window.__skillcheck.state.remoteTurnDuels = [
+    { duelId: 'd-turn', opponentName: 'Robin', seed: '42424242' },
+  ];
+  window.__skillcheck.navigate('remote-duell');
+});
+await page.screenshot({ path: path.join(shotDir, '375x667-hub.png'), fullPage: true });
+await page.click('[data-testid="remote-duell-enter-code"]');
+await page.waitForSelector('[data-testid="remote-code-sheet"]');
+await page.screenshot({ path: path.join(shotDir, '375x667-code-sheet.png'), fullPage: true });
+
+await browser.close();
+server.kill('SIGTERM');
+
+const failed = results.filter((r) => !r.ok).length;
+assert.equal(failed, 0, `${failed} test(s) failed`);
+console.log(`\n${results.length} checks, ${failed} failed`);

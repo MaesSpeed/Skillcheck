@@ -2478,15 +2478,99 @@ html.no-anim .board-frame {
     gap: 8px;
   }
 }
-.remote-duell-play-screen .dh--top {
+.remote-duell-hub .btn-secondary {
+  width: 100%;
+  margin-top: 10px;
+}
+.remote-duell-stats {
+  width: 100%;
+  justify-content: space-between;
+}
+.remote-duell-progress .signal-stat__text {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+.remote-hub-turns {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.remote-turn-row {
+  width: 100%;
+  text-align: left;
+}
+.remote-opponents {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+}
+.remote-opponents--compact {
+  margin-top: 16px;
+}
+.remote-opponent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+}
+.remote-opponent-row__name {
+  font-weight: 600;
+}
+.remote-challenge-ask {
+  margin: 12px 0 8px;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+.remote-sheet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 105;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(5, 8, 14, 0.52);
+}
+.remote-join-sheet {
+  width: 100%;
+  max-width: 480px;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+}
+.remote-join-sheet__sub {
+  margin: 0 0 16px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+.remote-code-wrap {
+  position: relative;
+  margin-bottom: 4px;
+}
+.remote-code-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  border: 0;
+  background: transparent;
+  font-size: 16px;
+  caret-color: transparent;
+}
+.remote-code-box--entry {
   pointer-events: none;
 }
-.remote-duell-play-screen .dx {
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-  min-height: 44px;
-  margin-top: -22px;
+.remote-code-error {
+  margin: 10px 0 0;
+  color: var(--danger);
+  font-size: 0.88rem;
+  text-align: center;
+}
+.remote-duell-screen .remote-sheet-overlay .btn-link {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
 }
 .remote-duell-retry {
   text-align: center;
