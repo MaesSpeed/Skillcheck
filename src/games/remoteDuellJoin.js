@@ -106,8 +106,10 @@ function opponentCard(o, { challengeAsk = null, actionsBlocked = false } = {}) {
   const sub = formatLastDuelSubtitle(o.last_duel_at);
   const askInline =
     challengeAsk?.id === o.id
-      ? `<p class="remote-opponent-row__ask" data-testid="remote-challenge-ask">Neues Duell gegen ${escapeHtml(challengeAsk.name)}? Du spielst 5 neue Runden
-         <button type="button" class="btn-secondary btn-secondary--compact" id="remote-challenge-go" data-testid="remote-challenge-go">Los</button></p>`
+      ? `<div class="remote-opponent-row__ask" data-testid="remote-challenge-ask">
+           <span class="remote-opponent-row__ask-text">Neues Duell? 5 neue Runden</span>
+           <button type="button" class="btn-secondary btn-secondary--compact" id="remote-challenge-go" data-testid="remote-challenge-go">Los</button>
+         </div>`
       : '';
   const chDisabled = actionsBlocked ? ' disabled' : '';
   return `

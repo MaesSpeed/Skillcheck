@@ -342,7 +342,11 @@ await page.evaluate(async () => {
 await page.waitForTimeout(200);
 record(
   'M2-Rest: Toast bei Fehler',
-  (await page.locator('#app-toast').textContent())?.includes('nicht geklappt')
+  await page.evaluate(() => {
+    const inline = document.querySelector('[data-testid="remote-invite-rpc-error"]')?.textContent || '';
+    const toast = document.getElementById('app-toast')?.textContent || '';
+    return inline.includes('nicht geklappt') || toast.includes('nicht geklappt');
+  })
 );
 
 createDuels = 0;
@@ -564,8 +568,9 @@ const inviteMetrics = await page.evaluate(() => {
   const clipped = d ? d.getBoundingClientRect().bottom > window.innerHeight + 2 : false;
   return { overflowY, canScroll, clipped };
 });
-record('M9: overflow-y auto', inviteMetrics.overflowY === 'auto');
-if (inviteMetrics.clipped) record('M9: Inhalt scrollt', inviteMetrics.canScroll);
+record('M9: Einladen overflow hidden', inviteMetrics.overflowY === 'hidden');
+record('M9: kein Restscroll', !inviteMetrics.canScroll);
+record('M9: Verwerfen im Viewport', !inviteMetrics.clipped);
 await discard.scrollIntoViewIfNeeded();
 await page.waitForFunction(
   () => {

@@ -389,6 +389,7 @@ export function renderRemoteDuellInvite({
   opponents = [],
   challengeAsk = null,
   blockOpponentActions = false,
+  inviteRpcError = '',
 }) {
   const boxDisabled = submitInFlight ? ' disabled' : '';
   const boxes = String(code || '')
@@ -421,6 +422,10 @@ export function renderRemoteDuellInvite({
       </div>`
     : '';
 
+  const rpcErrorBlock = inviteRpcError
+    ? `<p class="remote-invite-rpc-error" data-testid="remote-invite-rpc-error" role="status">${escapeHtml(inviteRpcError)}</p>`
+    : '';
+
   const shareDisabled = submitInFlight || (submitPending && !submitOk);
   const shareLabel = submitInFlight ? 'Sendet …' : 'Code senden';
   const shareAttrs = shareDisabled ? ' disabled aria-busy="true"' : '';
@@ -441,6 +446,7 @@ export function renderRemoteDuellInvite({
       </header>
       <h1 class="screen-title">Gegner einladen</h1>
       ${draftCard}
+      ${rpcErrorBlock}
       <p class="remote-invite-hint">Teile den Code mit deinem Gegner.</p>
       <div class="remote-code-row" data-testid="remote-invite-code">${boxes}</div>
       <div class="section-label remote-invite-section"><span>LETZTE GEGNER</span></div>

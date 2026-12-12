@@ -152,11 +152,15 @@ const state = {
   remoteJoinSheet: null,
   remoteChallengeAsk: null,
   remoteOpenCodes: [],
+  remoteInviteRpcError: null,
 };
 
 function navigate(route, opts = {}) {
   const prevRoute = state.route;
   if (prevRoute === 'remote-duell-spiel' && route !== 'remote-duell-spiel') hideAppToast();
+  if (prevRoute === 'remote-duell-einladen' && route !== 'remote-duell-einladen') {
+    state.remoteInviteRpcError = null;
+  }
   if (prevRoute === 'duell-setup' && route !== 'duell-setup') {
     state.duellSetupHasOpened = false;
   }
@@ -206,8 +210,17 @@ function isRemoteConnError(e) {
 }
 
 function showRemoteRpcError(e, { silent = false } = {}) {
+  const msg = isRemoteConnError(e) ? REMOTE_CONN_MSG : REMOTE_FAIL_MSG;
+  const draftOnInvite =
+    state.route === 'remote-duell-einladen' &&
+    state.remoteDuel?.roundMs?.length === REMOTE_DUEL_ROUNDS;
+  if (draftOnInvite) {
+    state.remoteInviteRpcError = msg;
+    render();
+    return;
+  }
   if (silent) return;
-  showAppToast(isRemoteConnError(e) ? REMOTE_CONN_MSG : REMOTE_FAIL_MSG, 'top');
+  showAppToast(msg, 'bottom');
 }
 
 function ensureRemoteDuelSession(data) {
@@ -290,7 +303,7 @@ function hideAppToast() {
   const el = document.getElementById('app-toast');
   if (!el) return;
   el.hidden = true;
-  el.classList.remove('app-toast--run');
+  el.classList.remove('app-toast--run', 'app-toast--bottom');
   clearTimeout(showAppToast._t);
 }
 
@@ -304,6 +317,7 @@ function showAppToast(message, placement = 'top') {
     document.body.appendChild(el);
   }
   el.classList.toggle('app-toast--run', placement === 'run');
+  el.classList.toggle('app-toast--bottom', placement === 'bottom');
   el.textContent = message;
   el.hidden = false;
   clearTimeout(showAppToast._t);
@@ -513,6 +527,7 @@ async function submitRemoteResult(roundMs, opts = {}) {
   if (discardedRemoteDuelIds.has(duelId)) return;
   remoteSubmitInFlight = true;
   duel.submitInFlight = true;
+  state.remoteInviteRpcError = null;
   if (state.route === 'remote-duell-einladen') render();
 
   try {
@@ -522,6 +537,7 @@ async function submitRemoteResult(roundMs, opts = {}) {
     duel.submitPending = false;
     duel.submitOk = true;
     clearRemoteDuelPending();
+    state.remoteInviteRpcError = null;
     if (duel.postSubmitToast) showAppToast(duel.postSubmitToast);
     if (duel.postSubmitTarget === 'hub') {
       forgetDuelSeed(duelId);
@@ -3305,6 +3321,7 @@ function render() {
           opponents: state.remoteOpponents,
           challengeAsk: state.remoteChallengeAsk,
           blockOpponentActions: hasRemotePendingSubmit(),
+          inviteRpcError: state.remoteInviteRpcError || '',
         });
       } else {
         html = renderRemoteDuellHub(state.remoteNewBusy, remoteHubRenderOpts());
@@ -3323,6 +3340,7 @@ function render() {
             opponents: state.remoteOpponents,
             challengeAsk: state.remoteChallengeAsk,
             blockOpponentActions: hasRemotePendingSubmit(),
+            inviteRpcError: state.remoteInviteRpcError || '',
           })
         : renderRemoteDuellHub(state.remoteNewBusy, remoteHubRenderOpts());
       break;

@@ -404,7 +404,7 @@ record(
     };
   });
   record('H1: Pille schmaler als 140px', layout.pillW > 0 && layout.pillW < 140);
-  record('H1: Textspalte breiter als 100px', layout.textW > 100);
+  record('M1: Textspalte Einladen >= 125px', layout.textW >= 125);
 }
 await page.locator('[data-testid="remote-challenge"]').first().click();
 await page.waitForSelector('[data-testid="remote-challenge-ask"]');
@@ -467,15 +467,88 @@ record(
   'H2: drei Gegnerzeilen',
   (await page.locator('[data-testid="remote-opponent-row"]').count()) === 3
 );
+const h2Base = await page.evaluate(() => {
+  const el = document.querySelector('[data-testid="remote-duell-share"]');
+  const noScroll = document.documentElement.scrollHeight <= window.innerHeight + 1;
+  if (!el) return { visible: false, noScroll };
+  const r = el.getBoundingClientRect();
+  return {
+    visible: r.top >= 0 && r.bottom <= window.innerHeight,
+    noScroll,
+  };
+});
+record('M2: Code senden bei 375x553 sichtbar', h2Base.visible);
+record('M2: Einladen ohne Scroll', h2Base.noScroll);
+
+await page.locator('[data-testid="remote-challenge"]').first().click();
+await page.waitForSelector('[data-testid="remote-challenge-ask"]');
+const h2Ask = await page.evaluate(() => {
+  const el = document.querySelector('[data-testid="remote-duell-share"]');
+  const noScroll = document.documentElement.scrollHeight <= window.innerHeight + 1;
+  if (!el) return { visible: false, noScroll };
+  const r = el.getBoundingClientRect();
+  return {
+    visible: r.top >= 0 && r.bottom <= window.innerHeight,
+    noScroll,
+  };
+});
+record('M2: Code senden mit Rückfrage sichtbar', h2Ask.visible);
+record('M2: Einladen mit Rückfrage ohne Scroll', h2Ask.noScroll);
+
+await page.setViewportSize({ width: 375, height: 667 });
+const inviteRoundMs = [200, 200, 200, 200, 200];
+await page.evaluate(
+  (roundMs) => {
+    localStorage.setItem(
+      'skillcheck-remote-duel-pending-v1',
+      JSON.stringify({
+        duelId: 'd-create',
+        code: 'ZZZZ',
+        seed: '42424242',
+        roundMs,
+      })
+    );
+    window.__skillcheck.ensureRemoteDuelSession({
+      duelId: 'd-create',
+      code: 'ZZZZ',
+      seed: '42424242',
+      roundMs,
+      submitPending: true,
+      postSubmitTarget: 'invite',
+    });
+    window.__skillcheck.navigate('remote-duell-einladen');
+  },
+  inviteRoundMs
+);
+submitFails = true;
+await page.evaluate(() =>
+  window.__skillcheck.tryFlushPendingSubmit({ silent: true, stayOnHub: false })
+);
+await page.waitForTimeout(350);
 record(
-  'H2: Code senden bei 375x553 sichtbar',
+  'N1: Sendefehler inline unter Laufkarte',
+  (await page.locator('[data-testid="remote-invite-rpc-error"]').count()) === 1
+);
+record(
+  'N1: Toast verdeckt Laufkarte nicht',
   await page.evaluate(() => {
-    const el = document.querySelector('[data-testid="remote-duell-share"]');
-    if (!el) return false;
-    const r = el.getBoundingClientRect();
-    return r.top >= 0 && r.bottom <= window.innerHeight;
+    const card = document.querySelector('[data-testid="remote-draft-card"]');
+    const toast = document.getElementById('app-toast');
+    if (!card) return false;
+    const cr = card.getBoundingClientRect();
+    const inline = document.querySelector('[data-testid="remote-invite-rpc-error"]');
+    if (inline) {
+      const ir = inline.getBoundingClientRect();
+      const overlap =
+        cr.bottom > ir.top && cr.top < ir.bottom && cr.left < ir.right && cr.right > ir.left;
+      return !overlap;
+    }
+    if (!toast || toast.hidden) return true;
+    const tr = toast.getBoundingClientRect();
+    return !(cr.bottom > tr.top && cr.top < tr.bottom && cr.left < tr.right && cr.right > tr.left);
   })
 );
+submitFails = false;
 
 await browser.close();
 server.kill('SIGTERM');
