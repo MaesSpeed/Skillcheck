@@ -22,6 +22,15 @@ function escapeHtml(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 }
 
+export function formatLastDuelSubtitle(lastAt) {
+  if (!lastAt) return 'Schon mal gespielt';
+  const ms = Date.now() - new Date(lastAt).getTime();
+  const days = Math.max(0, Math.floor(ms / 86400000));
+  if (days <= 0) return 'letztes Duell heute';
+  if (days === 1) return 'letztes Duell gestern';
+  return `letztes Duell vor ${days} Tagen`;
+}
+
 export function renderRemoteCodeBoxes(code, { inputId = 'remote-code-input', testId = 'remote-code-entry' } = {}) {
   const norm = normalizeRemoteCodeInput(code).padEnd(4, ' ').slice(0, 4);
   const boxes = norm
@@ -41,17 +50,19 @@ export function renderRemoteCodeBoxes(code, { inputId = 'remote-code-input', tes
 }
 
 export function renderRemoteCodeEntrySheet({ code = '', error = '', busy = false }) {
-  const err = error ? `<p class="remote-code-error" data-testid="remote-code-error">${escapeHtml(error)}</p>` : '';
+  const err = error ? `<p class="name-sheet-sheet__error" data-testid="remote-code-error">${escapeHtml(error)}</p>` : '<p class="name-sheet-sheet__error" data-testid="remote-code-error" hidden></p>';
   const busyAttr = busy ? ' aria-busy="true"' : '';
   return `
     <div class="remote-sheet-overlay" data-testid="remote-code-sheet"${busyAttr}>
-      <div class="modal-sheet remote-join-sheet" role="dialog" aria-labelledby="remote-code-title">
+      <div class="modal-sheet name-sheet-sheet" role="dialog" aria-labelledby="remote-code-title">
         <div class="sheet-grab" aria-hidden="true"></div>
-        <h2 class="modal-title" id="remote-code-title">Code eingeben</h2>
-        <p class="remote-join-sheet__sub">4 Zeichen vom Einladenden</p>
-        ${renderRemoteCodeBoxes(code)}
-        ${err}
-        <button type="button" class="btn-link" id="remote-code-cancel" data-testid="remote-code-cancel">Abbrechen</button>
+        <div class="name-sheet-sheet__body">
+          <h2 class="modal-title" id="remote-code-title">Code eingeben</h2>
+          <p class="name-sheet-sheet__sub">4 Zeichen vom Einladenden</p>
+          ${renderRemoteCodeBoxes(code)}
+          ${err}
+          <button type="button" class="btn-link" id="remote-code-cancel" data-testid="remote-code-cancel">Abbrechen</button>
+        </div>
       </div>
     </div>`;
 }
@@ -72,13 +83,15 @@ export function renderRemoteAcceptSheet({
   const busyAttr = busy ? ' disabled aria-busy="true"' : '';
   return `
     <div class="remote-sheet-overlay" data-testid="remote-accept-sheet">
-      <div class="modal-sheet remote-join-sheet" role="dialog" aria-labelledby="remote-accept-title">
+      <div class="modal-sheet name-sheet-sheet" role="dialog" aria-labelledby="remote-accept-title">
         <div class="sheet-grab" aria-hidden="true"></div>
-        <h2 class="modal-title" id="remote-accept-title">${title}</h2>
-        <p class="remote-join-sheet__sub">Signal · 5 Runden</p>
-        ${nameBlock}
-        <button type="button" class="btn-primary" id="remote-accept-go" data-testid="remote-accept-go"${goDisabled}${busyAttr}>${busy ? '…' : 'Los'}</button>
-        <button type="button" class="btn-link" id="remote-accept-cancel" data-testid="remote-accept-cancel">Abbrechen</button>
+        <div class="name-sheet-sheet__body">
+          <h2 class="modal-title" id="remote-accept-title">${title}</h2>
+          <p class="name-sheet-sheet__sub">Signal · 5 Runden</p>
+          ${nameBlock}
+          <button type="button" class="btn-primary name-sheet-sheet__go" id="remote-accept-go" data-testid="remote-accept-go"${goDisabled}${busyAttr}>${busy ? '…' : 'Los'}</button>
+          <button type="button" class="btn-link" id="remote-accept-cancel" data-testid="remote-accept-cancel">Abbrechen</button>
+        </div>
       </div>
     </div>`;
 }
@@ -88,30 +101,49 @@ function normalizePlayerNameLocal(raw) {
   return trimmed.length >= 1 && trimmed.length <= 12 ? trimmed : null;
 }
 
-export function renderRemoteOpponentsList(opponents, { compact = false, challengeAsk = null } = {}) {
-  if (!opponents?.length) {
-    return '<p class="remote-opponents-empty" data-testid="remote-opponents-empty">Noch keine Gegner</p>';
-  }
-  const cls = compact ? 'remote-opponents remote-opponents--compact' : 'remote-opponents';
-  const rows = opponents
-    .map(
-      (o) => `
-      <div class="remote-opponent-row" data-testid="remote-opponent-row">
-        <span class="remote-opponent-row__name">${escapeHtml(o.name || 'Gegner')}</span>
-        <button type="button" class="btn-link remote-opponent-challenge" data-remote-challenge-id="${o.id}" data-testid="remote-challenge">Herausfordern</button>
-      </div>`
-    )
-    .join('');
-  const ask =
-    challengeAsk && opponents.some((o) => o.id === challengeAsk.id)
-      ? `<p class="remote-challenge-ask" data-testid="remote-challenge-ask">Neues Duell gegen ${escapeHtml(challengeAsk.name)}? Du spielst 5 neue Runden</p>
-         <button type="button" class="btn-primary" id="remote-challenge-go" data-testid="remote-challenge-go">Los</button>`
+function opponentCard(o, { challengeAsk = null, actionsBlocked = false } = {}) {
+  const initial = escapeHtml(String(o.name || 'G').trim().charAt(0).toUpperCase() || 'G');
+  const sub = formatLastDuelSubtitle(o.last_duel_at);
+  const askInline =
+    challengeAsk?.id === o.id
+      ? `<p class="remote-opponent-row__ask" data-testid="remote-challenge-ask">Neues Duell gegen ${escapeHtml(challengeAsk.name)}? Du spielst 5 neue Runden
+         <button type="button" class="btn-secondary btn-secondary--compact" id="remote-challenge-go" data-testid="remote-challenge-go">Los</button></p>`
       : '';
-  return `<div class="${cls}" data-testid="remote-opponents-list">${rows}</div>${ask}`;
+  const chDisabled = actionsBlocked ? ' disabled' : '';
+  return `
+    <div class="progress-card remote-opponent-card" data-testid="remote-opponent-row">
+      <div class="remote-run-card__row">
+        <div class="remote-run-card__avatar" aria-hidden="true">${initial}</div>
+        <div class="remote-run-card__text">
+          <div class="remote-run-card__title">${escapeHtml(o.name || 'Gegner')}</div>
+          <div class="remote-run-card__sub">${escapeHtml(sub)}</div>
+        </div>
+        <button type="button" class="btn-secondary remote-opponent-pill" data-remote-challenge-id="${o.id}" data-testid="remote-challenge"${chDisabled}>Herausfordern</button>
+      </div>
+      ${askInline}
+    </div>`;
 }
 
-export function renderRemoteTurnRow({ duelId, opponentName }) {
-  return `<button type="button" class="remote-turn-row btn-secondary" data-remote-turn-id="${duelId}" data-testid="remote-turn-row">
-    Du bist dran: ${escapeHtml(opponentName || 'Gegner')} · Spielen
-  </button>`;
+export function renderRemoteOpponentsList(
+  opponents,
+  { compact = false, challengeAsk = null, limit = 0, actionsBlocked = false, showSection = false } = {}
+) {
+  const list = limit > 0 ? opponents.slice(0, limit) : opponents;
+  if (!list?.length) {
+    return '<p class="remote-opponents-empty" data-testid="remote-opponents-empty">Noch keine Gegner</p>';
+  }
+  const section = showSection
+    ? '<div class="section-label remote-invite-section"><span>LETZTE GEGNER</span></div>'
+    : '';
+  const cls = compact ? 'remote-opponents remote-opponents--compact' : 'remote-opponents';
+  const rows = list.map((o) => opponentCard(o, { challengeAsk, actionsBlocked })).join('');
+  return `${section}<div class="${cls}" data-testid="remote-opponents-list">${rows}</div>`;
+}
+
+export function renderRemoteTurnRow({ duelId, opponentName, disabled = false, loadFailed = false }) {
+  const dis = disabled || loadFailed ? ' disabled' : '';
+  const label = loadFailed
+    ? `Du bist dran: ${escapeHtml(opponentName || 'Gegner')} · Konnte nicht laden`
+    : `Du bist dran: ${escapeHtml(opponentName || 'Gegner')} · Spielen`;
+  return `<button type="button" class="remote-turn-row btn-secondary" data-remote-turn-id="${duelId}" data-testid="remote-turn-row"${dis}>${label}</button>`;
 }

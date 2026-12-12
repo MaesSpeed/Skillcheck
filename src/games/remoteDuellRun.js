@@ -82,6 +82,7 @@ export function createRemoteDuellRun({ playerName, seed, duelId, code }) {
     signalAt: null,
     lastMs: null,
     exitArmed: false,
+    abortSubmits: false,
     roundHint: '',
     trefferMs: null,
     _timeouts: [],
@@ -168,6 +169,14 @@ function finishRound(run, ms, onUpdate, onFinished, failReason = 'early') {
     run.roundIndex += 1;
     beginRoundWait(run, onUpdate, onFinished);
   }, roundEndMs);
+}
+
+export function dismissRemoteRun(run) {
+  cleanupRemoteDuellRun(run);
+}
+
+export function remoteRunAbortSubmits(run) {
+  return run?.abortSubmits === true;
 }
 
 export function abortRemoteRun(run, onUpdate, onFinished) {
@@ -259,7 +268,7 @@ export function renderRemoteDuellPlay(run) {
 
   const earlyHint =
     run.roundHint === 'early'
-      ? '<p class="signal-hint signal-hint--early" data-testid="remote-round-hint">Zu früh!</p>'
+      ? '<p class="signal-hint signal-hint--early" data-testid="remote-round-hint">Zu früh</p>'
       : '';
   const slowHint =
     run.roundHint === 'slow'
@@ -314,25 +323,38 @@ export async function copyInviteShareText(playerName, code, opts = {}) {
 }
 
 export function renderRemoteDuellHub(busy = false, opts = {}) {
+  const pendingSubmit = Boolean(opts.pendingSubmit);
   const pendingCode = opts.pendingCode;
-  const blockNew = Boolean(pendingCode);
-  const disabled = busy || blockNew ? ' disabled' : '';
+  const blockActions = pendingSubmit;
+  const disabled = busy || blockActions ? ' disabled' : '';
   const busyAttr = busy ? ' aria-busy="true"' : '';
   const label = busy ? 'Wird gestartet …' : 'Neues Duell';
-  const codeBtnDisabled = busy || blockNew || opts.joinBusy ? ' disabled' : '';
+  const codeBtnDisabled = busy || blockActions || opts.joinBusy ? ' disabled' : '';
   const turnRows = (opts.turnDuels || [])
-    .map((d) => renderRemoteTurnRow(d))
+    .map((d) => renderRemoteTurnRow({ ...d, disabled: blockActions }))
     .join('');
   const opponentsBlock = opts.opponents?.length
-    ? renderRemoteOpponentsList(opts.opponents, { compact: true })
+    ? renderRemoteOpponentsList(opts.opponents, {
+        compact: true,
+        showSection: true,
+        actionsBlocked: blockActions,
+      })
     : '';
-  const pendingBanner = pendingCode
+  const pendingLabel = pendingCode
+    ? `Code ${escapeHtml(String(pendingCode).toUpperCase())}`
+    : opts.pendingOpponentName
+      ? escapeHtml(String(opts.pendingOpponentName))
+      : 'Offenes Duell';
+  const pendingBanner = pendingSubmit
     ? `<div class="remote-hub-pending" data-testid="remote-hub-pending">
         <p class="remote-hub-pending__text">Ergebnis noch nicht gesendet.</p>
-        <button type="button" class="btn-secondary" id="remote-open-invite" data-testid="remote-open-invite">Code ${escapeHtml(String(pendingCode).toUpperCase())} · Einladen</button>
+        <p class="remote-hub-pending__sub">${pendingLabel}</p>
+        ${pendingCode ? `<button type="button" class="btn-secondary" id="remote-open-invite" data-testid="remote-open-invite">Einladen</button>` : ''}
+        <button type="button" class="btn-primary" id="remote-duell-retry" data-testid="remote-duell-retry">Erneut senden</button>
+        <button type="button" class="btn-link remote-duell-discard${opts.discardArmed ? ' remote-duell-discard--armed' : ''}" id="remote-duell-discard" data-testid="remote-duell-discard">Verwerfen</button>
       </div>`
     : '';
-  const newHint = blockNew
+  const newHint = blockActions
     ? '<p class="remote-hub-new-hint">Erst das offene Duell senden oder verwerfen.</p>'
     : '';
   return `
@@ -362,6 +384,7 @@ export function renderRemoteDuellInvite({
   discardArmed = false,
   opponents = [],
   challengeAsk = null,
+  blockOpponentActions = false,
 }) {
   const boxDisabled = submitInFlight ? ' disabled' : '';
   const boxes = String(code || '')
@@ -417,7 +440,11 @@ export function renderRemoteDuellInvite({
       <p class="remote-invite-hint">Teile den Code mit deinem Gegner.</p>
       <div class="remote-code-row" data-testid="remote-invite-code">${boxes}</div>
       <div class="section-label remote-invite-section"><span>LETZTE GEGNER</span></div>
-      ${renderRemoteOpponentsList(opponents, { challengeAsk })}
+      ${renderRemoteOpponentsList(opponents, {
+        challengeAsk,
+        limit: 3,
+        actionsBlocked: blockOpponentActions,
+      })}
       <div class="remote-invite-actions">
         <button type="button" class="btn-primary" id="remote-duell-share" data-testid="remote-duell-share"${shareAttrs}>${shareLabel}</button>
         ${pendingBlock}

@@ -7,6 +7,7 @@ import { spawn } from 'child_process';
 import { chromium, devices } from 'playwright';
 import { waitsForDuelSeed } from '../src/games/remoteDuellRun.js';
 import { parseSeed } from '../src/lib/parseSeed.js';
+import { rpcListRows } from '../src/lib/rpcList.js';
 import {
   classifyJoinByCodeError,
   normalizeRemoteCodeInput,
@@ -45,6 +46,7 @@ record(
   'classifyJoin network',
   classifyJoinByCodeError(Object.assign(new Error('x'), { code: 'offline' })) === 'network'
 );
+record('rpcListRows ein Zeilen-Objekt', rpcListRows({ id: '1', name: 'Alex' }).length === 1);
 
 await new Promise((resolve, reject) => {
   const build = spawn('npm', ['run', 'build'], { cwd: root, stdio: 'inherit' });
@@ -72,6 +74,7 @@ let joinSeed = '91919191';
 let submitFails = false;
 let opponents = [];
 let myDuels = [];
+let lastOpponentsAsObject = false;
 
 await page.route('**/*supabase.co/**', async (route) => {
   const u = route.request().url();
@@ -85,6 +88,16 @@ await page.route('**/*supabase.co/**', async (route) => {
         refresh_token: 'mock-refresh',
         expires_in: 3600,
       }),
+    });
+  }
+  if (u.includes('/rest/v1/duels')) {
+    if (u.includes('status=eq.open')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([{ seed: '42424242' }]),
     });
   }
   if (u.includes('/rpc/create_duel')) {
@@ -119,10 +132,17 @@ await page.route('**/*supabase.co/**', async (route) => {
     });
   }
   if (u.includes('/rpc/last_opponents')) {
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(opponents) });
+    const body = lastOpponentsAsObject
+      ? JSON.stringify({ id: 'opp-1', name: 'SoloGegner', last_duel_at: new Date().toISOString() })
+      : JSON.stringify(opponents);
+    return route.fulfill({ status: 200, contentType: 'application/json', body });
   }
   if (u.includes('/rpc/my_duels')) {
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(myDuels) });
+    const body =
+      Array.isArray(myDuels) && myDuels.length === 1
+        ? JSON.stringify(myDuels[0])
+        : JSON.stringify(myDuels);
+    return route.fulfill({ status: 200, contentType: 'application/json', body });
   }
   if (u.includes('/rpc/challenge_player')) {
     return route.fulfill({
@@ -158,8 +178,33 @@ await page.evaluate(() => {
     expires_at: Date.now() + 3600000,
   }));
   localStorage.setItem('skillcheck-remote-player-v1', JSON.stringify({ name: 'Tester' }));
+  window.__skillcheck.state._pauseRemoteRefresh = true;
   window.__skillcheck.navigate('remote-duell');
 });
+
+lastOpponentsAsObject = true;
+await page.evaluate(() => {
+  const rows = window.__skillcheck.rpcListRows({
+    id: 'opp-1',
+    name: 'SoloGegner',
+    last_duel_at: new Date().toISOString(),
+  });
+  window.__skillcheck.state.remoteOpponents = rows;
+  window.__skillcheck.navigate('remote-duell-einladen');
+  window.__skillcheck.ensureRemoteDuelSession({
+    duelId: 'd-create',
+    code: 'ZZZZ',
+    seed: '42424242',
+    submitOk: true,
+  });
+  window.__skillcheck.render();
+});
+record(
+  'H1: eine Gegnerzeile bei Einzel-RPC-Objekt',
+  (await page.locator('[data-testid="remote-opponents-list"] .remote-run-card__title').first().textContent()) === 'SoloGegner'
+);
+lastOpponentsAsObject = false;
+await page.evaluate(() => window.__skillcheck.navigate('remote-duell'));
 
 await page.click('[data-testid="remote-duell-new"]');
 await page.waitForSelector('[data-screen="remote-duell-spiel"]');
@@ -208,7 +253,7 @@ record('Join: eigenes Duell', ownErr.includes('eigenes Duell'), ownErr);
 
 joinMode = 'ok';
 joinSeed = '9223372036854775807';
-myDuels = [{ duel_id: 'd-join', opponent_name: 'Creator', status: 'active', i_played: false }];
+myDuels = [{ duel_id: 'd-join', opponent_name: 'CreatorName', status: 'active', i_played: false }];
 await page.evaluate(() => {
   window.__skillcheck._resetRemoteJoinBusy();
   localStorage.removeItem('skillcheck-remote-duel-pending-v1');
@@ -225,6 +270,10 @@ await page.evaluate(async () => {
 });
 await page.waitForSelector('[data-testid="remote-accept-sheet"]');
 record('Accept-Sheet sichtbar', (await page.locator('[data-testid="remote-accept-sheet"]').count()) === 1);
+record(
+  'H1: Erstellername im Annehmen-Sheet',
+  (await page.locator('#remote-accept-title').textContent())?.includes('CreatorName')
+);
 record(
   'Accept ohne Namensfeld',
   (await page.locator('[data-testid="remote-accept-name"]').count()) === 0
@@ -286,6 +335,26 @@ record(
   (await page.evaluate(() => window.__skillcheck.loadRemoteDuelPending() != null))
 );
 
+await page.evaluate(() => {
+  localStorage.removeItem('skillcheck-remote-duel-pending-v1');
+  window.__skillcheck.state.remoteDuel = {
+    duelId: 'd-pend',
+    seed: '99',
+    code: null,
+    roundMs: [200, 200, 200, 200, 200],
+    submitPending: true,
+    submitOk: false,
+    opponentName: 'GegnerX',
+  };
+  window.__skillcheck.state.remoteTurnDuels = [{ duelId: 'd-turn', opponentName: 'Robin', seed: '42424242' }];
+  window.__skillcheck.state.remoteOpponents = [{ id: 'opp-1', name: 'Alex', last_duel_at: new Date().toISOString() }];
+  window.__skillcheck.navigate('remote-duell');
+  window.__skillcheck.render();
+});
+record('H3: Pending-Banner ohne Code', (await page.locator('[data-testid="remote-hub-pending"]').count()) === 1);
+record('H4: Herausfordern gesperrt', await page.locator('[data-testid="remote-challenge"]').first().isDisabled());
+record('H4: Du-bist-dran gesperrt', await page.locator('[data-testid="remote-turn-row"]').first().isDisabled());
+
 opponents = [];
 await page.evaluate(() => {
   window.__skillcheck.state.remoteOpponents = [];
@@ -305,16 +374,26 @@ record(
   (await page.locator('[data-testid="remote-opponents-empty"]').count()) === 1
 );
 
-opponents = [{ id: 'opp-1', name: 'Alex', color: null }];
-await page.evaluate(() => {
-  window.__skillcheck.state.remoteOpponents = [{ id: 'opp-1', name: 'Alex', color: null }];
+opponents = [{ id: 'opp-1', name: 'Alex', last_duel_at: new Date(Date.now() - 86400000).toISOString() }];
+await page.evaluate((rows) => {
+  localStorage.removeItem('skillcheck-remote-duel-pending-v1');
+  window.__skillcheck.ensureRemoteDuelSession({
+    duelId: 'd-create',
+    code: 'ZZZZ',
+    seed: '42424242',
+    roundMs: [200, 200, 200, 200, 200],
+    submitOk: true,
+  });
+  window.__skillcheck.state.remoteOpponents = rows;
+  window.__skillcheck.state.remoteChallengeAsk = null;
+  window.__skillcheck.navigate('remote-duell-einladen');
   window.__skillcheck.render();
-});
+}, opponents);
 record(
   'Gegner Liste',
   (await page.locator('[data-testid="remote-opponents-list"]').count()) === 1
 );
-await page.click('[data-testid="remote-challenge"]');
+await page.locator('[data-testid="remote-challenge"]').first().click();
 await page.waitForSelector('[data-testid="remote-challenge-ask"]');
 await page.click('[data-testid="remote-challenge-go"]');
 await page.waitForSelector('[data-screen="remote-duell-spiel"]');

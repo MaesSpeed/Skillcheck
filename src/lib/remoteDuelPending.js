@@ -15,6 +15,7 @@ export function loadRemoteDuelPending() {
       code: p.code ? String(p.code) : null,
       seed: parseSeed(p.seed).storage,
       roundMs,
+      opponentName: p.opponentName ? String(p.opponentName).slice(0, 12) : null,
     };
   } catch {
     return null;
@@ -31,6 +32,7 @@ export function saveRemoteDuelPending(partial) {
       code: partial.code ? String(partial.code) : null,
       seed: parseSeed(partial.seed).storage,
       roundMs,
+      opponentName: partial.opponentName ? String(partial.opponentName).slice(0, 12) : null,
     })
   );
 }

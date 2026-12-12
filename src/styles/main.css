@@ -2533,16 +2533,6 @@ html.no-anim .board-frame {
   justify-content: center;
   background: rgba(5, 8, 14, 0.52);
 }
-.remote-join-sheet {
-  width: 100%;
-  max-width: 480px;
-  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-}
-.remote-join-sheet__sub {
-  margin: 0 0 16px;
-  color: var(--text-muted);
-  font-size: 0.9rem;
-}
 .remote-code-wrap {
   position: relative;
   margin-bottom: 4px;
@@ -2561,11 +2551,47 @@ html.no-anim .board-frame {
 .remote-code-box--entry {
   pointer-events: none;
 }
-.remote-code-error {
+.remote-code-error,
+.name-sheet-sheet__error[data-testid='remote-code-error'] {
   margin: 10px 0 0;
-  color: var(--danger);
+  color: #ff8a8a;
   font-size: 0.88rem;
   text-align: center;
+}
+.remote-opponent-card {
+  margin: 0;
+}
+.remote-opponent-card .remote-run-card__row {
+  align-items: center;
+}
+.remote-opponent-pill {
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 0.78rem;
+}
+.btn-secondary--compact {
+  min-height: 36px;
+  padding: 6px 14px;
+  font-size: 0.82rem;
+  margin-top: 8px;
+}
+.remote-opponent-row__ask {
+  margin: 10px 0 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+.remote-hub-pending__sub {
+  margin: 0 0 10px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.remote-sheet-overlay {
+  align-items: flex-end;
+}
+.remote-sheet-overlay .name-sheet-sheet {
+  max-height: min(70dvh, 420px);
 }
 .remote-duell-screen .remote-sheet-overlay .btn-link {
   display: block;
