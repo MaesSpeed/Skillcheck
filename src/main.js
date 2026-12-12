@@ -153,6 +153,7 @@ const state = {
   remoteHubLoadedOnce: false,
   remoteHubStale: false,
   remoteHubHasOpened: false,
+  remoteUiShieldUntil: 0,
   remoteTurnMeta: {},
   remoteResultView: null,
   nameSheet: null,
@@ -313,6 +314,14 @@ async function tryFlushPendingSubmit(opts = {}) {
   if (pending.roundMs?.length === REMOTE_DUEL_ROUNDS) {
     await submitRemoteResult(pending.roundMs, { silent });
   }
+}
+
+function armRemoteUiShield(ms = 480) {
+  state.remoteUiShieldUntil = Date.now() + ms;
+}
+
+function remoteUiShielded() {
+  return state.remoteUiShieldUntil > Date.now();
 }
 
 function hideAppToast() {
@@ -718,7 +727,13 @@ function remoteHubRenderOpts() {
 }
 
 function bindRemoteDuell(root) {
-  root.querySelector('#remote-duell-back')?.addEventListener('click', () => navigate('spielmodus'));
+  root.querySelector('#remote-duell-back')?.addEventListener('click', (e) => {
+    if (remoteUiShielded()) {
+      e.preventDefault();
+      return;
+    }
+    navigate('spielmodus');
+  });
   root.querySelector('#remote-duell-new')?.addEventListener('click', () => {
     void startNewRemoteDuell();
   });
@@ -3474,6 +3489,32 @@ function initDelegatedBindings() {
   state._delegated = true;
 
   app.addEventListener(
+    'pointerup',
+    (e) => {
+      if (state.route === 'remote-duell-spiel' && e.target.closest('#close-game')) {
+        e.preventDefault();
+      }
+    },
+    true
+  );
+
+  app.addEventListener(
+    'click',
+    (e) => {
+      if (!remoteUiShielded() || state.route !== 'remote-duell') return;
+      if (
+        e.target.closest(
+          '#remote-duell-back, #remote-duell-new, #remote-duell-enter-code, [data-remote-duel-id]'
+        )
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    },
+    true
+  );
+
+  app.addEventListener(
     'pointerdown',
     (e) => {
       if (e.target.closest('#close-game')) {
@@ -3496,6 +3537,7 @@ function initDelegatedBindings() {
           if (cancelOnly) {
             dismissRemoteRun(run);
             duel.run = null;
+            armRemoteUiShield();
             navigate('remote-duell');
             void remoteHub.refreshHubLists();
           } else {

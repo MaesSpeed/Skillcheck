@@ -340,7 +340,7 @@ export function createRemoteHubApi(ctx) {
   };
 
   async function openDuelResult(duelRow) {
-    if (ctx.hasRemotePendingSubmit() || state.remoteDuel?.run) return;
+    if (state.remoteDuel?.run) return;
     if (!duelRow?.duel_id) return;
     const duelId = duelRow.duel_id;
     const opponentName = duelRow.opponent_name || 'Gegner';

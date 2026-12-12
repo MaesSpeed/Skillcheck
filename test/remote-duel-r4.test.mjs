@@ -148,6 +148,18 @@ async function setupPage(viewport) {
     if (u.includes('/rpc/last_opponents')) {
       return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
     }
+    if (u.includes('/rpc/join_by_code')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([
+          { id: 'd-join', seed: '42424242', creator_id: 'c-1', status: 'active' },
+        ]),
+      });
+    }
+    if (u.includes('/rpc/upsert_player')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: 'null' });
+    }
     if (u.includes('/rest/v1/duel_results')) {
       return route.fulfill({
         status: 200,
@@ -295,6 +307,16 @@ for (const [w, h] of [
   });
   record('M1 Dran gesperrt', await page.locator('[data-testid="remote-turn-row"]').first().isDisabled());
   record('M1 Beendet tippbar', !(await page.locator('[data-testid="remote-duel-done-row"]').first().isDisabled()));
+  await page.locator('[data-testid="remote-duel-done-row"]').first().tap();
+  await page.waitForSelector('[data-screen="remote-duell-ergebnis"]', { timeout: 4000 });
+  record('M1 Ergebnis bei Pending', true);
+  await page.locator('#remote-result-back').tap();
+  await page.waitForSelector('[data-screen="remote-duell"]');
+  record(
+    'M1 Pending-Banner nach Ergebnis',
+    (await page.locator('[data-testid="remote-hub-pending"]').count()) === 1
+  );
+  record('M1 Dran nach Ergebnis gesperrt', await page.locator('[data-testid="remote-turn-row"]').first().isDisabled());
 
   await page.evaluate(() => window.__skillcheck.navigate('spielmodus'));
   await page.waitForTimeout(300);
@@ -344,6 +366,63 @@ for (const [w, h] of [
   );
   record('N2 Toast unten im Hub', toastBottom);
 
+  await page.close();
+}
+
+{
+  myDuels = [
+    {
+      duel_id: 'd-join',
+      status: 'active',
+      opponent_name: 'Creator',
+      i_played: false,
+    },
+  ];
+  const page = await setupPage({ width: 375, height: 667 });
+  await page.evaluate(() => window.__skillcheck.navigate('remote-duell'));
+  await page.locator('[data-testid="remote-duell-enter-code"]').tap();
+  await page.waitForSelector('#remote-code-input');
+  await page.fill('#remote-code-input', 'AB7K');
+  await page.waitForSelector('[data-testid="remote-accept-go"]');
+  await page.locator('[data-testid="remote-accept-go"]').tap();
+  await page.waitForSelector('[data-screen="remote-duell-spiel"]');
+  await page.evaluate(() => {
+    const run = window.__skillcheck.state.remoteDuel?.run;
+    if (!run) return;
+    run._testFast = true;
+    run.phase = 'wait';
+    run.exitArmed = false;
+    window.__skillcheck.render();
+  });
+  const close = page.locator('#close-game');
+  await close.tap();
+  await page.waitForFunction(() =>
+    document.getElementById('app-toast')?.textContent?.includes('abbrechen')
+  );
+  await page.waitForTimeout(120);
+  await close.tap();
+  await page.waitForSelector('[data-screen="remote-duell"]', { timeout: 5000 });
+  const routeAfter = await page.evaluate(() => window.__skillcheck.state.route);
+  record('N5 Abort per Touch im Hub', routeAfter === 'remote-duell');
+  record(
+    'N5 nicht Spielmodus',
+  (await page.locator('[data-screen="spielmodus"]').count()) === 0
+  );
+  await page.close();
+}
+
+{
+  myDuels = makeHubDuels(4);
+  const page = await setupPage({ width: 320, height: 568 });
+  await page.evaluate(() => window.__skillcheck.navigate('remote-duell'));
+  await page.waitForSelector('[data-testid="remote-turn-row"]', { timeout: 5000 });
+  const n3ok = await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="remote-turn-row"] .remote-run-card__sub');
+    if (!el) return false;
+    const s = getComputedStyle(el);
+    return s.whiteSpace === 'nowrap' && s.textOverflow === 'ellipsis';
+  });
+  record('N3 Untertitel einzeilig 320', n3ok);
   await page.close();
 }
 

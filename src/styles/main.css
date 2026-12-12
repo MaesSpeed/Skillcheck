@@ -2365,7 +2365,8 @@ html.no-anim .board-frame {
   text-align: center;
   cursor: pointer;
 }
-.remote-duel-row__title {
+.remote-duel-row__title,
+.remote-duel-row .remote-run-card__sub {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
