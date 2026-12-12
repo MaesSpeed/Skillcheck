@@ -156,6 +156,7 @@ const state = {
 
 function navigate(route, opts = {}) {
   const prevRoute = state.route;
+  if (prevRoute === 'remote-duell-spiel' && route !== 'remote-duell-spiel') hideAppToast();
   if (prevRoute === 'duell-setup' && route !== 'duell-setup') {
     state.duellSetupHasOpened = false;
   }
@@ -206,7 +207,7 @@ function isRemoteConnError(e) {
 
 function showRemoteRpcError(e, { silent = false } = {}) {
   if (silent) return;
-  showAppToast(isRemoteConnError(e) ? REMOTE_CONN_MSG : REMOTE_FAIL_MSG);
+  showAppToast(isRemoteConnError(e) ? REMOTE_CONN_MSG : REMOTE_FAIL_MSG, 'top');
 }
 
 function ensureRemoteDuelSession(data) {
@@ -283,6 +284,14 @@ async function tryFlushPendingSubmit(opts = {}) {
   if (pending.roundMs?.length === REMOTE_DUEL_ROUNDS) {
     await submitRemoteResult(pending.roundMs, { silent });
   }
+}
+
+function hideAppToast() {
+  const el = document.getElementById('app-toast');
+  if (!el) return;
+  el.hidden = true;
+  el.classList.remove('app-toast--run');
+  clearTimeout(showAppToast._t);
 }
 
 function showAppToast(message, placement = 'top') {
@@ -636,13 +645,23 @@ const remoteHub = createRemoteHubApi({
   hasRemotePendingSubmit,
 });
 
+function turnDuelsForHub() {
+  const turns = state.remoteTurnDuels || [];
+  if (!hasRemotePendingSubmit()) return turns;
+  const pendingId =
+    loadRemoteDuelPending()?.duelId ??
+    (state.remoteDuel?.submitPending ? state.remoteDuel.duelId : null);
+  if (!pendingId) return turns;
+  return turns.filter((t) => t.duelId !== pendingId);
+}
+
 function remoteHubRenderOpts() {
   return {
     pendingSubmit: hasRemotePendingSubmit(),
     pendingCode: pendingInviteCode(),
     pendingOpponentName: pendingOpponentLabel(),
     opponents: state.remoteOpponents,
-    turnDuels: state.remoteTurnDuels,
+    turnDuels: turnDuelsForHub(),
     joinBusy: remoteHub.isJoinBusy(),
     discardArmed: state.remoteDuel?.discardArmed ?? false,
   };

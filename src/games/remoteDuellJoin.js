@@ -77,7 +77,7 @@ export function renderRemoteAcceptSheet({
   const title = `${escapeHtml(creatorName || 'Gegner')} fordert dich heraus`;
   const nameBlock = hasStoredName
     ? ''
-    : `<input type="text" class="name-sheet-sheet__input" id="remote-accept-name" data-testid="remote-accept-name" maxlength="12" autocomplete="nickname" enterkeyhint="go" value="${escapeHtml(playerName)}" />
+    : `<input type="text" class="name-sheet-sheet__input" id="remote-accept-name" data-testid="remote-accept-name" maxlength="12" autocomplete="nickname" enterkeyhint="go" placeholder="Dein Name" value="${escapeHtml(playerName)}" />
        <p class="name-sheet-sheet__error" id="remote-accept-name-error" data-testid="remote-accept-name-error"${nameError ? '' : ' hidden'}>${escapeHtml(nameError)}</p>`;
   const goDisabled = !hasStoredName && !normalizePlayerNameLocal(playerName) ? ' disabled' : '';
   const busyAttr = busy ? ' disabled aria-busy="true"' : '';
@@ -140,10 +140,15 @@ export function renderRemoteOpponentsList(
   return `${section}<div class="${cls}" data-testid="remote-opponents-list">${rows}</div>`;
 }
 
+export function inviteOpponentLimit() {
+  if (typeof globalThis.window === 'undefined') return 3;
+  return globalThis.window.innerHeight < 540 ? 2 : 3;
+}
+
 export function renderRemoteTurnRow({ duelId, opponentName, disabled = false, loadFailed = false }) {
-  const dis = disabled || loadFailed ? ' disabled' : '';
+  const dis = disabled ? ' disabled' : '';
   const label = loadFailed
-    ? `Du bist dran: ${escapeHtml(opponentName || 'Gegner')} · Konnte nicht laden`
+    ? 'Du bist dran · Konnte nicht laden'
     : `Du bist dran: ${escapeHtml(opponentName || 'Gegner')} · Spielen`;
-  return `<button type="button" class="remote-turn-row btn-secondary" data-remote-turn-id="${duelId}" data-testid="remote-turn-row"${dis}>${label}</button>`;
+  return `<button type="button" class="remote-turn-row btn-secondary${loadFailed ? ' remote-turn-row--retry' : ''}" data-remote-turn-id="${duelId}" data-testid="remote-turn-row"${dis}>${label}</button>`;
 }

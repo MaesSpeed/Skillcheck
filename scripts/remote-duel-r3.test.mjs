@@ -393,6 +393,19 @@ record(
   'Gegner Liste',
   (await page.locator('[data-testid="remote-opponents-list"]').count()) === 1
 );
+{
+  const layout = await page.evaluate(() => {
+    const row = document.querySelector('[data-testid="remote-opponent-row"] .remote-run-card__row');
+    const pill = row?.querySelector('.remote-opponent-pill');
+    const text = row?.querySelector('.remote-run-card__text');
+    return {
+      pillW: pill?.getBoundingClientRect().width ?? 0,
+      textW: text?.getBoundingClientRect().width ?? 0,
+    };
+  });
+  record('H1: Pille schmaler als 140px', layout.pillW > 0 && layout.pillW < 140);
+  record('H1: Textspalte breiter als 100px', layout.textW > 100);
+}
 await page.locator('[data-testid="remote-challenge"]').first().click();
 await page.waitForSelector('[data-testid="remote-challenge-ask"]');
 await page.click('[data-testid="remote-challenge-go"]');
@@ -431,6 +444,38 @@ await page.screenshot({ path: path.join(shotDir, '375x667-hub.png'), fullPage: t
 await page.click('[data-testid="remote-duell-enter-code"]');
 await page.waitForSelector('[data-testid="remote-code-sheet"]');
 await page.screenshot({ path: path.join(shotDir, '375x667-code-sheet.png'), fullPage: true });
+
+opponents = [
+  { id: 'o1', name: 'Alex', last_duel_at: new Date().toISOString() },
+  { id: 'o2', name: 'Bea', last_duel_at: new Date().toISOString() },
+  { id: 'o3', name: 'Chris', last_duel_at: new Date().toISOString() },
+];
+await page.setViewportSize({ width: 375, height: 553 });
+await page.evaluate((rows) => {
+  window.__skillcheck.ensureRemoteDuelSession({
+    duelId: 'd-create',
+    code: 'ZZZZ',
+    seed: '42424242',
+    submitOk: true,
+  });
+  window.__skillcheck.state.remoteOpponents = rows;
+  window.__skillcheck.state.remoteChallengeAsk = null;
+  window.__skillcheck.navigate('remote-duell-einladen');
+  window.__skillcheck.render();
+}, opponents);
+record(
+  'H2: drei Gegnerzeilen',
+  (await page.locator('[data-testid="remote-opponent-row"]').count()) === 3
+);
+record(
+  'H2: Code senden bei 375x553 sichtbar',
+  await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="remote-duell-share"]');
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= window.innerHeight;
+  })
+);
 
 await browser.close();
 server.kill('SIGTERM');

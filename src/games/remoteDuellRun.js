@@ -2,7 +2,11 @@ import { skillcheckAppUrl } from '../lib/appUrl.js';
 import { parseSeed } from '../lib/parseSeed.js';
 import { START_SIGNAL_TOTAL_MS } from '../lib/startSignal.js';
 import { DUELL_COLORS, DUELL_ROUND_END_MS, waitSequence } from './duell.js';
-import { renderRemoteOpponentsList, renderRemoteTurnRow } from './remoteDuellJoin.js';
+import {
+  inviteOpponentLimit,
+  renderRemoteOpponentsList,
+  renderRemoteTurnRow,
+} from './remoteDuellJoin.js';
 
 export const REMOTE_DUEL_ROUNDS = 5;
 export const REMOTE_DUEL_ROUND_COUNT = REMOTE_DUEL_ROUNDS;
@@ -442,7 +446,7 @@ export function renderRemoteDuellInvite({
       <div class="section-label remote-invite-section"><span>LETZTE GEGNER</span></div>
       ${renderRemoteOpponentsList(opponents, {
         challengeAsk,
-        limit: 3,
+        limit: inviteOpponentLimit(),
         actionsBlocked: blockOpponentActions,
       })}
       <div class="remote-invite-actions">

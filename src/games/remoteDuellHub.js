@@ -275,21 +275,26 @@ export function createRemoteHubApi(ctx) {
     }
   }
 
+  const patchTurnRow = (duelId, patch) => {
+    const i = state.remoteTurnDuels.findIndex((d) => d.duelId === duelId);
+    if (i < 0) return;
+    state.remoteTurnDuels[i] = { ...state.remoteTurnDuels[i], ...patch };
+    if (state.route === 'remote-duell' || state.route === 'remote-duell-einladen') render();
+  };
+
   async function playTurn(turn) {
     if (ctx.hasRemotePendingSubmit() || state.remoteDuel?.run) return;
     if (!turn?.duelId) return;
-    if (turn.loadFailed) {
-      showAppToast('Konnte Duell nicht laden');
-      return;
-    }
-    let seed = turn.seed;
+    let seed = turn.loadFailed ? null : turn.seed;
     if (seed == null && supabase.fetchDuelSeed) {
       try {
         const remoteSeed = await supabase.fetchDuelSeed(turn.duelId);
         if (remoteSeed == null) throw new Error('no seed');
         seed = parseSeed(remoteSeed).storage;
         rememberDuelSeed(turn.duelId, seed, turn.opponentName);
+        patchTurnRow(turn.duelId, { seed, loadFailed: false });
       } catch {
+        patchTurnRow(turn.duelId, { loadFailed: true });
         showAppToast('Konnte Duell nicht laden');
         return;
       }

@@ -1890,6 +1890,12 @@ html.no-anim .board-frame {
   transform: scale(0.98);
 }
 
+.btn-secondary:disabled {
+  opacity: 0.45;
+  cursor: default;
+  transform: none;
+}
+
 .btn-link {
   display: block;
   width: 100%;
@@ -2467,15 +2473,23 @@ html.no-anim .board-frame {
     margin-bottom: 6px;
   }
   .remote-duell-invite-screen .remote-invite-section {
-    margin-top: 6px;
+    margin-top: 4px;
+    margin-bottom: 2px;
   }
   .remote-duell-invite-screen .remote-code-box {
     max-width: 64px;
     font-size: 1.45rem;
   }
+  .remote-duell-invite-screen .remote-opponent-card.progress-card {
+    padding: 7px 10px;
+  }
+  .remote-duell-invite-screen .remote-opponents {
+    gap: 4px;
+    margin-top: 4px;
+  }
   .remote-duell-invite-screen .remote-invite-actions {
-    padding: 10px 20px calc(12px + env(safe-area-inset-bottom, 0px));
-    gap: 8px;
+    padding: 8px 20px calc(10px + env(safe-area-inset-bottom, 0px));
+    gap: 6px;
   }
 }
 .remote-duell-hub .btn-secondary {
@@ -2503,11 +2517,19 @@ html.no-anim .board-frame {
 .remote-opponents {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 14px;
+  gap: 5px;
+  margin-top: 8px;
 }
 .remote-opponents--compact {
-  margin-top: 16px;
+  margin-top: 10px;
+}
+.remote-duell-invite-screen .remote-opponent-card.progress-card {
+  margin: 0 16px;
+  padding: 8px 12px;
+}
+.remote-duell-invite-screen .remote-invite-section {
+  margin-top: 8px;
+  margin-bottom: 4px;
 }
 .remote-opponent-row {
   display: flex;
@@ -2558,29 +2580,54 @@ html.no-anim .board-frame {
   font-size: 0.88rem;
   text-align: center;
 }
-.remote-opponent-card {
+.remote-opponent-card.progress-card {
   margin: 0;
+  padding: 10px 12px;
 }
 .remote-opponent-card .remote-run-card__row {
   align-items: center;
+  gap: 10px;
 }
-.remote-opponent-pill {
-  flex-shrink: 0;
-  min-height: 36px;
-  padding: 6px 12px;
-  font-size: 0.78rem;
+.remote-opponent-card .remote-run-card__avatar {
+  width: 36px;
+  height: 36px;
+  font-size: 0.95rem;
+}
+.remote-opponent-card .remote-run-card__title,
+.remote-opponent-card .remote-run-card__sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.remote-opponent-pill.btn-secondary {
+  width: auto;
+  margin: 0;
+  flex: 0 0 auto;
+  display: inline-block;
+  min-height: 32px;
+  padding: 5px 10px;
+  font-size: 0.76rem;
 }
 .btn-secondary--compact {
-  min-height: 36px;
-  padding: 6px 14px;
-  font-size: 0.82rem;
-  margin-top: 8px;
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 0.78rem;
+  margin-top: 0;
+  width: auto;
+  flex: 0 0 auto;
 }
 .remote-opponent-row__ask {
-  margin: 10px 0 0;
-  font-size: 0.85rem;
+  margin: 6px 0 0;
+  font-size: 0.78rem;
   color: var(--text-muted);
-  line-height: 1.4;
+  line-height: 1.3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.remote-opponent-row__ask .btn-secondary--compact {
+  margin-top: 0;
 }
 .remote-hub-pending__sub {
   margin: 0 0 10px;
