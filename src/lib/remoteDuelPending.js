@@ -9,12 +9,13 @@ export function loadRemoteDuelPending() {
     if (!raw) return null;
     const p = JSON.parse(raw);
     const roundMs = validateRoundMsArray(p?.roundMs);
-    if (!p?.duelId || !p?.code || p?.seed == null || !roundMs) return null;
+    if (!p?.duelId || p?.seed == null || !roundMs) return null;
     return {
       duelId: p.duelId,
-      code: p.code,
+      code: p.code ? String(p.code) : null,
       seed: parseSeed(p.seed).storage,
       roundMs,
+      opponentName: p.opponentName ? String(p.opponentName).slice(0, 12) : null,
     };
   } catch {
     return null;
@@ -23,14 +24,15 @@ export function loadRemoteDuelPending() {
 
 export function saveRemoteDuelPending(partial) {
   const roundMs = validateRoundMsArray(partial?.roundMs);
-  if (!partial?.duelId || !partial?.code || partial?.seed == null || !roundMs) return;
+  if (!partial?.duelId || partial?.seed == null || !roundMs) return;
   localStorage.setItem(
     REMOTE_DUEL_PENDING_KEY,
     JSON.stringify({
       duelId: partial.duelId,
-      code: partial.code,
+      code: partial.code ? String(partial.code) : null,
       seed: parseSeed(partial.seed).storage,
       roundMs,
+      opponentName: partial.opponentName ? String(partial.opponentName).slice(0, 12) : null,
     })
   );
 }

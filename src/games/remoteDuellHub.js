@@ -1,0 +1,387 @@
+import { createRemoteDuellRun } from './remoteDuellRun.js';
+import { parseSeed } from '../lib/parseSeed.js';
+import { rpcListRows } from '../lib/rpcList.js';
+import { loadDuelSeedMeta, rememberDuelSeed } from '../lib/remoteDuelSeeds.js';
+import {
+  classifyJoinByCodeError,
+  normalizeRemoteCodeInput,
+} from './remoteDuellJoin.js';
+
+export function createRemoteHubApi(ctx) {
+  let joinBusy = false;
+  const {
+    state,
+    supabase,
+    render,
+    navigate,
+    app,
+    loadRemoteDuelPending,
+    loadRemotePlayer,
+    saveRemotePlayer,
+    ensureRemoteDuelSession,
+    normalizePlayerName,
+    isRemoteConnError,
+    showAppToast,
+    showRemoteRpcError,
+    NAME_LEN_MSG,
+    REMOTE_CONN_MSG,
+    REMOTE_FAIL_MSG,
+    remoteChallengeBusyRef,
+  } = ctx;
+
+  const isOwnCodeSync = (norm) => {
+    const pending = loadRemoteDuelPending();
+    if (pending?.code && normalizeRemoteCodeInput(pending.code) === norm) return true;
+    if (state.remoteDuel?.code && normalizeRemoteCodeInput(state.remoteDuel.code) === norm) return true;
+    if (state.remoteOpenCodes?.includes(norm)) return true;
+    return false;
+  };
+
+  const focusCodeInput = () => {
+    requestAnimationFrame(() => app.querySelector('#remote-code-input')?.focus({ preventScroll: true }));
+  };
+
+  const closeJoinSheet = () => {
+    state.remoteJoinSheet = null;
+    joinBusy = false;
+    render();
+  };
+
+  const startRun = ({ duelId, seed, code, postSubmitTarget, postSubmitToast, role, opponentName }) => {
+    if (state.remoteDuel?.run || ctx.hasRemotePendingSubmit()) return;
+    const playerName = loadRemotePlayer() || 'Du';
+    const run = createRemoteDuellRun({ playerName, seed, duelId, code: code || '' });
+    run.abortSubmits = role === 'join' || role === 'challenge';
+    ensureRemoteDuelSession({
+      duelId,
+      code,
+      seed: parseSeed(seed).storage,
+      run,
+      roundMs: null,
+      submitPending: false,
+      submitInFlight: false,
+      submitOk: false,
+      postSubmitTarget,
+      postSubmitToast,
+      role,
+      opponentName: opponentName || null,
+    });
+    closeJoinSheet();
+    navigate('remote-duell-spiel');
+  };
+
+  async function loadOpenCodes() {
+    if (!supabase.fetchOpenDuelCodes) return;
+    try {
+      state.remoteOpenCodes = await supabase.fetchOpenDuelCodes();
+    } catch {
+      state.remoteOpenCodes = [];
+    }
+  }
+
+  async function refreshRemoteData() {
+    if (state._pauseRemoteRefresh || !supabase.hasStoredSession()) return;
+    let needsRender = false;
+    try {
+      const opp = rpcListRows(await supabase.rpc('last_opponents', { p_limit: 10 }));
+      state.remoteOpponents = opp;
+      needsRender = true;
+    } catch {
+      /* optional */
+    }
+    try {
+      const list = rpcListRows(await supabase.rpc('my_duels', {}));
+      const turns = [];
+      for (const d of list) {
+        if (d.status !== 'active' || d.i_played) continue;
+        const duelId = d.duel_id;
+        let seed = loadDuelSeedMeta(duelId)?.seed ?? null;
+        if (seed == null && supabase.fetchDuelSeed) {
+          try {
+            const remoteSeed = await supabase.fetchDuelSeed(duelId);
+            if (remoteSeed != null) {
+              seed = parseSeed(remoteSeed).storage;
+              rememberDuelSeed(duelId, seed, d.opponent_name || 'Gegner');
+            }
+          } catch {
+            turns.push({
+              duelId,
+              opponentName: d.opponent_name || 'Gegner',
+              seed: null,
+              loadFailed: true,
+            });
+            continue;
+          }
+        }
+        if (seed != null) {
+          turns.push({ duelId, opponentName: d.opponent_name || 'Gegner', seed, loadFailed: false });
+        }
+      }
+      state.remoteTurnDuels = turns;
+      needsRender = true;
+    } catch {
+      /* optional */
+    }
+    void loadOpenCodes();
+    if (needsRender && (state.route === 'remote-duell' || state.route === 'remote-duell-einladen')) render();
+  }
+
+  async function refreshOpponents() {
+    if (state._pauseRemoteRefresh || !supabase.hasStoredSession()) return;
+    try {
+      state.remoteOpponents = rpcListRows(await supabase.rpc('last_opponents', { p_limit: 10 }));
+      if (state.route === 'remote-duell-einladen' || state.route === 'remote-duell') render();
+    } catch {
+      /* optional */
+    }
+  }
+
+  async function refreshHubLists() {
+    return refreshRemoteData();
+  }
+
+  function resolveCreatorNameFromDuels(list, duelRow) {
+    const hit = list.find((d) => d.duel_id === duelRow.id);
+    return hit?.opponent_name || 'Gegner';
+  }
+
+  function openCodeSheet() {
+    if (joinBusy || state.remoteDuel?.run || ctx.hasRemotePendingSubmit()) return;
+    state.remoteJoinSheet = { phase: 'code', code: '', error: '', busy: false };
+    render();
+    focusCodeInput();
+  }
+
+  async function tryJoin(codeRaw) {
+    if (joinBusy) return;
+    const code = normalizeRemoteCodeInput(codeRaw);
+    if (code.length !== 4) return;
+    const inputAfter = () => app.querySelector('#remote-code-input');
+    if (isOwnCodeSync(code)) {
+      state.remoteJoinSheet = { phase: 'code', code: '', error: 'Das ist dein eigenes Duell', busy: false };
+      render();
+      inputAfter()?.focus({ preventScroll: true });
+      return;
+    }
+    joinBusy = true;
+    state.remoteJoinSheet = { ...(state.remoteJoinSheet || {}), phase: 'code', code, error: '', busy: true };
+    render();
+    try {
+      await loadOpenCodes();
+      if (isOwnCodeSync(code)) {
+        state.remoteJoinSheet = { phase: 'code', code: '', error: 'Das ist dein eigenes Duell', busy: false };
+        render();
+        inputAfter()?.focus({ preventScroll: true });
+        return;
+      }
+      const row = await supabase.rpc('join_by_code', { p_code: code });
+      if (!row?.id) {
+        state.remoteJoinSheet = { phase: 'code', code: '', error: 'Code unbekannt oder schon vergeben', busy: false };
+        render();
+        inputAfter()?.focus({ preventScroll: true });
+        return;
+      }
+      const duels = rpcListRows(await supabase.rpc('my_duels', {}));
+      const creatorName = resolveCreatorNameFromDuels(duels, row);
+      rememberDuelSeed(row.id, row.seed, creatorName);
+      state.remoteJoinSheet = {
+        phase: 'accept',
+        code,
+        duel: row,
+        creatorName,
+        acceptName: loadRemotePlayer() || '',
+        nameError: '',
+        busy: false,
+      };
+      render();
+    } catch (e) {
+      const kind = classifyJoinByCodeError(e);
+      let error = 'Code unbekannt oder schon vergeben';
+      if (kind === 'rate_limit') error = 'Zu viele Fehlversuche, bitte später erneut versuchen';
+      else if (kind === 'network') error = 'Keine Verbindung, nochmal versuchen';
+      state.remoteJoinSheet = { phase: 'code', code: '', error, busy: false };
+      render();
+      inputAfter()?.focus({ preventScroll: true });
+    } finally {
+      joinBusy = false;
+      if (state.remoteJoinSheet?.phase === 'code' && state.remoteJoinSheet.busy) {
+        state.remoteJoinSheet.busy = false;
+        render();
+      }
+    }
+  }
+
+  async function confirmAccept() {
+    const sheet = state.remoteJoinSheet;
+    if (!sheet || sheet.phase !== 'accept' || sheet.busy) return;
+    const duel = sheet.duel;
+    if (!duel?.id) return;
+    const storedName = loadRemotePlayer();
+    const name = storedName || normalizePlayerName(String(sheet.acceptName ?? '').trim());
+    if (!name) {
+      sheet.nameError = NAME_LEN_MSG;
+      render();
+      return;
+    }
+    sheet.busy = true;
+    sheet.nameError = '';
+    render();
+    try {
+      if (!storedName) {
+        await supabase.rpc('upsert_player', { p_name: name, p_color: null });
+        saveRemotePlayer(name);
+      }
+      startRun({
+        duelId: duel.id,
+        seed: duel.seed,
+        code: null,
+        postSubmitTarget: 'hub',
+        postSubmitToast: 'Ergebnis gesendet',
+        role: 'join',
+        opponentName: sheet.creatorName,
+      });
+    } catch (e) {
+      sheet.busy = false;
+      sheet.nameError = isRemoteConnError(e) ? REMOTE_CONN_MSG : REMOTE_FAIL_MSG;
+      render();
+    }
+  }
+
+  async function challenge(opponentId, opponentName) {
+    if (remoteChallengeBusyRef.value || state.remoteDuel?.run || ctx.hasRemotePendingSubmit()) return;
+    remoteChallengeBusyRef.value = true;
+    if (state.route === 'remote-duell-einladen' || state.route === 'remote-duell') render();
+    try {
+      const row = await supabase.rpc('challenge_player', { p_opponent_id: opponentId });
+      if (!row?.id) throw new Error('fail');
+      rememberDuelSeed(row.id, row.seed, opponentName);
+      startRun({
+        duelId: row.id,
+        seed: row.seed,
+        code: null,
+        postSubmitTarget: 'hub',
+        postSubmitToast: `Duell an ${opponentName} geschickt`,
+        role: 'challenge',
+        opponentName,
+      });
+    } catch (e) {
+      const msg = String(e?.message || '');
+      if (msg.includes('gemeinsames Duell')) showAppToast('Noch kein gemeinsames Duell');
+      else showRemoteRpcError(e);
+    } finally {
+      remoteChallengeBusyRef.value = false;
+      state.remoteChallengeAsk = null;
+      if (state.route === 'remote-duell-einladen' || state.route === 'remote-duell') render();
+    }
+  }
+
+  const patchTurnRow = (duelId, patch) => {
+    const i = state.remoteTurnDuels.findIndex((d) => d.duelId === duelId);
+    if (i < 0) return;
+    state.remoteTurnDuels[i] = { ...state.remoteTurnDuels[i], ...patch };
+    if (state.route === 'remote-duell' || state.route === 'remote-duell-einladen') render();
+  };
+
+  async function playTurn(turn) {
+    if (ctx.hasRemotePendingSubmit() || state.remoteDuel?.run) return;
+    if (!turn?.duelId) return;
+    let seed = turn.loadFailed ? null : turn.seed;
+    if (seed == null && supabase.fetchDuelSeed) {
+      try {
+        const remoteSeed = await supabase.fetchDuelSeed(turn.duelId);
+        if (remoteSeed == null) throw new Error('no seed');
+        seed = parseSeed(remoteSeed).storage;
+        rememberDuelSeed(turn.duelId, seed, turn.opponentName);
+        patchTurnRow(turn.duelId, { seed, loadFailed: false });
+      } catch {
+        patchTurnRow(turn.duelId, { loadFailed: true });
+        showAppToast('Konnte Duell nicht laden');
+        return;
+      }
+    }
+    if (seed == null) return;
+    startRun({
+      duelId: turn.duelId,
+      seed,
+      code: null,
+      postSubmitTarget: 'hub',
+      postSubmitToast: 'Ergebnis gesendet',
+      role: 'join',
+      opponentName: turn.opponentName,
+    });
+  }
+
+  function bindJoinSheet(root) {
+    const sheet = state.remoteJoinSheet;
+    if (!sheet) return;
+    if (sheet.phase === 'code') {
+      const input = root.querySelector('#remote-code-input');
+      const syncCode = (raw) => {
+        const code = normalizeRemoteCodeInput(raw);
+        sheet.code = code;
+        if (input && input.value !== code) input.value = code;
+        root.querySelectorAll('[data-remote-code-slot]').forEach((el, i) => {
+          const ch = code.padEnd(4, ' ')[i];
+          el.textContent = ch.trim() ? ch : '·';
+        });
+        if (code.length === 4 && !joinBusy) {
+          void tryJoin(code).then(() => {
+            if (state.remoteJoinSheet?.phase === 'code') input?.focus({ preventScroll: true });
+          });
+        }
+      };
+      input?.addEventListener('input', () => syncCode(input.value));
+      input?.addEventListener('paste', (e) => {
+        e.preventDefault();
+        syncCode(e.clipboardData?.getData('text') || '');
+      });
+      root.querySelector('#remote-code-cancel')?.addEventListener('click', closeJoinSheet);
+      root.querySelector('[data-testid="remote-code-sheet"]')?.addEventListener('click', (e) => {
+        if (e.target.matches('.remote-sheet-overlay')) closeJoinSheet();
+      });
+      root.querySelector('[data-testid="remote-code-entry"]')?.addEventListener('click', focusCodeInput);
+      input?.focus({ preventScroll: true });
+      return;
+    }
+    if (sheet.phase !== 'accept') return;
+    const nameInput = root.querySelector('#remote-accept-name');
+    const go = root.querySelector('#remote-accept-go');
+    const syncGo = () => {
+      if (!go || loadRemotePlayer()) return;
+      go.disabled = !normalizePlayerName(String(nameInput?.value ?? '').trim()) || sheet.busy;
+    };
+    nameInput?.addEventListener('input', () => {
+      sheet.acceptName = nameInput.value ?? '';
+      syncGo();
+    });
+    go?.addEventListener('click', () => {
+      if (!go.disabled) void confirmAccept();
+    });
+    nameInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !go?.disabled) {
+        e.preventDefault();
+        void confirmAccept();
+      }
+    });
+    root.querySelector('#remote-accept-cancel')?.addEventListener('click', closeJoinSheet);
+    root.querySelector('[data-testid="remote-accept-sheet"]')?.addEventListener('click', (e) => {
+      if (e.target.matches('.remote-sheet-overlay')) closeJoinSheet();
+    });
+    syncGo();
+    if (!loadRemotePlayer()) nameInput?.focus({ preventScroll: true });
+  }
+
+  return {
+    refreshOpponents,
+    refreshHubLists,
+    openCodeSheet,
+    tryJoin,
+    challenge,
+    playTurn,
+    bindJoinSheet,
+    resetJoinBusy: () => {
+      joinBusy = false;
+    },
+    isJoinBusy: () => joinBusy,
+  };
+}

@@ -99,6 +99,39 @@ export function createSupabaseClient(options = {}) {
     return getSession();
   }
 
+  async function authGet(path, authRetry = true) {
+    const session = await getSession();
+    const res = await request(path, {
+      method: 'GET',
+      headers: {
+        ...AUTH_HEADERS,
+        Authorization: `Bearer ${session.access_token}`,
+        Accept: 'application/json',
+      },
+    });
+    if (res.status === 401 && authRetry) {
+      await signUpAnonymous();
+      return authGet(path, false);
+    }
+    const body = await res.json().catch(() => null);
+    if (!res.ok) throw err('rpc', body?.message || body?.msg || 'Anfrage fehlgeschlagen');
+    return body;
+  }
+
+  async function fetchDuelSeed(duelId) {
+    if (!duelId) return null;
+    const q = `id=eq.${encodeURIComponent(duelId)}&select=seed`;
+    const body = await authGet(`/rest/v1/duels?${q}`);
+    const row = Array.isArray(body) ? body[0] : body;
+    return row?.seed ?? null;
+  }
+
+  async function fetchOpenDuelCodes() {
+    const body = await authGet('/rest/v1/duels?status=eq.open&code=not.is.null&select=code');
+    if (!Array.isArray(body)) return [];
+    return body.map((r) => String(r.code || '').toUpperCase()).filter((c) => c.length === 4);
+  }
+
   async function rpc(name, params = {}, authRetry = true) {
     const session = await getSession();
     const res = await request(`/rest/v1/rpc/${encodeURIComponent(name)}`, {
@@ -122,7 +155,7 @@ export function createSupabaseClient(options = {}) {
     return rpcRow(body);
   }
 
-  return { ensureSession, rpc, hasStoredSession };
+  return { ensureSession, rpc, hasStoredSession, fetchDuelSeed, fetchOpenDuelCodes };
 }
 
 export const supabase = createSupabaseClient();

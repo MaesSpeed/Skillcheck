@@ -342,7 +342,11 @@ await page.evaluate(async () => {
 await page.waitForTimeout(200);
 record(
   'M2-Rest: Toast bei Fehler',
-  (await page.locator('#app-toast').textContent())?.includes('nicht geklappt')
+  await page.evaluate(() => {
+    const inline = document.querySelector('[data-testid="remote-invite-rpc-error"]')?.textContent || '';
+    const toast = document.getElementById('app-toast')?.textContent || '';
+    return inline.includes('nicht geklappt') || toast.includes('nicht geklappt');
+  })
 );
 
 createDuels = 0;
@@ -504,7 +508,7 @@ record(
         run.waitIndex = 0;
         run.roundIndex = 1;
         api.beginRemoteDuellGo(run, () => {}, () => {});
-        setTimeout(() => resolve(Boolean(run.mid?.[1]?.includes('Zu langsam'))), 1300);
+        setTimeout(() => resolve(run.roundHint === 'slow'), 1300);
       })
   )
 );
@@ -565,7 +569,24 @@ const inviteMetrics = await page.evaluate(() => {
   return { overflowY, canScroll, clipped };
 });
 record('M9: overflow-y auto', inviteMetrics.overflowY === 'auto');
-if (inviteMetrics.clipped) record('M9: Inhalt scrollt', inviteMetrics.canScroll);
+const m9Reach = await page.evaluate(() => {
+  const screen = document.querySelector('.remote-duell-invite-screen');
+  if (!screen) return false;
+  const buttons = [...screen.querySelectorAll('button')].filter((b) => {
+    const r = b.getBoundingClientRect();
+    return r.height > 0 && r.width > 0;
+  });
+  for (const btn of buttons) {
+    const r0 = btn.getBoundingClientRect();
+    if (r0.top >= 0 && r0.bottom <= window.innerHeight) continue;
+    screen.scrollTop = 0;
+    btn.scrollIntoView({ block: 'nearest' });
+    const r1 = btn.getBoundingClientRect();
+    if (r1.bottom > window.innerHeight + 1 || r1.top < -1) return false;
+  }
+  return true;
+});
+record('M9: Knöpfe per Scroll erreichbar', m9Reach);
 await discard.scrollIntoViewIfNeeded();
 await page.waitForFunction(
   () => {
