@@ -2428,13 +2428,37 @@ html.no-anim .board-frame {
 .remote-invite-pending {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
 }
 .remote-invite-pending__msg {
-  font-size: 0.88rem;
+  font-size: 0.82rem;
   color: #ffb4b4;
   margin: 0;
   text-align: center;
+  line-height: 1.3;
+}
+.remote-invite-pending__row {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 8px;
+}
+.remote-invite-pending__row .btn-primary {
+  flex: 1;
+  min-height: 42px;
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 0.88rem;
+}
+.remote-invite-pending__row .btn-link {
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
+  padding: 10px 12px;
+  align-self: center;
+}
+.remote-invite-pending__row--end {
+  justify-content: flex-end;
 }
 .remote-invite-actions {
   margin-top: auto;
@@ -2451,7 +2475,7 @@ html.no-anim .board-frame {
   min-height: 100dvh;
   max-height: 100dvh;
   overflow-x: hidden;
-  overflow-y: hidden;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   -webkit-overflow-scrolling: touch;

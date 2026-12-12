@@ -568,9 +568,25 @@ const inviteMetrics = await page.evaluate(() => {
   const clipped = d ? d.getBoundingClientRect().bottom > window.innerHeight + 2 : false;
   return { overflowY, canScroll, clipped };
 });
-record('M9: Einladen overflow hidden', inviteMetrics.overflowY === 'hidden');
-record('M9: kein Restscroll', !inviteMetrics.canScroll);
-record('M9: Verwerfen im Viewport', !inviteMetrics.clipped);
+record('M9: overflow-y auto', inviteMetrics.overflowY === 'auto');
+const m9Reach = await page.evaluate(() => {
+  const screen = document.querySelector('.remote-duell-invite-screen');
+  if (!screen) return false;
+  const buttons = [...screen.querySelectorAll('button')].filter((b) => {
+    const r = b.getBoundingClientRect();
+    return r.height > 0 && r.width > 0;
+  });
+  for (const btn of buttons) {
+    const r0 = btn.getBoundingClientRect();
+    if (r0.top >= 0 && r0.bottom <= window.innerHeight) continue;
+    screen.scrollTop = 0;
+    btn.scrollIntoView({ block: 'nearest' });
+    const r1 = btn.getBoundingClientRect();
+    if (r1.bottom > window.innerHeight + 1 || r1.top < -1) return false;
+  }
+  return true;
+});
+record('M9: Knöpfe per Scroll erreichbar', m9Reach);
 await discard.scrollIntoViewIfNeeded();
 await page.waitForFunction(
   () => {

@@ -34,6 +34,34 @@ function record(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`);
 }
 
+async function inviteButtonsReachable(page) {
+  return page.evaluate(() => {
+    const screen = document.querySelector('.remote-duell-invite-screen');
+    if (!screen) return false;
+    const buttons = [...screen.querySelectorAll('button')].filter((b) => {
+      const r = b.getBoundingClientRect();
+      return r.height > 0 && r.width > 0;
+    });
+    for (const btn of buttons) {
+      const r0 = btn.getBoundingClientRect();
+      if (r0.top >= 0 && r0.bottom <= window.innerHeight) continue;
+      screen.scrollTop = 0;
+      btn.scrollIntoView({ block: 'nearest' });
+      const r1 = btn.getBoundingClientRect();
+      if (r1.bottom > window.innerHeight + 1 || r1.top < -1) return false;
+    }
+    return true;
+  });
+}
+
+function makeOpponents(n) {
+  return Array.from({ length: n }, (_, i) => ({
+    id: `o-${i}`,
+    name: `Gegner${i + 1}`,
+    last_duel_at: new Date().toISOString(),
+  }));
+}
+
 record('Code: lowercase → uppercase', normalizeRemoteCodeInput('k7qm') === 'K7QM');
 record('Code: Leerzeichen ignorieren', normalizeRemoteCodeInput('K 7 Q M') === 'K7QM');
 record('Code: Paste voller Code', normalizeRemoteCodeInput('  ab7k  ') === 'AB7K');
@@ -469,7 +497,8 @@ record(
 );
 const h2Base = await page.evaluate(() => {
   const el = document.querySelector('[data-testid="remote-duell-share"]');
-  const noScroll = document.documentElement.scrollHeight <= window.innerHeight + 1;
+  const screen = document.querySelector('.remote-duell-invite-screen');
+  const noScroll = screen ? screen.scrollHeight <= screen.clientHeight + 1 : false;
   if (!el) return { visible: false, noScroll };
   const r = el.getBoundingClientRect();
   return {
@@ -484,7 +513,8 @@ await page.locator('[data-testid="remote-challenge"]').first().click();
 await page.waitForSelector('[data-testid="remote-challenge-ask"]');
 const h2Ask = await page.evaluate(() => {
   const el = document.querySelector('[data-testid="remote-duell-share"]');
-  const noScroll = document.documentElement.scrollHeight <= window.innerHeight + 1;
+  const screen = document.querySelector('.remote-duell-invite-screen');
+  const noScroll = screen ? screen.scrollHeight <= screen.clientHeight + 1 : false;
   if (!el) return { visible: false, noScroll };
   const r = el.getBoundingClientRect();
   return {
@@ -549,6 +579,87 @@ record(
   })
 );
 submitFails = false;
+
+const matrixRoundMs = [200, 200, 200, 200, 200];
+for (const [w, h] of [
+  [375, 553],
+  [375, 667],
+  [320, 568],
+]) {
+  for (let oppCount = 0; oppCount <= 3; oppCount += 1) {
+    for (const withError of [false, true]) {
+      const tag = `${w}x${h} ${oppCount}G ${withError ? 'err' : 'ok'}`;
+      const opps = makeOpponents(oppCount);
+      await page.setViewportSize({ width: w, height: h });
+      await page.evaluate(
+        ({ opps: rows, withError: err, roundMs: rm }) => {
+          localStorage.removeItem('skillcheck-remote-duel-pending-v1');
+          window.__skillcheck.state.remoteChallengeAsk = null;
+          window.__skillcheck.state.remoteInviteRpcError = err
+            ? 'Keine Verbindung, nochmal versuchen'
+            : null;
+          if (err) {
+            window.__skillcheck.ensureRemoteDuelSession({
+              duelId: 'd-create',
+              code: 'ZZZZ',
+              seed: '42424242',
+              roundMs: rm,
+              submitPending: true,
+              submitOk: false,
+              postSubmitTarget: 'invite',
+            });
+          } else {
+            window.__skillcheck.ensureRemoteDuelSession({
+              duelId: 'd-create',
+              code: 'ZZZZ',
+              seed: '42424242',
+              submitOk: true,
+            });
+          }
+          window.__skillcheck.state.remoteOpponents = rows;
+          window.__skillcheck.navigate('remote-duell-einladen');
+          window.__skillcheck.render();
+        },
+        { opps, withError, roundMs: matrixRoundMs }
+      );
+      record(`Einladen Knöpfe ${tag}`, await inviteButtonsReachable(page));
+      if (!withError && w === 375 && h === 553 && oppCount === 3) {
+        const noScroll = await page.evaluate(() => {
+          const s = document.querySelector('.remote-duell-invite-screen');
+          return s ? s.scrollHeight <= s.clientHeight + 1 : false;
+        });
+        record('M2: kompakt 3G 553 ohne Scroll', noScroll);
+      }
+      if (withError && w === 375 && h === 553 && oppCount === 2) {
+        record(
+          'Einladen Gegnerliste bei Fehler aus',
+          (await page.locator('[data-testid="remote-opponents-list"]').count()) === 0
+        );
+      }
+    }
+  }
+}
+
+await page.setViewportSize({ width: 375, height: 667 });
+await page.evaluate(() => {
+  window.__skillcheck.state.remoteInviteRpcError = null;
+  window.__skillcheck.state.remoteOpponents = [
+    { id: 'o-1', name: 'Alexandra', last_duel_at: new Date().toISOString() },
+  ];
+  window.__skillcheck.state.remoteChallengeAsk = { id: 'o-1', name: 'Alexandra' };
+  window.__skillcheck.ensureRemoteDuelSession({
+    duelId: 'd-create',
+    code: 'ZZZZ',
+    seed: '1',
+    submitOk: true,
+  });
+  window.__skillcheck.navigate('remote-duell-einladen');
+  window.__skillcheck.render();
+});
+record(
+  'Rückfrage mit Name',
+  (await page.locator('.remote-opponent-row__ask-text').textContent())?.includes('Gegen Alexandra?')
+);
 
 await browser.close();
 server.kill('SIGTERM');

@@ -430,14 +430,27 @@ export function renderRemoteDuellInvite({
   const shareLabel = submitInFlight ? 'Sendet …' : 'Code senden';
   const shareAttrs = shareDisabled ? ' disabled aria-busy="true"' : '';
 
-  const pendingBlock =
-    (submitPending || submitInFlight) && !submitOk
-      ? `<div class="remote-invite-pending" data-testid="remote-invite-pending">
-        ${submitPending && !submitInFlight ? '<p class="remote-invite-pending__msg">Ergebnis noch nicht gesendet.</p>' : ''}
-        ${submitPending && !submitInFlight ? '<button type="button" class="btn-primary" id="remote-duell-retry" data-testid="remote-duell-retry">Erneut senden</button>' : ''}
-        <button type="button" class="btn-link remote-duell-discard${discardArmed ? ' remote-duell-discard--armed' : ''}" id="remote-duell-discard" data-testid="remote-duell-discard">Verwerfen</button>
+  const inviteIssueActive =
+    Boolean(inviteRpcError) || ((submitPending || submitInFlight) && !submitOk);
+  const showRetry = submitPending && !submitInFlight && !submitOk;
+  const pendingBlock = inviteIssueActive
+    ? `<div class="remote-invite-pending" data-testid="remote-invite-pending">
+        ${inviteRpcError || (submitPending && !submitInFlight) ? '<p class="remote-invite-pending__msg">Ergebnis noch nicht gesendet.</p>' : ''}
+        <div class="remote-invite-pending__row${showRetry ? '' : ' remote-invite-pending__row--end'}">
+          ${showRetry ? '<button type="button" class="btn-primary" id="remote-duell-retry" data-testid="remote-duell-retry">Erneut senden</button>' : ''}
+          <button type="button" class="btn-link remote-duell-discard${discardArmed ? ' remote-duell-discard--armed' : ''}" id="remote-duell-discard" data-testid="remote-duell-discard">Verwerfen</button>
+        </div>
       </div>`
-      : '';
+    : '';
+
+  const opponentsSection = inviteIssueActive
+    ? ''
+    : `<div class="section-label remote-invite-section"><span>LETZTE GEGNER</span></div>
+      ${renderRemoteOpponentsList(opponents, {
+        challengeAsk,
+        limit: inviteOpponentLimit(),
+        actionsBlocked: blockOpponentActions,
+      })}`;
 
   return `
     <div class="screen remote-duell-invite-screen slide-in" data-screen="remote-duell-einladen">
@@ -449,12 +462,7 @@ export function renderRemoteDuellInvite({
       ${rpcErrorBlock}
       <p class="remote-invite-hint">Teile den Code mit deinem Gegner.</p>
       <div class="remote-code-row" data-testid="remote-invite-code">${boxes}</div>
-      <div class="section-label remote-invite-section"><span>LETZTE GEGNER</span></div>
-      ${renderRemoteOpponentsList(opponents, {
-        challengeAsk,
-        limit: inviteOpponentLimit(),
-        actionsBlocked: blockOpponentActions,
-      })}
+      ${opponentsSection}
       <div class="remote-invite-actions">
         <button type="button" class="btn-primary" id="remote-duell-share" data-testid="remote-duell-share"${shareAttrs}>${shareLabel}</button>
         ${pendingBlock}
