@@ -5,8 +5,12 @@ import { DUELL_COLORS, DUELL_ROUND_END_MS, waitSequence } from './duell.js';
 import {
   inviteOpponentLimit,
   renderRemoteOpponentsList,
-  renderRemoteTurnRow,
 } from './remoteDuellJoin.js';
+import {
+  renderRemoteDuelOverviewSections,
+  renderRemoteHubEmpty,
+  renderRemoteHubListState,
+} from './remoteDuellOverview.js';
 
 export const REMOTE_DUEL_ROUNDS = 5;
 export const REMOTE_DUEL_ROUND_COUNT = REMOTE_DUEL_ROUNDS;
@@ -334,16 +338,19 @@ export function renderRemoteDuellHub(busy = false, opts = {}) {
   const busyAttr = busy ? ' aria-busy="true"' : '';
   const label = busy ? 'Wird gestartet …' : 'Neues Duell';
   const codeBtnDisabled = busy || blockActions || opts.joinBusy ? ' disabled' : '';
-  const turnRows = (opts.turnDuels || [])
-    .map((d) => renderRemoteTurnRow({ ...d, disabled: blockActions }))
-    .join('');
-  const opponentsBlock = opts.opponents?.length
-    ? renderRemoteOpponentsList(opts.opponents, {
-        compact: true,
-        showSection: true,
-        actionsBlocked: blockActions,
-      })
-    : '';
+  const groups = opts.duelGroups || { dran: [], waiting: [], done: [] };
+  const hasDuels =
+    (groups.dran?.length || 0) + (groups.waiting?.length || 0) + (groups.done?.length || 0) > 0;
+  const listState = opts.hubListState || 'idle';
+  const listBody =
+    listState === 'loading' || listState === 'error'
+      ? renderRemoteHubListState({ state: listState })
+      : hasDuels
+        ? renderRemoteDuelOverviewSections(groups, {
+            blockActions,
+            turnMeta: opts.turnMeta || {},
+          })
+        : renderRemoteHubEmpty();
   const pendingLabel = pendingCode
     ? `Code ${escapeHtml(String(pendingCode).toUpperCase())}`
     : opts.pendingOpponentName
@@ -361,20 +368,20 @@ export function renderRemoteDuellHub(busy = false, opts = {}) {
   const newHint = blockActions
     ? '<p class="remote-hub-new-hint">Erst das offene Duell senden oder verwerfen.</p>'
     : '';
+  const dimCls = blockActions ? ' remote-duell-hub-footer--blocked' : '';
   return `
-    <div class="screen remote-duell-screen slide-in" data-screen="remote-duell">
+    <div class="screen remote-duell-screen remote-duell-screen--hub slide-in" data-screen="remote-duell">
       <header class="nav-header">
         <button type="button" class="nav-back" id="remote-duell-back" data-testid="remote-duell-back">&lt; SPIELMODUS</button>
       </header>
-      <h1 class="screen-title">Online-Duell</h1>
+      <h1 class="screen-title remote-duell-screen__title">Online-Duell</h1>
       ${pendingBanner}
-      ${turnRows ? `<div class="remote-hub-turns" data-testid="remote-hub-turns">${turnRows}</div>` : ''}
-      <div class="remote-duell-hub">
+      <div class="remote-hub-scroll" data-testid="remote-hub-scroll">${listBody}</div>
+      <div class="remote-duell-hub-footer${dimCls}" data-testid="remote-duell-hub-footer">
+        <button type="button" class="btn-secondary remote-duell-code" id="remote-duell-enter-code" data-testid="remote-duell-enter-code"${codeBtnDisabled}>Code eingeben</button>
         <button type="button" class="btn-primary remote-duell-new" id="remote-duell-new" data-testid="remote-duell-new"${disabled}${busyAttr}>${label}</button>
-        <button type="button" class="btn-secondary" id="remote-duell-enter-code" data-testid="remote-duell-enter-code"${codeBtnDisabled}>Code eingeben</button>
         ${newHint}
       </div>
-      ${opponentsBlock}
     </div>`;
 }
 

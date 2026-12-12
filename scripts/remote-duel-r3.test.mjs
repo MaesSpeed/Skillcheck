@@ -374,13 +374,18 @@ await page.evaluate(() => {
     submitOk: false,
     opponentName: 'GegnerX',
   };
+  window.__skillcheck.state.remoteDuelGroups = {
+    dran: [{ duel_id: 'd-turn', opponent_name: 'Robin', status: 'active', i_played: false }],
+    waiting: [],
+    done: [],
+  };
+  window.__skillcheck.state.remoteHubListState = 'idle';
   window.__skillcheck.state.remoteTurnDuels = [{ duelId: 'd-turn', opponentName: 'Robin', seed: '42424242' }];
-  window.__skillcheck.state.remoteOpponents = [{ id: 'opp-1', name: 'Alex', last_duel_at: new Date().toISOString() }];
   window.__skillcheck.navigate('remote-duell');
   window.__skillcheck.render();
 });
 record('H3: Pending-Banner ohne Code', (await page.locator('[data-testid="remote-hub-pending"]').count()) === 1);
-record('H4: Herausfordern gesperrt', await page.locator('[data-testid="remote-challenge"]').first().isDisabled());
+record('H4: Neues Duell gesperrt', await page.locator('[data-testid="remote-duell-new"]').isDisabled());
 record('H4: Du-bist-dran gesperrt', await page.locator('[data-testid="remote-turn-row"]').first().isDisabled());
 
 opponents = [];
@@ -451,6 +456,12 @@ myDuels = [
 ];
 await page.evaluate(() => {
   window.__skillcheck.rememberDuelSeed('d-turn', '42424242', 'Robin');
+  window.__skillcheck.state.remoteDuelGroups = {
+    dran: [{ duel_id: 'd-turn', opponent_name: 'Robin', status: 'active', i_played: false }],
+    waiting: [],
+    done: [],
+  };
+  window.__skillcheck.state.remoteHubListState = 'idle';
   window.__skillcheck.state.remoteTurnDuels = [
     { duelId: 'd-turn', opponentName: 'Robin', seed: '42424242' },
   ];
@@ -463,6 +474,12 @@ await page.setViewportSize({ width: 375, height: 667 });
 await page.evaluate(() => {
   localStorage.removeItem('skillcheck-remote-duel-pending-v1');
   window.__skillcheck.state.remoteDuel = null;
+  window.__skillcheck.state.remoteDuelGroups = {
+    dran: [{ duel_id: 'd-turn', opponent_name: 'Robin', status: 'active', i_played: false }],
+    waiting: [],
+    done: [],
+  };
+  window.__skillcheck.state.remoteHubListState = 'idle';
   window.__skillcheck.state.remoteTurnDuels = [
     { duelId: 'd-turn', opponentName: 'Robin', seed: '42424242' },
   ];

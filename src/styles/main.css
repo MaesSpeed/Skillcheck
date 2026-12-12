@@ -2286,6 +2286,154 @@ html.no-anim .board-frame {
 .remote-duell-screen .screen-title {
   margin-top: 12vh;
 }
+.remote-duell-screen--hub {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  min-height: 100vh;
+  padding-bottom: 0;
+}
+.remote-duell-screen--hub .remote-duell-screen__title {
+  margin-top: 4vh;
+  margin-bottom: 8px;
+  flex-shrink: 0;
+}
+.remote-hub-scroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 0 16px 12px;
+  min-height: 0;
+}
+.remote-hub-section {
+  margin-bottom: 14px;
+}
+.remote-hub-section__title {
+  margin: 0 0 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.remote-hub-section__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.remote-duel-row {
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.remote-duel-row__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.remote-duel-neu {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--duell-p1);
+  color: #051018;
+  font-size: 0.62rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.remote-hub-empty,
+.remote-hub-list-hint {
+  margin: 24px 8px;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  text-align: center;
+  line-height: 1.4;
+}
+.remote-hub-list-hint--error {
+  width: 100%;
+  background: none;
+  border: none;
+  font-family: var(--font-ui);
+  color: #ffb4b4;
+  cursor: pointer;
+}
+.remote-hub-list-hint__tap {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.82rem;
+  color: var(--cyan);
+}
+.remote-duell-hub-footer {
+  flex-shrink: 0;
+  padding: 10px 20px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(180deg, rgba(7, 8, 15, 0) 0%, rgba(7, 8, 15, 0.92) 28%);
+}
+.remote-duell-hub-footer .btn-secondary.remote-duell-code {
+  width: 100%;
+  max-width: none;
+  margin: 0 0 8px;
+  min-height: 44px;
+  font-size: 0.9rem;
+}
+.remote-duell-hub-footer .btn-primary.remote-duell-new {
+  width: 100%;
+  max-width: none;
+  min-height: 56px;
+  font-size: 1.05rem;
+  margin: 0;
+}
+.remote-duell-hub-footer--blocked .btn-primary:disabled,
+.remote-duell-hub-footer--blocked .btn-secondary:disabled {
+  opacity: 0.45;
+}
+.remote-run-card__avatar--opp {
+  background: var(--duell-p2);
+  box-shadow: 0 0 16px rgba(var(--duell-p2-rgb), 0.45);
+}
+.duell-split__badge--counts {
+  max-width: 92px;
+  padding: 0 6px;
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 18px;
+  height: 18px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.remote-duell-result-screen .screen-title {
+  margin-top: 2vh;
+}
+.remote-result-sub {
+  margin: 0 20px 12px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+.remote-result-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 16px;
+}
+.remote-result-card {
+  margin: 0;
+  padding: 12px 14px;
+}
+.remote-result-loading,
+.remote-result-error {
+  margin: 0 20px 10px;
+  text-align: center;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+.remote-result-error {
+  color: #ffb4b4;
+}
 .remote-duell-hub {
   margin-top: 18vh;
   padding: 0 20px;

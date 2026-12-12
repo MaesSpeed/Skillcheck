@@ -1,6 +1,7 @@
 import { createRemoteDuellRun } from './remoteDuellRun.js';
 import { parseSeed } from '../lib/parseSeed.js';
 import { rpcListRows } from '../lib/rpcList.js';
+import { groupMyDuels, normalizeMyCounts } from '../lib/remoteDuelGroups.js';
 import { loadDuelSeedMeta, rememberDuelSeed } from '../lib/remoteDuelSeeds.js';
 import {
   classifyJoinByCodeError,
@@ -27,7 +28,11 @@ export function createRemoteHubApi(ctx) {
     REMOTE_CONN_MSG,
     REMOTE_FAIL_MSG,
     remoteChallengeBusyRef,
+    applyRemoteMenuCounts,
+    patchDuellMenuBadge,
   } = ctx;
+
+  let hubListInFlight = false;
 
   const isOwnCodeSync = (norm) => {
     const pending = loadRemoteDuelPending();
@@ -79,51 +84,90 @@ export function createRemoteHubApi(ctx) {
     }
   }
 
-  async function refreshRemoteData() {
-    if (state._pauseRemoteRefresh || !supabase.hasStoredSession()) return;
-    let needsRender = false;
+  async function applyCountsRpc() {
     try {
-      const opp = rpcListRows(await supabase.rpc('last_opponents', { p_limit: 10 }));
-      state.remoteOpponents = opp;
-      needsRender = true;
+      const counts = normalizeMyCounts(await supabase.rpc('my_counts', {}));
+      state.remoteMenuCounts = counts;
+      applyRemoteMenuCounts?.(counts);
     } catch {
       /* optional */
     }
-    try {
-      const list = rpcListRows(await supabase.rpc('my_duels', {}));
-      const turns = [];
-      for (const d of list) {
-        if (d.status !== 'active' || d.i_played) continue;
-        const duelId = d.duel_id;
-        let seed = loadDuelSeedMeta(duelId)?.seed ?? null;
-        if (seed == null && supabase.fetchDuelSeed) {
-          try {
-            const remoteSeed = await supabase.fetchDuelSeed(duelId);
-            if (remoteSeed != null) {
-              seed = parseSeed(remoteSeed).storage;
-              rememberDuelSeed(duelId, seed, d.opponent_name || 'Gegner');
-            }
-          } catch {
-            turns.push({
-              duelId,
-              opponentName: d.opponent_name || 'Gegner',
-              seed: null,
-              loadFailed: true,
-            });
-            continue;
+  }
+
+  async function syncTurnSeedsFromList(list) {
+    const turns = [];
+    const meta = {};
+    for (const d of list) {
+      if (d.status !== 'active' || d.i_played) continue;
+      const duelId = d.duel_id;
+      let seed = loadDuelSeedMeta(duelId)?.seed ?? null;
+      if (seed == null && supabase.fetchDuelSeed) {
+        try {
+          const remoteSeed = await supabase.fetchDuelSeed(duelId);
+          if (remoteSeed != null) {
+            seed = parseSeed(remoteSeed).storage;
+            rememberDuelSeed(duelId, seed, d.opponent_name || 'Gegner');
           }
-        }
-        if (seed != null) {
-          turns.push({ duelId, opponentName: d.opponent_name || 'Gegner', seed, loadFailed: false });
+        } catch {
+          turns.push({
+            duelId,
+            opponentName: d.opponent_name || 'Gegner',
+            seed: null,
+            loadFailed: true,
+          });
+          meta[duelId] = { loadFailed: true };
+          continue;
         }
       }
-      state.remoteTurnDuels = turns;
-      needsRender = true;
-    } catch {
-      /* optional */
+      if (seed != null) {
+        turns.push({ duelId, opponentName: d.opponent_name || 'Gegner', seed, loadFailed: false });
+        meta[duelId] = { loadFailed: false };
+      }
     }
-    void loadOpenCodes();
-    if (needsRender && (state.route === 'remote-duell' || state.route === 'remote-duell-einladen')) render();
+    state.remoteTurnDuels = turns;
+    state.remoteTurnMeta = meta;
+  }
+
+  async function refreshRemoteData() {
+    if (state._pauseRemoteRefresh || !supabase.hasStoredSession()) return;
+    if (hubListInFlight) return;
+    hubListInFlight = true;
+    const routes = ['remote-duell', 'remote-duell-einladen'];
+    let needsRender = false;
+    try {
+      const prevErr = state.remoteHubListState === 'error';
+      if (!prevErr) state.remoteHubListState = 'loading';
+      if (routes.includes(state.route)) render();
+
+      try {
+        const list = rpcListRows(await supabase.rpc('my_duels', {}));
+        state.remoteDuelGroups = groupMyDuels(list);
+        state.remoteHubDuelsRaw = list;
+        state.remoteHubListState = 'idle';
+        needsRender = true;
+        if (routes.includes(state.route)) render();
+        await syncTurnSeedsFromList(list);
+        needsRender = true;
+      } catch {
+        state.remoteHubListState = 'error';
+        needsRender = true;
+      }
+
+      try {
+        const opp = rpcListRows(await supabase.rpc('last_opponents', { p_limit: 10 }));
+        state.remoteOpponents = opp;
+        needsRender = true;
+      } catch {
+        /* optional */
+      }
+
+      await applyCountsRpc();
+      void loadOpenCodes();
+      if (needsRender && routes.includes(state.route)) render();
+      if (state.route === 'spielmodus') patchDuellMenuBadge?.();
+    } finally {
+      hubListInFlight = false;
+    }
   }
 
   async function refreshOpponents() {
@@ -282,6 +326,81 @@ export function createRemoteHubApi(ctx) {
     if (state.route === 'remote-duell' || state.route === 'remote-duell-einladen') render();
   };
 
+  async function openDuelResult(duelRow) {
+    if (ctx.hasRemotePendingSubmit() || state.remoteDuel?.run) return;
+    if (!duelRow?.duel_id) return;
+    const duelId = duelRow.duel_id;
+    const opponentName = duelRow.opponent_name || 'Gegner';
+    state.remoteResultView = {
+      duelId,
+      opponentName,
+      myName: loadRemotePlayer() || 'Du',
+      myAvg: null,
+      oppAvg: null,
+      loading: true,
+      error: '',
+    };
+    navigate('remote-duell-ergebnis');
+    void supabase.rpc('mark_seen', { p_duel_id: duelId }).catch(() => {});
+    const markSeenLocal = () => {
+      const raw = state.remoteHubDuelsRaw;
+      if (!Array.isArray(raw)) return;
+      const i = raw.findIndex((d) => d.duel_id === duelId);
+      if (i >= 0) raw[i] = { ...raw[i], seen: true };
+      state.remoteDuelGroups = groupMyDuels(raw);
+    };
+    markSeenLocal();
+    void applyCountsRpc();
+    try {
+      const uid = supabase.getAuthUserId?.();
+      const rows = await supabase.fetchDuelResults(duelId);
+      let myAvg = null;
+      let oppAvg = null;
+      for (const r of rows) {
+        if (uid && r.player_id === uid) myAvg = r.avg_ms;
+        else oppAvg = r.avg_ms;
+      }
+      if (state.remoteResultView?.duelId !== duelId) return;
+      state.remoteResultView = {
+        ...state.remoteResultView,
+        myAvg,
+        oppAvg,
+        loading: false,
+        error: myAvg == null && oppAvg == null ? 'Ergebnis nicht verfügbar' : '',
+      };
+      render();
+    } catch (e) {
+      if (state.remoteResultView?.duelId !== duelId) return;
+      state.remoteResultView = {
+        ...state.remoteResultView,
+        loading: false,
+        error: isRemoteConnError(e) ? REMOTE_CONN_MSG : 'Ergebnis nicht geladen',
+      };
+      render();
+    }
+  }
+
+  function onHubDuelRow(action, duelId) {
+    const find = (g) => (g || []).find((d) => d.duel_id === duelId);
+    const row =
+      find(state.remoteDuelGroups?.dran) ||
+      find(state.remoteDuelGroups?.waiting) ||
+      find(state.remoteDuelGroups?.done) ||
+      (state.remoteHubDuelsRaw || []).find((d) => d.duel_id === duelId);
+    if (!row) return;
+    if (action === 'play') {
+      const turn = state.remoteTurnDuels.find((t) => t.duelId === duelId) || {
+        duelId,
+        opponentName: row.opponent_name || 'Gegner',
+        seed: loadDuelSeedMeta(duelId)?.seed ?? null,
+        loadFailed: state.remoteTurnMeta?.[duelId]?.loadFailed,
+      };
+      void playTurn(turn);
+      return;
+    }
+    if (action === 'result') void openDuelResult(row);
+  }
+
   async function playTurn(turn) {
     if (ctx.hasRemotePendingSubmit() || state.remoteDuel?.run) return;
     if (!turn?.duelId) return;
@@ -378,6 +497,8 @@ export function createRemoteHubApi(ctx) {
     tryJoin,
     challenge,
     playTurn,
+    onHubDuelRow,
+    openDuelResult,
     bindJoinSheet,
     resetJoinBusy: () => {
       joinBusy = false;
