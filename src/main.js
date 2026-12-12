@@ -75,6 +75,7 @@ import {
   renderRemoteDuellHub,
   renderRemoteDuellInvite,
   renderRemoteDuellPlay,
+  renderRemoteDuellResult,
   REMOTE_DUEL_ROUNDS,
   seedToRngSeed,
   shareInviteCode,
@@ -96,7 +97,6 @@ import {
   renderRemoteCodeEntrySheet,
 } from './games/remoteDuellJoin.js';
 import { createRemoteHubApi } from './games/remoteDuellHub.js';
-import { renderRemoteDuellResult } from './games/remoteDuellResult.js';
 import { formatRemoteMenuCounts, normalizeMyCounts } from './lib/remoteDuelGroups.js';
 
 if (new URLSearchParams(location.search).has('screenshot')) {
@@ -149,6 +149,10 @@ const state = {
   remoteDuelGroups: { dran: [], waiting: [], done: [] },
   remoteHubListState: 'idle',
   remoteHubDuelsRaw: [],
+  remoteHubListKey: '',
+  remoteHubLoadedOnce: false,
+  remoteHubStale: false,
+  remoteHubHasOpened: false,
   remoteTurnMeta: {},
   remoteResultView: null,
   nameSheet: null,
@@ -174,6 +178,10 @@ function navigate(route, opts = {}) {
   }
   if (route === 'duell-setup' && prevRoute !== 'duell-setup') {
     state.duellSetupSlideIn = true;
+  }
+  if (route === 'remote-duell' && prevRoute !== 'remote-duell') {
+    state.remoteHubSlideIn = !state.remoteHubHasOpened;
+    if (!state.remoteHubHasOpened) state.remoteHubHasOpened = true;
   }
   if (prevRoute === 'remote-duell-spiel' && route !== 'remote-duell-spiel') {
     cleanupRemoteDuellRun(state.remoteDuel?.run);
@@ -316,6 +324,7 @@ function hideAppToast() {
 }
 
 function showAppToast(message, placement = 'top') {
+  const place = placement === 'top' && state.route === 'remote-duell' ? 'bottom' : placement;
   let el = document.getElementById('app-toast');
   if (!el) {
     el = document.createElement('p');
@@ -324,8 +333,8 @@ function showAppToast(message, placement = 'top') {
     el.setAttribute('role', 'status');
     document.body.appendChild(el);
   }
-  el.classList.toggle('app-toast--run', placement === 'run');
-  el.classList.toggle('app-toast--bottom', placement === 'bottom');
+  el.classList.toggle('app-toast--run', place === 'run');
+  el.classList.toggle('app-toast--bottom', place === 'bottom');
   el.textContent = message;
   el.hidden = false;
   clearTimeout(showAppToast._t);
@@ -692,12 +701,16 @@ function duelGroupsForHub() {
 }
 
 function remoteHubRenderOpts() {
+  const slideIn = !!state.remoteHubSlideIn;
+  state.remoteHubSlideIn = false;
   return {
     pendingSubmit: hasRemotePendingSubmit(),
     pendingCode: pendingInviteCode(),
     pendingOpponentName: pendingOpponentLabel(),
     duelGroups: duelGroupsForHub(),
     hubListState: state.remoteHubListState,
+    hubStale: state.remoteHubStale,
+    slideIn,
     turnMeta: state.remoteTurnMeta || {},
     joinBusy: remoteHub.isJoinBusy(),
     discardArmed: state.remoteDuel?.discardArmed ?? false,
@@ -725,6 +738,9 @@ function bindRemoteDuell(root) {
     });
   });
   root.querySelector('#remote-hub-retry')?.addEventListener('click', () => {
+    void remoteHub.refreshHubLists();
+  });
+  root.querySelector('#remote-hub-stale-hint')?.addEventListener('click', () => {
     void remoteHub.refreshHubLists();
   });
   remoteHub.bindJoinSheet(root);
@@ -3593,6 +3609,7 @@ window.__skillcheck = {
   state,
   navigate,
   render,
+  showAppToast,
   startGame,
   beginSignalWindow,
   finishSignal,

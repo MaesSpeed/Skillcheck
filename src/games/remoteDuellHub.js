@@ -1,7 +1,7 @@
 import { createRemoteDuellRun } from './remoteDuellRun.js';
 import { parseSeed } from '../lib/parseSeed.js';
 import { rpcListRows } from '../lib/rpcList.js';
-import { groupMyDuels, normalizeMyCounts } from '../lib/remoteDuelGroups.js';
+import { duelsListKey, groupMyDuels, hubHasDuels, normalizeMyCounts } from '../lib/remoteDuelGroups.js';
 import { loadDuelSeedMeta, rememberDuelSeed } from '../lib/remoteDuelSeeds.js';
 import {
   classifyJoinByCodeError,
@@ -135,21 +135,34 @@ export function createRemoteHubApi(ctx) {
     const routes = ['remote-duell', 'remote-duell-einladen'];
     let needsRender = false;
     try {
-      const prevErr = state.remoteHubListState === 'error';
-      if (!prevErr) state.remoteHubListState = 'loading';
-      if (routes.includes(state.route)) render();
+      const hadList = hubHasDuels(state.remoteDuelGroups);
+      if (!state.remoteHubLoadedOnce && !hadList) {
+        state.remoteHubListState = 'loading';
+        if (state.route === 'remote-duell') render();
+      }
 
       try {
+        const wasStale = state.remoteHubStale;
         const list = rpcListRows(await supabase.rpc('my_duels', {}));
-        state.remoteDuelGroups = groupMyDuels(list);
-        state.remoteHubDuelsRaw = list;
+        const key = duelsListKey(list);
+        const listChanged = key !== state.remoteHubListKey;
+        if (listChanged) {
+          state.remoteDuelGroups = groupMyDuels(list);
+          state.remoteHubDuelsRaw = list;
+          state.remoteHubListKey = key;
+        }
+        state.remoteHubStale = false;
         state.remoteHubListState = 'idle';
-        needsRender = true;
-        if (routes.includes(state.route)) render();
+        state.remoteHubLoadedOnce = true;
+        needsRender = listChanged || wasStale;
         await syncTurnSeedsFromList(list);
-        needsRender = true;
       } catch {
-        state.remoteHubListState = 'error';
+        if (hadList || hubHasDuels(state.remoteDuelGroups)) {
+          state.remoteHubStale = true;
+          state.remoteHubListState = 'idle';
+        } else {
+          state.remoteHubListState = 'error';
+        }
         needsRender = true;
       }
 
@@ -163,7 +176,7 @@ export function createRemoteHubApi(ctx) {
 
       await applyCountsRpc();
       void loadOpenCodes();
-      if (needsRender && routes.includes(state.route)) render();
+      if (needsRender && state.route === 'remote-duell') render();
       if (state.route === 'spielmodus') patchDuellMenuBadge?.();
     } finally {
       hubListInFlight = false;
@@ -414,7 +427,7 @@ export function createRemoteHubApi(ctx) {
         patchTurnRow(turn.duelId, { seed, loadFailed: false });
       } catch {
         patchTurnRow(turn.duelId, { loadFailed: true });
-        showAppToast('Konnte Duell nicht laden');
+        showAppToast('Konnte Duell nicht laden', 'bottom');
         return;
       }
     }

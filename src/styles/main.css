@@ -2289,9 +2289,14 @@ html.no-anim .board-frame {
 .remote-duell-screen--hub {
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
-  min-height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
   padding-bottom: 0;
+  animation: none;
+}
+.remote-duell-screen--hub.slide-in {
+  animation: none;
 }
 .remote-duell-screen--hub .remote-duell-screen__title {
   margin-top: 4vh;
@@ -2327,6 +2332,38 @@ html.no-anim .board-frame {
   padding: 10px 12px;
   text-align: left;
   border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.remote-duel-row--blocked {
+  opacity: 0.45;
+}
+.remote-duel-pill {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: rgba(var(--duell-p1-rgb), 0.15);
+  color: var(--duell-p1);
+  border: 1px solid rgba(var(--duell-p1-rgb), 0.35);
+}
+.remote-duel-pill--mute {
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.remote-hub-stale-hint {
+  display: block;
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 10px;
+  background: rgba(255, 180, 140, 0.08);
+  color: #ffb48c;
+  font-family: var(--font-ui);
+  font-size: 0.8rem;
+  text-align: center;
+  cursor: pointer;
 }
 .remote-duel-row__title {
   overflow: hidden;
@@ -2433,16 +2470,6 @@ html.no-anim .board-frame {
 }
 .remote-result-error {
   color: #ffb4b4;
-}
-.remote-duell-hub {
-  margin-top: 18vh;
-  padding: 0 20px;
-}
-.remote-duell-hub .btn-primary {
-  width: 100%;
-  max-width: none;
-  min-height: 56px;
-  font-size: 1.05rem;
 }
 .remote-duell-invite-screen .screen-title {
   margin-top: 2vh;
@@ -2689,16 +2716,6 @@ html.no-anim .board-frame {
 .remote-duell-progress .signal-stat__text {
   font-size: 0.85rem;
   color: var(--text-muted);
-}
-.remote-hub-turns {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-.remote-turn-row {
-  width: 100%;
-  text-align: left;
 }
 .remote-opponents {
   display: flex;

@@ -78,3 +78,15 @@ export function duelRowSubtitle(d, section) {
 export function isDuelUnseen(d) {
   return String(d.status) === 'done' && !d.seen;
 }
+
+export function duelsListKey(list) {
+  if (!list?.length) return '';
+  return list
+    .map((d) => `${d.duel_id}:${d.status}:${d.i_played}:${d.seen}:${d.finished_at || ''}`)
+    .join('|');
+}
+
+export function hubHasDuels(groups) {
+  if (!groups) return false;
+  return (groups.dran?.length || 0) + (groups.waiting?.length || 0) + (groups.done?.length || 0) > 0;
+}

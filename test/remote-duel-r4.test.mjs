@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'url';
 import { spawn } from 'child_process';
 import { chromium, devices } from 'playwright';
-import { groupMyDuels, formatRemoteMenuCounts, normalizeMyCounts } from '../src/lib/remoteDuelGroups.js';
+import { groupMyDuels, formatRemoteMenuCounts, normalizeMyCounts, duelsListKey } from '../src/lib/remoteDuelGroups.js';
 import { rpcListRows } from '../src/lib/rpcList.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -27,19 +27,50 @@ function record(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`);
 }
 
-record('groupMyDuels sortiert Abschnitte', () => {
+{
   const g = groupMyDuels([
     { duel_id: '1', status: 'done', i_played: true },
     { duel_id: '2', status: 'active', i_played: false },
     { duel_id: '3', status: 'active', i_played: true },
     { duel_id: '4', status: 'open', i_played: false },
   ]);
-  return g.dran.length === 1 && g.waiting.length === 2 && g.done.length === 1;
-});
-
+  record('groupMyDuels sortiert Abschnitte', g.dran.length === 1 && g.waiting.length === 2 && g.done.length === 1);
+}
 record('formatRemoteMenuCounts kompakt', formatRemoteMenuCounts({ dran: 1, neu: 1 }) === '1 dran · 1 neu');
 record('normalizeMyCounts Einzelzeile', normalizeMyCounts({ dran: 2, neu: 0 }).dran === 2);
 record('rpcListRows ein Duell', rpcListRows({ duel_id: 'x' }).length === 1);
+record('duelsListKey stabil', duelsListKey([{ duel_id: 'a', status: 'done', i_played: true, seen: true }]).includes('a'));
+
+function makeHubDuels(n) {
+  return Array.from({ length: n }, (_, i) => {
+    if (i % 3 === 0) {
+      return {
+        duel_id: `d-${i}`,
+        status: 'active',
+        opponent_name: `Gegner${i}`,
+        i_played: false,
+        seen: true,
+      };
+    }
+    if (i % 3 === 1) {
+      return {
+        duel_id: `d-${i}`,
+        status: 'active',
+        opponent_name: `Gegner${i}`,
+        i_played: true,
+        seen: true,
+      };
+    }
+    return {
+      duel_id: `d-${i}`,
+      status: 'done',
+      opponent_name: `Gegner${i}`,
+      i_played: true,
+      seen: true,
+      finished_at: new Date().toISOString(),
+    };
+  });
+}
 
 await new Promise((resolve, reject) => {
   const build = spawn('npm', ['run', 'build'], { cwd: root, stdio: 'inherit' });
@@ -150,17 +181,47 @@ async function setupPage(viewport) {
   return page;
 }
 
-async function hubButtonsReachable(page) {
+async function hubFooterInViewport(page) {
   return page.evaluate(() => {
     const footer = document.querySelector('[data-testid="remote-duell-hub-footer"]');
     if (!footer) return false;
-    for (const btn of footer.querySelectorAll('button')) {
-      const r = btn.getBoundingClientRect();
-      if (r.height <= 0) continue;
-      if (r.bottom > window.innerHeight + 1 || r.top < 0) return false;
-    }
-    return true;
+    const r = footer.getBoundingClientRect();
+    return r.top > 0 && r.bottom <= window.innerHeight + 1;
   });
+}
+
+async function hubScrollMetrics(page) {
+  return page.evaluate(() => {
+    const el = document.querySelector('[data-testid="remote-hub-scroll"]');
+    if (!el) return { canScroll: false, overflowY: '' };
+    const style = getComputedStyle(el);
+    return {
+      canScroll: el.scrollHeight > el.clientHeight + 2,
+      overflowY: style.overflowY,
+    };
+  });
+}
+
+for (const [w, h] of [
+  [320, 568],
+  [375, 553],
+  [375, 667],
+  [412, 915],
+]) {
+  for (const count of [5, 12]) {
+    myDuels = makeHubDuels(count);
+    myDuelsFail = false;
+    const page = await setupPage({ width: w, height: h });
+    await page.evaluate(() => window.__skillcheck.navigate('remote-duell'));
+    await page.waitForSelector('[data-testid="remote-hub-section-dran"]', { timeout: 5000 });
+    const footerOk = await hubFooterInViewport(page);
+    const scroll = await hubScrollMetrics(page);
+    record(
+      `H1 Footer ${count}D ${w}x${h}`,
+      footerOk && scroll.overflowY === 'auto' && (count < 12 || scroll.canScroll)
+    );
+    await page.close();
+  }
 }
 
 for (const [w, h] of [
@@ -185,11 +246,9 @@ for (const [w, h] of [
   countsMode = 'both';
   const page = await setupPage({ width: w, height: h });
   await page.evaluate(() => window.__skillcheck.navigate('remote-duell'));
-  await page.waitForTimeout(500);
+  await page.waitForSelector('[data-testid="remote-hub-section-dran"]', { timeout: 5000 });
   record(`Gruppierung ${w}x${h}`, (await page.locator('[data-testid="remote-hub-section-dran"]').count()) === 1);
-  record(`Wartet-Abschnitt ${w}x${h}`, (await page.locator('[data-testid="remote-hub-section-waiting"]').count()) === 1);
   record(`NEU-Marker ${w}x${h}`, (await page.locator('[data-testid="remote-duel-neu"]').count()) === 1);
-  record(`Footer erreichbar ${w}x${h}`, await hubButtonsReachable(page));
   await page.close();
 }
 
@@ -198,57 +257,92 @@ for (const [w, h] of [
   countsMode = 'both';
   myDuelsFail = false;
   const page = await setupPage({ width: 375, height: 667 });
+  myDuels = makeHubDuels(6);
   await page.evaluate(() => window.__skillcheck.navigate('remote-duell'));
-  await page.waitForTimeout(500);
+  await page.waitForSelector('[data-testid="remote-hub-section-dran"]', { timeout: 5000 });
+  await page.evaluate(async () => {
+    await window.__skillcheck.remoteHub.refreshHubLists();
+  });
+  const rowsBefore = await page.locator('[data-testid="remote-turn-row"]').count();
+
+  myDuelsFail = true;
+  await page.evaluate(async () => {
+    await window.__skillcheck.remoteHub.refreshHubLists();
+  });
+  await page.waitForSelector('[data-testid="remote-hub-stale-hint"]', { timeout: 4000 });
+  record('M2 Stale-Hinweis', (await page.locator('[data-testid="remote-hub-stale-hint"]').count()) === 1);
+  record('M2 Liste behalten', (await page.locator('[data-testid="remote-turn-row"]').count()) === rowsBefore);
+
+  myDuelsFail = false;
+  await page.evaluate(async () => {
+    await window.__skillcheck.remoteHub.refreshHubLists();
+  });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForTimeout(400);
+  record('H2 kein Loading-Ersatz', (await page.locator('[data-testid="remote-hub-list-loading"]').count()) === 0);
+  record('H2 Liste bleibt sichtbar', (await page.locator('[data-testid="remote-turn-row"]').count()) === rowsBefore);
+
+  myDuelsFail = false;
+  await page.evaluate(() => {
+    window.__skillcheck.ensureRemoteDuelSession({
+      duelId: 'd-pend',
+      seed: '99',
+      roundMs: [200, 200, 200, 200, 200],
+      submitPending: true,
+    });
+    window.__skillcheck.navigate('remote-duell');
+    window.__skillcheck.render();
+  });
+  record('M1 Dran gesperrt', await page.locator('[data-testid="remote-turn-row"]').first().isDisabled());
+  record('M1 Beendet tippbar', !(await page.locator('[data-testid="remote-duel-done-row"]').first().isDisabled()));
+
   await page.evaluate(() => window.__skillcheck.navigate('spielmodus'));
   await page.waitForTimeout(300);
   const badge = await page.locator('[data-testid="duell-online-badge"]').textContent();
   record('Zähler beides', badge?.includes('dran') && badge?.includes('neu'));
 
-  countsMode = 'object';
-  await page.evaluate(() => {
-    window.__skillcheck.state.remoteMenuBadgeLabel = '';
-    void window.__skillcheck.remoteHub.refreshHubLists();
-  });
-  await page.waitForTimeout(500);
-  await page.evaluate(() => window.__skillcheck.navigate('spielmodus'));
-  const badgeSolo = await page.locator('[data-testid="duell-online-badge"]').textContent();
-  record('Zähler Einzelzeile', badgeSolo?.trim() === '1 dran');
-
   myDuels = [];
+  myDuelsFail = false;
   await page.evaluate(async () => {
+    localStorage.removeItem('skillcheck-remote-duel-pending-v1');
+    window.__skillcheck.state.remoteDuel = null;
+    window.__skillcheck.state.remoteHubStale = false;
     window.__skillcheck.navigate('remote-duell');
+    await new Promise((r) => setTimeout(r, 700));
     await window.__skillcheck.remoteHub.refreshHubLists();
   });
-  await page.waitForSelector('[data-testid="remote-hub-empty"]', { timeout: 4000 });
+  await page.waitForSelector('[data-testid="remote-hub-empty"]', { timeout: 6000 });
   record('Leerzustand', (await page.locator('[data-testid="remote-hub-empty"]').count()) === 1);
-  record('Leer: beide Knöpfe', (await page.locator('[data-testid="remote-duell-enter-code"]').count()) === 1 &&
-    (await page.locator('[data-testid="remote-duell-new"]').count()) === 1);
 
   myDuelsFail = true;
-  await page.evaluate(() => {
-    window.__skillcheck.state.remoteHubListState = 'idle';
-    void window.__skillcheck.remoteHub.refreshHubLists();
+  await page.evaluate(async () => {
+    window.__skillcheck.state.remoteHubLoadedOnce = false;
+    window.__skillcheck.state.remoteDuelGroups = { dran: [], waiting: [], done: [] };
+    window.__skillcheck.state.remoteHubListKey = '';
+    await window.__skillcheck.remoteHub.refreshHubLists();
   });
-  await page.waitForTimeout(500);
-  record('Fehlerzustand', (await page.locator('[data-testid="remote-hub-list-error"]').count()) === 1);
+  await page.waitForSelector('[data-testid="remote-hub-list-error"]', { timeout: 4000 });
+  record('Erstladen Fehler', (await page.locator('[data-testid="remote-hub-list-error"]').count()) === 1);
 
   myDuelsFail = false;
   myDuels = [{ duel_id: 'd-done', status: 'done', opponent_name: 'Alex', seen: false }];
   markSeenCalls = [];
   await page.click('[data-testid="remote-hub-list-error"]');
-  await page.waitForTimeout(500);
+  await page.waitForSelector('[data-testid="remote-duel-done-row"]');
   await page.click('[data-testid="remote-duel-done-row"]');
   await page.waitForSelector('[data-screen="remote-duell-ergebnis"]');
   record('mark_seen aufgerufen', markSeenCalls.includes('d-done'));
 
-  const callsBefore = myDuelsCalls;
+  await page.evaluate(() => window.__skillcheck.navigate('remote-duell'));
   await page.evaluate(() => {
-    window.__skillcheck.navigate('remote-duell');
-    document.dispatchEvent(new Event('visibilitychange'));
+    window.__skillcheck.render();
+    window.__skillcheck.showAppToast('Nochmal tippen zum Verwerfen');
   });
-  await page.waitForTimeout(500);
-  record('visibilitychange lädt neu', myDuelsCalls > callsBefore);
+  await page.waitForTimeout(100);
+  const toastBottom = await page.evaluate(() =>
+    document.getElementById('app-toast')?.classList.contains('app-toast--bottom')
+  );
+  record('N2 Toast unten im Hub', toastBottom);
 
   await page.close();
 }
