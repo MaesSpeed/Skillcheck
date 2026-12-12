@@ -42,7 +42,7 @@ await page.evaluate(
       })
     );
     const api = window.__skillcheck;
-    api.state.remoteBadgeCount = 3;
+    api.state.remoteMenuBadgeLabel = '3 dran';
     api.render();
   },
   { key: SESSION_STORAGE_KEY }

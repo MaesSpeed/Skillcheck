@@ -35,6 +35,19 @@ export function createSupabaseClient(options = {}) {
   const saveSession = (session) => storage?.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
   const clearSession = () => storage?.removeItem(SESSION_STORAGE_KEY);
   const hasStoredSession = () => loadSession() !== null;
+
+  function getAuthUserId() {
+    const token = loadSession()?.access_token;
+    if (!token) return null;
+    const part = token.split('.')[1];
+    if (!part) return null;
+    try {
+      const json = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/')));
+      return json?.sub ?? null;
+    } catch {
+      return null;
+    }
+  }
   const sessionFromPayload = (payload) => ({
     access_token: payload.access_token,
     refresh_token: payload.refresh_token,
@@ -126,6 +139,13 @@ export function createSupabaseClient(options = {}) {
     return row?.seed ?? null;
   }
 
+  async function fetchDuelResults(duelId) {
+    if (!duelId) return [];
+    const q = `duel_id=eq.${encodeURIComponent(duelId)}&select=player_id,avg_ms,round_ms`;
+    const body = await authGet(`/rest/v1/duel_results?${q}`);
+    return Array.isArray(body) ? body : body ? [body] : [];
+  }
+
   async function fetchOpenDuelCodes() {
     const body = await authGet('/rest/v1/duels?status=eq.open&code=not.is.null&select=code');
     if (!Array.isArray(body)) return [];
@@ -155,7 +175,15 @@ export function createSupabaseClient(options = {}) {
     return rpcRow(body);
   }
 
-  return { ensureSession, rpc, hasStoredSession, fetchDuelSeed, fetchOpenDuelCodes };
+  return {
+    ensureSession,
+    rpc,
+    hasStoredSession,
+    getAuthUserId,
+    fetchDuelSeed,
+    fetchDuelResults,
+    fetchOpenDuelCodes,
+  };
 }
 
 export const supabase = createSupabaseClient();

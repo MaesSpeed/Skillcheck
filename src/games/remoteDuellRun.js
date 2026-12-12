@@ -5,8 +5,8 @@ import { DUELL_COLORS, DUELL_ROUND_END_MS, waitSequence } from './duell.js';
 import {
   inviteOpponentLimit,
   renderRemoteOpponentsList,
-  renderRemoteTurnRow,
 } from './remoteDuellJoin.js';
+import { duelRowSubtitle, isDuelUnseen } from '../lib/remoteDuelGroups.js';
 
 export const REMOTE_DUEL_ROUNDS = 5;
 export const REMOTE_DUEL_ROUND_COUNT = REMOTE_DUEL_ROUNDS;
@@ -61,7 +61,115 @@ export function remoteRunAvgMs(roundMs) {
 }
 
 function escapeHtml(s) {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+}
+
+function hubSection(title, rows, testId) {
+  if (!rows) return '';
+  return `<section class="remote-hub-section" data-testid="${testId}">
+    <h2 class="remote-hub-section__title">${escapeHtml(title)}</h2>
+    <div class="remote-hub-section__list">${rows}</div>
+  </section>`;
+}
+
+function hubRow(d, { section, action, blockDran, loadFailed, testId }) {
+  const name = escapeHtml(String(d.opponent_name || 'Gegner').trim() || 'Gegner');
+  const initial = escapeHtml(String(d.opponent_name || 'G').trim().charAt(0).toUpperCase() || 'G');
+  const neu = isDuelUnseen(d) ? '<span class="remote-duel-neu" data-testid="remote-duel-neu">NEU</span>' : '';
+  const subHtml = (() => {
+    if (loadFailed && section === 'dran') return escapeHtml('Konnte nicht laden · Tippen');
+    const sub = duelRowSubtitle(d, section);
+    if (section === 'dran' && sub.startsWith('Dein Zug · ')) {
+      const game = d.game === 'signal' || !d.game ? 'Signal' : String(d.game);
+      return `<span class="remote-duel-sub__main">Dein Zug</span><span class="remote-duel-sub__game"> · ${escapeHtml(game)}</span>`;
+    }
+    return escapeHtml(sub);
+  })();
+  const blocked = blockDran && section === 'dran';
+  const dis = blocked ? ' disabled' : '';
+  const pill =
+    section === 'dran'
+      ? '<span class="remote-duel-pill">Spielen</span>'
+      : section === 'waiting'
+        ? '<span class="remote-duel-pill remote-duel-pill--mute">Wartet</span>'
+        : '<span class="remote-duel-pill remote-duel-pill--mute">Ansehen</span>';
+  return `<button type="button" class="remote-duel-row progress-card${blocked ? ' remote-duel-row--blocked' : ''}${loadFailed ? ' remote-duel-row--retry' : ''}" data-remote-duel-id="${d.duel_id}" data-remote-duel-action="${action}" data-testid="${testId}"${dis}>
+    <div class="remote-run-card__row">
+      <div class="remote-run-card__avatar remote-run-card__avatar--opp" aria-hidden="true">${initial}</div>
+      <div class="remote-run-card__text">
+        <div class="remote-run-card__title remote-duel-row__title">${name}${neu}</div>
+        <div class="remote-run-card__sub">${subHtml}</div>
+      </div>
+      ${pill}
+    </div>
+  </button>`;
+}
+
+function hubOverviewSections(groups, { blockDran = false, turnMeta = {} } = {}) {
+  const dranRows = (groups.dran || [])
+    .map((d) =>
+      hubRow(d, {
+        section: 'dran',
+        action: 'play',
+        blockDran,
+        loadFailed: turnMeta[d.duel_id]?.loadFailed,
+        testId: 'remote-turn-row',
+      })
+    )
+    .join('');
+  const waitRows = (groups.waiting || [])
+    .map((d) =>
+      hubRow(d, { section: 'waiting', action: 'none', blockDran: false, loadFailed: false, testId: 'remote-duel-wait-row' })
+    )
+    .join('');
+  const doneRows = (groups.done || [])
+    .map((d) =>
+      hubRow(d, { section: 'done', action: 'result', blockDran: false, loadFailed: false, testId: 'remote-duel-done-row' })
+    )
+    .join('');
+  return (
+    hubSection(dranRows ? `Du bist dran · ${(groups.dran || []).length}` : '', dranRows, 'remote-hub-section-dran') +
+    hubSection(waitRows ? `Wartet auf Gegner · ${(groups.waiting || []).length}` : '', waitRows, 'remote-hub-section-waiting') +
+    hubSection(doneRows ? `Beendet · ${(groups.done || []).length}` : '', doneRows, 'remote-hub-section-done')
+  );
+}
+
+export function renderRemoteDuellResult(view) {
+  const opp = escapeHtml(view.opponentName || 'Gegner');
+  const myName = escapeHtml(view.myName || 'Du');
+  const fmt = (v) => (v == null || !Number.isFinite(Number(v)) ? '–' : String(Math.round(Number(v))));
+  const myAvg = fmt(view.myAvg);
+  const oppAvg = fmt(view.oppAvg);
+  let headline = 'Duell';
+  if (!view.loading && !view.error && myAvg !== '–' && oppAvg !== '–') {
+    const myN = Number(view.myAvg);
+    const oppN = Number(view.oppAvg);
+    if (myN < oppN) headline = 'Du hast gewonnen!';
+    else if (myN > oppN) headline = 'Du hast verloren';
+    else headline = 'Unentschieden';
+  }
+  const extra = view.loading
+    ? '<p class="remote-result-loading" data-testid="remote-result-loading">Lade Ergebnis …</p>'
+    : view.error
+      ? `<p class="remote-result-error" data-testid="remote-result-error">${escapeHtml(view.error)}</p>`
+      : '';
+  return `<div class="screen remote-duell-result-screen slide-in" data-screen="remote-duell-ergebnis">
+    <header class="nav-header"><button type="button" class="nav-back" id="remote-result-back" data-testid="remote-result-back">&lt; ONLINE-DUELL</button></header>
+    <h1 class="screen-title">${escapeHtml(headline)}</h1>
+    <p class="remote-result-sub" data-testid="remote-result-sub">Signal · 5 Runden · Ø Reaktionszeit</p>
+    ${extra}
+    <div class="remote-result-cards" data-testid="remote-result-cards">
+      <div class="progress-card remote-result-card remote-result-card--me"><div class="remote-run-card__row">
+        <div class="remote-run-card__avatar" aria-hidden="true">${myName.charAt(0).toUpperCase()}</div>
+        <div class="remote-run-card__text"><div class="remote-run-card__title">${myName}</div><div class="remote-run-card__sub">Du</div></div>
+        <div class="remote-run-card__avg"><span class="remote-run-card__avg-label">Ø</span><span class="remote-run-card__avg-val">${myAvg}</span><span class="remote-run-card__avg-unit"> ms</span></div>
+      </div></div>
+      <div class="progress-card remote-result-card"><div class="remote-run-card__row">
+        <div class="remote-run-card__avatar remote-run-card__avatar--opp" aria-hidden="true">${opp.charAt(0).toUpperCase()}</div>
+        <div class="remote-run-card__text"><div class="remote-run-card__title">${opp}</div><div class="remote-run-card__sub">Gegner</div></div>
+        <div class="remote-run-card__avg"><span class="remote-run-card__avg-label">Ø</span><span class="remote-run-card__avg-val">${oppAvg}</span><span class="remote-run-card__avg-unit"> ms</span></div>
+      </div></div>
+    </div></div>`;
 }
 
 export function createRemoteDuellRun({ playerName, seed, duelId, code }) {
@@ -329,21 +437,29 @@ export async function copyInviteShareText(playerName, code, opts = {}) {
 export function renderRemoteDuellHub(busy = false, opts = {}) {
   const pendingSubmit = Boolean(opts.pendingSubmit);
   const pendingCode = opts.pendingCode;
-  const blockActions = pendingSubmit;
-  const disabled = busy || blockActions ? ' disabled' : '';
+  const blockDran = pendingSubmit;
+  const disabled = busy || pendingSubmit ? ' disabled' : '';
   const busyAttr = busy ? ' aria-busy="true"' : '';
   const label = busy ? 'Wird gestartet …' : 'Neues Duell';
-  const codeBtnDisabled = busy || blockActions || opts.joinBusy ? ' disabled' : '';
-  const turnRows = (opts.turnDuels || [])
-    .map((d) => renderRemoteTurnRow({ ...d, disabled: blockActions }))
-    .join('');
-  const opponentsBlock = opts.opponents?.length
-    ? renderRemoteOpponentsList(opts.opponents, {
-        compact: true,
-        showSection: true,
-        actionsBlocked: blockActions,
-      })
+  const codeBtnDisabled = busy || pendingSubmit || opts.joinBusy ? ' disabled' : '';
+  const groups = opts.duelGroups || { dran: [], waiting: [], done: [] };
+  const hasDuels =
+    (groups.dran?.length || 0) + (groups.waiting?.length || 0) + (groups.done?.length || 0) > 0;
+  const listState = opts.hubListState || 'idle';
+  const staleHint = opts.hubStale
+    ? '<button type="button" class="remote-hub-stale-hint" data-testid="remote-hub-stale-hint" id="remote-hub-stale-hint">Nicht aktualisiert · Tippen</button>'
     : '';
+  let listBody = '';
+  if (listState === 'loading' && !hasDuels) {
+    listBody = '<p class="remote-hub-list-hint" data-testid="remote-hub-list-loading">Lade Duelle …</p>';
+  } else if (listState === 'error' && !hasDuels) {
+    listBody =
+      '<button type="button" class="remote-hub-list-hint remote-hub-list-hint--error" data-testid="remote-hub-list-error" id="remote-hub-retry">Liste nicht geladen. <span class="remote-hub-list-hint__tap">Tippen zum Erneut laden</span></button>';
+  } else if (!hasDuels) {
+    listBody = '<p class="remote-hub-empty" data-testid="remote-hub-empty">Noch keine Online-Duelle.</p>';
+  } else {
+    listBody = staleHint + hubOverviewSections(groups, { blockDran, turnMeta: opts.turnMeta || {} });
+  }
   const pendingLabel = pendingCode
     ? `Code ${escapeHtml(String(pendingCode).toUpperCase())}`
     : opts.pendingOpponentName
@@ -358,23 +474,24 @@ export function renderRemoteDuellHub(busy = false, opts = {}) {
         <button type="button" class="btn-link remote-duell-discard${opts.discardArmed ? ' remote-duell-discard--armed' : ''}" id="remote-duell-discard" data-testid="remote-duell-discard">Verwerfen</button>
       </div>`
     : '';
-  const newHint = blockActions
+  const newHint = pendingSubmit
     ? '<p class="remote-hub-new-hint">Erst das offene Duell senden oder verwerfen.</p>'
     : '';
+  const dimCls = pendingSubmit ? ' remote-duell-hub-footer--blocked' : '';
+  const slideCls = opts.slideIn ? ' slide-in' : '';
   return `
-    <div class="screen remote-duell-screen slide-in" data-screen="remote-duell">
+    <div class="screen remote-duell-screen remote-duell-screen--hub${slideCls}" data-screen="remote-duell">
       <header class="nav-header">
         <button type="button" class="nav-back" id="remote-duell-back" data-testid="remote-duell-back">&lt; SPIELMODUS</button>
       </header>
-      <h1 class="screen-title">Online-Duell</h1>
+      <h1 class="screen-title remote-duell-screen__title">Online-Duell</h1>
       ${pendingBanner}
-      ${turnRows ? `<div class="remote-hub-turns" data-testid="remote-hub-turns">${turnRows}</div>` : ''}
-      <div class="remote-duell-hub">
+      <div class="remote-hub-scroll" data-testid="remote-hub-scroll">${listBody}</div>
+      <div class="remote-duell-hub-footer${dimCls}" data-testid="remote-duell-hub-footer">
+        <button type="button" class="btn-secondary remote-duell-code" id="remote-duell-enter-code" data-testid="remote-duell-enter-code"${codeBtnDisabled}>Code eingeben</button>
         <button type="button" class="btn-primary remote-duell-new" id="remote-duell-new" data-testid="remote-duell-new"${disabled}${busyAttr}>${label}</button>
-        <button type="button" class="btn-secondary" id="remote-duell-enter-code" data-testid="remote-duell-enter-code"${codeBtnDisabled}>Code eingeben</button>
         ${newHint}
       </div>
-      ${opponentsBlock}
     </div>`;
 }
 

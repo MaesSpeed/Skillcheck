@@ -146,11 +146,3 @@ export function inviteOpponentLimit() {
   if (typeof globalThis.window === 'undefined') return 3;
   return globalThis.window.innerHeight < 540 ? 2 : 3;
 }
-
-export function renderRemoteTurnRow({ duelId, opponentName, disabled = false, loadFailed = false }) {
-  const dis = disabled ? ' disabled' : '';
-  const label = loadFailed
-    ? 'Du bist dran · Konnte nicht laden'
-    : `Du bist dran: ${escapeHtml(opponentName || 'Gegner')} · Spielen`;
-  return `<button type="button" class="remote-turn-row btn-secondary${loadFailed ? ' remote-turn-row--retry' : ''}" data-remote-turn-id="${duelId}" data-testid="remote-turn-row"${dis}>${label}</button>`;
-}
