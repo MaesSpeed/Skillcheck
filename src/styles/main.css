@@ -2371,6 +2371,11 @@ html.no-anim .board-frame {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+@media (max-width: 340px) {
+  .remote-duel-row .remote-duel-sub__game {
+    display: none;
+  }
+}
 .remote-duel-neu {
   margin-left: 6px;
   padding: 1px 6px;

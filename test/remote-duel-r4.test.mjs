@@ -309,7 +309,10 @@ for (const [w, h] of [
   record('M1 Beendet tippbar', !(await page.locator('[data-testid="remote-duel-done-row"]').first().isDisabled()));
   await page.locator('[data-testid="remote-duel-done-row"]').first().tap();
   await page.waitForSelector('[data-screen="remote-duell-ergebnis"]', { timeout: 4000 });
-  record('M1 Ergebnis bei Pending', true);
+  record(
+    'M1 Ergebnis bei Pending',
+    (await page.locator('[data-screen="remote-duell-ergebnis"]').count()) === 1
+  );
   await page.locator('#remote-result-back').tap();
   await page.waitForSelector('[data-screen="remote-duell"]');
   record(
@@ -404,25 +407,34 @@ for (const [w, h] of [
   await page.waitForSelector('[data-screen="remote-duell"]', { timeout: 5000 });
   const routeAfter = await page.evaluate(() => window.__skillcheck.state.route);
   record('N5 Abort per Touch im Hub', routeAfter === 'remote-duell');
-  record(
-    'N5 nicht Spielmodus',
-  (await page.locator('[data-screen="spielmodus"]').count()) === 0
-  );
+  record('N5 nicht Spielmodus', (await page.locator('[data-screen="spielmodus"]').count()) === 0);
+  await page.waitForTimeout(150);
+  await page.locator('#remote-duell-enter-code').tap();
+  await page.waitForSelector('[data-testid="remote-code-sheet"]', { timeout: 2500 });
+  record('N5 Hub-Knopf nach Abbruch', true);
+  await page.locator('#remote-code-cancel').tap();
   await page.close();
 }
 
 {
-  myDuels = makeHubDuels(4);
+  myDuels = [
+    { duel_id: 'd-n3', status: 'active', opponent_name: 'Robin', i_played: false, seen: true },
+  ];
   const page = await setupPage({ width: 320, height: 568 });
-  await page.evaluate(() => window.__skillcheck.navigate('remote-duell'));
+  await page.evaluate(() => {
+    window.__skillcheck.rememberDuelSeed('d-n3', 42424242, 'Robin');
+    window.__skillcheck.navigate('remote-duell');
+  });
   await page.waitForSelector('[data-testid="remote-turn-row"]', { timeout: 5000 });
   const n3ok = await page.evaluate(() => {
-    const el = document.querySelector('[data-testid="remote-turn-row"] .remote-run-card__sub');
-    if (!el) return false;
-    const s = getComputedStyle(el);
-    return s.whiteSpace === 'nowrap' && s.textOverflow === 'ellipsis';
+    const row = document.querySelector('[data-testid="remote-turn-row"]');
+    if (!row) return false;
+    const game = row.querySelector('.remote-duel-sub__game');
+    const main = row.querySelector('.remote-duel-sub__main');
+    if (!game || !main) return false;
+    return getComputedStyle(game).display === 'none' && main.textContent?.trim() === 'Dein Zug';
   });
-  record('N3 Untertitel einzeilig 320', n3ok);
+  record('N3 Untertitel 320 ohne Signal-Zusatz', n3ok);
   await page.close();
 }
 

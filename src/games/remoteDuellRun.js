@@ -76,8 +76,15 @@ function hubRow(d, { section, action, blockDran, loadFailed, testId }) {
   const name = escapeHtml(String(d.opponent_name || 'Gegner').trim() || 'Gegner');
   const initial = escapeHtml(String(d.opponent_name || 'G').trim().charAt(0).toUpperCase() || 'G');
   const neu = isDuelUnseen(d) ? '<span class="remote-duel-neu" data-testid="remote-duel-neu">NEU</span>' : '';
-  let sub = duelRowSubtitle(d, section);
-  if (loadFailed && section === 'dran') sub = 'Konnte nicht laden · Tippen';
+  const subHtml = (() => {
+    if (loadFailed && section === 'dran') return escapeHtml('Konnte nicht laden · Tippen');
+    const sub = duelRowSubtitle(d, section);
+    if (section === 'dran' && sub.startsWith('Dein Zug · ')) {
+      const game = d.game === 'signal' || !d.game ? 'Signal' : String(d.game);
+      return `<span class="remote-duel-sub__main">Dein Zug</span><span class="remote-duel-sub__game"> · ${escapeHtml(game)}</span>`;
+    }
+    return escapeHtml(sub);
+  })();
   const blocked = blockDran && section === 'dran';
   const dis = blocked ? ' disabled' : '';
   const pill =
@@ -91,7 +98,7 @@ function hubRow(d, { section, action, blockDran, loadFailed, testId }) {
       <div class="remote-run-card__avatar remote-run-card__avatar--opp" aria-hidden="true">${initial}</div>
       <div class="remote-run-card__text">
         <div class="remote-run-card__title remote-duel-row__title">${name}${neu}</div>
-        <div class="remote-run-card__sub">${escapeHtml(sub)}</div>
+        <div class="remote-run-card__sub">${subHtml}</div>
       </div>
       ${pill}
     </div>

@@ -153,7 +153,7 @@ const state = {
   remoteHubLoadedOnce: false,
   remoteHubStale: false,
   remoteHubHasOpened: false,
-  remoteUiShieldUntil: 0,
+  remoteBackShieldUntil: 0,
   remoteTurnMeta: {},
   remoteResultView: null,
   nameSheet: null,
@@ -316,12 +316,12 @@ async function tryFlushPendingSubmit(opts = {}) {
   }
 }
 
-function armRemoteUiShield(ms = 480) {
-  state.remoteUiShieldUntil = Date.now() + ms;
+function armRemoteBackShield(ms = 280) {
+  state.remoteBackShieldUntil = Date.now() + ms;
 }
 
-function remoteUiShielded() {
-  return state.remoteUiShieldUntil > Date.now();
+function remoteBackShielded() {
+  return state.remoteBackShieldUntil > Date.now();
 }
 
 function hideAppToast() {
@@ -728,7 +728,7 @@ function remoteHubRenderOpts() {
 
 function bindRemoteDuell(root) {
   root.querySelector('#remote-duell-back')?.addEventListener('click', (e) => {
-    if (remoteUiShielded()) {
+    if (remoteBackShielded()) {
       e.preventDefault();
       return;
     }
@@ -3501,12 +3501,8 @@ function initDelegatedBindings() {
   app.addEventListener(
     'click',
     (e) => {
-      if (!remoteUiShielded() || state.route !== 'remote-duell') return;
-      if (
-        e.target.closest(
-          '#remote-duell-back, #remote-duell-new, #remote-duell-enter-code, [data-remote-duel-id]'
-        )
-      ) {
+      if (!remoteBackShielded() || state.route !== 'remote-duell') return;
+      if (e.target.closest('#remote-duell-back')) {
         e.preventDefault();
         e.stopPropagation();
       }
@@ -3537,7 +3533,7 @@ function initDelegatedBindings() {
           if (cancelOnly) {
             dismissRemoteRun(run);
             duel.run = null;
-            armRemoteUiShield();
+            armRemoteBackShield();
             navigate('remote-duell');
             void remoteHub.refreshHubLists();
           } else {
