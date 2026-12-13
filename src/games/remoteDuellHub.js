@@ -456,6 +456,60 @@ export function createRemoteHubApi(ctx) {
       return;
     }
     if (action === 'result') void openDuelResult(row);
+    if (action === 'invite') void openCreatorInvite(row);
+  }
+
+  async function openCreatorInvite(row) {
+    if (state.remoteDuel?.run) return;
+    const duelId = row?.duel_id;
+    if (!duelId) return;
+    const pending = loadRemoteDuelPending();
+    const seedMeta = loadDuelSeedMeta(duelId);
+    let code =
+      pending?.duelId === duelId
+        ? pending.code
+        : state.remoteDuel?.duelId === duelId
+          ? state.remoteDuel.code
+          : seedMeta?.code || null;
+    let seed =
+      pending?.duelId === duelId
+        ? pending.seed
+        : state.remoteDuel?.duelId === duelId
+          ? state.remoteDuel.seed
+          : seedMeta?.seed ?? null;
+    if ((!code || seed == null) && supabase.fetchDuelOpenMeta) {
+      try {
+        const meta = await supabase.fetchDuelOpenMeta(duelId);
+        if (!code && meta?.code) code = String(meta.code);
+        if (seed == null && meta?.seed != null) seed = parseSeed(meta.seed).storage;
+        if (code && seed != null) rememberDuelSeed(duelId, seed, row.opponent_name || 'Gegner', code);
+      } catch {
+        showAppToast('Konnte Duell nicht laden', 'bottom');
+        if (!code && seed == null) return;
+      }
+    }
+    ensureRemoteDuelSession({
+      duelId,
+      code: code || '',
+      seed: seed ?? parseSeed('0').storage,
+      roundMs:
+        pending?.duelId === duelId
+          ? pending.roundMs
+          : state.remoteDuel?.duelId === duelId
+            ? state.remoteDuel.roundMs
+            : null,
+      submitPending:
+        pending?.duelId === duelId
+          ? true
+          : state.remoteDuel?.duelId === duelId
+            ? state.remoteDuel.submitPending
+            : false,
+      submitOk: state.remoteDuel?.duelId === duelId ? state.remoteDuel.submitOk : false,
+      submitInFlight: false,
+      role: 'creator',
+      opponentName: row.opponent_name || null,
+    });
+    navigate('remote-duell-einladen');
   }
 
   async function playTurn(turn) {
@@ -558,6 +612,7 @@ export function createRemoteHubApi(ctx) {
     onHubDuelRow,
     openDuelResult,
     openDuelResultAfterSubmit,
+    openCreatorInvite,
     bindJoinSheet,
     resetJoinBusy: () => {
       joinBusy = false;

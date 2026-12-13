@@ -133,10 +133,17 @@ export function createSupabaseClient(options = {}) {
 
   async function fetchDuelSeed(duelId) {
     if (!duelId) return null;
-    const q = `id=eq.${encodeURIComponent(duelId)}&select=seed`;
+    const meta = await fetchDuelOpenMeta(duelId);
+    return meta?.seed ?? null;
+  }
+
+  async function fetchDuelOpenMeta(duelId) {
+    if (!duelId) return null;
+    const q = `id=eq.${encodeURIComponent(duelId)}&select=code,seed`;
     const body = await authGet(`/rest/v1/duels?${q}`);
     const row = Array.isArray(body) ? body[0] : body;
-    return row?.seed ?? null;
+    if (!row) return null;
+    return { code: row.code ?? null, seed: row.seed ?? null };
   }
 
   async function fetchDuelResults(duelId) {
@@ -181,6 +188,7 @@ export function createSupabaseClient(options = {}) {
     hasStoredSession,
     getAuthUserId,
     fetchDuelSeed,
+    fetchDuelOpenMeta,
     fetchDuelResults,
     fetchOpenDuelCodes,
   };

@@ -2453,23 +2453,33 @@ html.no-anim .board-frame {
 .remote-result-tag { margin: 4px 4px 8px; text-align: center; font-size: 0.78rem; color: var(--text-muted); }
 .remote-result-title { margin: 0 0 6px; text-align: center; font-size: 1.32rem; font-weight: 600; color: #fff; }
 .remote-result-title--lose, .remote-result-title--draw { color: var(--text-muted); }
-.remote-result-score { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 0 10px; }
-.remote-result-score__side { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; color: var(--p); }
-.remote-result-score__side--me { align-items: flex-end; }
-.remote-result-score__side--opp { align-items: flex-start; }
-.remote-result-score__name { font-size: 0.75rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.remote-result-score__pts { font-size: 2.3rem; font-weight: 700; line-height: 1; }
-.remote-result-score__colon { font-size: 2rem; font-weight: 600; color: #fff; flex-shrink: 0; }
+.remote-result-score { display: flex; align-items: flex-end; justify-content: center; gap: 10px; margin: 0 0 10px; }
+.remote-result-score__player { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.remote-result-score__player--me { align-items: flex-end; }
+.remote-result-score__player--opp { align-items: flex-start; }
+.remote-result-score__nums { display: flex; align-items: flex-end; gap: 6px; }
+.remote-result-score__avatar { width: 26px; height: 26px; border-radius: 50%; font-size: 0.72rem; font-weight: 700; display: flex; align-items: center; justify-content: center; background: var(--duell-p1); color: #051018; flex-shrink: 0; }
+.remote-result-score__avatar--opp { background: var(--duell-p2); }
+.remote-result-score__name { font-size: 0.75rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.remote-result-score__player--me .remote-result-score__name { color: var(--duell-p1); }
+.remote-result-score__player--opp .remote-result-score__name { color: var(--duell-p2); }
+.remote-result-score__pts { font-size: 2.3rem; font-weight: 700; line-height: 1; color: #fff; }
+.remote-result-score__player--me .remote-result-score__pts { color: var(--duell-p1); }
+.remote-result-score__player--opp .remote-result-score__pts { color: var(--duell-p2); }
+.remote-result-score__colon { font-size: 2rem; font-weight: 600; color: #fff; line-height: 1; flex-shrink: 0; padding-bottom: 2px; }
 .remote-result-pips { display: flex; justify-content: center; gap: 6px; margin: 0 0 12px; }
 .remote-result-pip { width: 10px; height: 10px; border-radius: 50%; background: rgba(255, 255, 255, 0.22); }
 .remote-result-pip--me { background: var(--duell-p1); }
 .remote-result-pip--opp { background: var(--duell-p2); }
 .remote-result-pip--tie { border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.1); }
 .remote-result-metrics { display: flex; gap: 8px; margin: 0 0 12px; }
-.remote-result-metrics__col { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.08); }
-.remote-result-metrics__name { display: block; font-size: 0.72rem; font-weight: 600; color: var(--p); margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.remote-result-metrics__pair { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--text-muted); }
-.remote-result-metrics__pair b { color: #fff; font-weight: 600; }
+.remote-result-metric-card { flex: 1; min-width: 0; margin: 0; padding: 10px 12px; }
+.remote-result-metric-card__title { display: block; font-size: 0.72rem; font-weight: 600; color: var(--text-muted); margin-bottom: 6px; }
+.remote-result-metric-card__row { display: flex; justify-content: space-between; gap: 8px; font-size: 0.78rem; color: var(--text-muted); line-height: 1.45; }
+.remote-result-metric-card__row b { color: #fff; font-weight: 600; }
+.remote-result-metric-card__who { max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-result-metric-card__who--me { color: var(--duell-p1); font-weight: 600; }
+.remote-result-metric-card__who--opp { color: var(--duell-p2); font-weight: 600; }
 .remote-result-rounds-toggle { width: 100%; margin: 0 0 8px; }
 .remote-result-table-wrap { margin: 0 0 12px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.08); overflow: hidden; }
 .remote-result-table-wrap--hidden { display: none; }

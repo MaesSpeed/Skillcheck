@@ -39,11 +39,13 @@ function record(name, ok, detail = '') {
     adjudicateRemoteRound(200, 205).kind === 'tie' && adjudicateRemoteRound(200, 205).winner === null
   );
   const win = summarizeRemoteDuel([200, 200, 200, 200, 200], [300, 300, 300, 300, 300]);
-  record('Sieg Titel', win.title === 'Gewonnen' && win.myPts === 5 && win.oppPts === 0);
+  record('Sieg Titel', win.title === 'Gewonnen!' && win.myPts === 5 && win.oppPts === 0);
+  const punt = summarizeRemoteDuel([200, 400, 200, 400, 200], [400, 200, 400, 200, 205]);
+  record('Ø-Tiebreak bei Punktgleich', punt.myPts === 2 && punt.oppPts === 2 && punt.title === 'Gewonnen!');
   const loss = summarizeRemoteDuel([400, 400, 400, 400, 400], [200, 200, 200, 200, 200]);
   record('Niederlage Titel', loss.title === 'Verloren' && loss.titleTone === 'lose');
-  const tie = summarizeRemoteDuel([200, 210, 220, 230, 240], [205, 215, 225, 235, 245]);
-  record('Unentschieden Punkte', tie.myPts === 0 && tie.oppPts === 0 && tie.title === 'Unentschieden');
+  const tie = summarizeRemoteDuel([200, 300, 200, 300, 220], [300, 200, 300, 200, 220]);
+  record('Unentschieden Ø gleich', tie.myPts === 2 && tie.oppPts === 2 && tie.title === 'Unentschieden');
   const mix = summarizeRemoteDuel([200, -1, 200, 200, 200], [210, 200, -1, 190, 300]);
   record('Frühstart in Summe', mix.myPts === 3 && mix.oppPts === 2);
 }
@@ -64,6 +66,9 @@ const browser = await chromium.launch();
 let duelResultsBody = [];
 let challengeCalls = 0;
 let challengeFail = false;
+let submitFails = false;
+let createDuels = 0;
+let myDuels = [];
 
 const mockToken =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1aWQtbW9jayJ9.x';
@@ -88,6 +93,38 @@ async function setupPage(viewport) {
         }),
       });
     }
+    if (u.includes('/rpc/create_duel')) {
+      createDuels += 1;
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ id: 'd-new', code: 'AB7K', seed: '42424242' }),
+      });
+    }
+    if (u.includes('/rpc/submit_result')) {
+      if (submitFails) {
+        return route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ message: 'fail' }),
+        });
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: 'null' });
+    }
+    if (u.includes('/rpc/my_duels')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(myDuels),
+      });
+    }
+    if (u.includes('/rest/v1/duels')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([{ code: 'AB7K', seed: '42424242' }]),
+      });
+    }
     if (u.includes('/rpc/challenge_player')) {
       challengeCalls += 1;
       if (challengeFail) {
@@ -101,13 +138,6 @@ async function setupPage(viewport) {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ id: 'd-rev', seed: '77777777', creator_id: 'uid-mock' }),
-      });
-    }
-    if (u.includes('/rest/v1/duels') && u.includes('select=seed')) {
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify([{ seed: '77777777' }]),
       });
     }
     if (u.includes('/rest/v1/duel_results')) {
@@ -193,7 +223,7 @@ async function scrollBtnIntoView(page, selector) {
   const page = await setupPage({ width: 375, height: 667 });
   await openResult(page, resultPayload(duelResultsBody[0].round_ms, duelResultsBody[1].round_ms));
   const title = await page.locator('[data-testid="remote-result-title"]').textContent();
-  record('UI Sieg', title?.trim() === 'Gewonnen');
+  record('UI Sieg', title?.trim() === 'Gewonnen!');
   const myPts = await page.locator('[data-testid="remote-result-my-pts"]').textContent();
   const oppPts = await page.locator('[data-testid="remote-result-opp-pts"]').textContent();
   record('Score 5:0', myPts?.trim() === '5' && oppPts?.trim() === '0');
@@ -294,6 +324,109 @@ for (const [w, h] of [
   await scrollBtnIntoView(page, '#remote-result-revanche');
   const revOk = await btnReachable(page, '#remote-result-revanche');
   record(`Erreichbar ${w}x${h}`, backOk && revOk && toggleOk);
+  await page.close();
+}
+
+{
+  submitFails = false;
+  createDuels = 0;
+  const page = await setupPage({ width: 375, height: 667 });
+  await page.evaluate(() => window.__skillcheck.navigate('remote-duell'));
+  await page.locator('[data-testid="remote-duell-new"]').tap();
+  await page.waitForSelector('[data-screen="remote-duell-spiel"]');
+  await page.evaluate(async () => {
+    const api = window.__skillcheck;
+    const run = api.state.remoteDuel.run;
+    run._testFast = true;
+    for (let i = 0; i < 5; i += 1) {
+      run.roundIndex = i + 1;
+      run.phase = 'active';
+      run.signalAt = performance.now() - (200 + i * 5);
+      api.onRemoteDuellPointerDown(run, 1, () => api.render(), () => {});
+    }
+    await api.finishRemoteRunAndSubmit();
+  });
+  await page.waitForSelector('[data-screen="remote-duell-einladen"]', { timeout: 8000 });
+  record(
+    'Ersteller: Einladen nach Lauf',
+    (await page.locator('[data-screen="remote-duell-einladen"]').count()) === 1 &&
+      (await page.locator('[data-testid="remote-invite-code"]').count()) === 1
+  );
+  await page.close();
+}
+
+{
+  myDuels = [
+    {
+      duel_id: 'd-open',
+      status: 'open',
+      opponent_name: 'Gegner',
+      i_played: true,
+      seen: true,
+    },
+  ];
+  const page = await setupPage({ width: 375, height: 667 });
+  await page.evaluate(async () => {
+    localStorage.removeItem('skillcheck-remote-duel-pending-v1');
+    window.__skillcheck.navigate('remote-duell');
+    await window.__skillcheck.remoteHub.refreshHubLists();
+  });
+  await page.waitForSelector('[data-testid="remote-duel-wait-row"]', { timeout: 5000 });
+  const action = await page.locator('[data-testid="remote-duel-wait-row"]').getAttribute('data-remote-duel-action');
+  await page.evaluate(async () => {
+    await window.__skillcheck.remoteHub.openCreatorInvite({
+      duel_id: 'd-open',
+      status: 'open',
+      opponent_name: 'Gegner',
+      i_played: true,
+    });
+  });
+  await page.waitForSelector('[data-screen="remote-duell-einladen"]', { timeout: 5000 });
+  const codeShown = await page.locator('[data-testid="remote-invite-code"]').textContent();
+  record(
+    'Hub Offen öffnet Einladen',
+    action === 'invite' && codeShown?.includes('A') && codeShown?.includes('B')
+  );
+  await page.close();
+}
+
+{
+  submitFails = true;
+  const page = await setupPage({ width: 375, height: 667 });
+  await page.evaluate(() => window.__skillcheck.navigate('remote-duell'));
+  await page.locator('[data-testid="remote-duell-new"]').tap();
+  await page.waitForSelector('[data-screen="remote-duell-spiel"]');
+  await page.evaluate(async () => {
+    const api = window.__skillcheck;
+    const run = api.state.remoteDuel.run;
+    run._testFast = true;
+    for (let i = 0; i < 5; i += 1) {
+      run.roundIndex = i + 1;
+      run.phase = 'active';
+      run.signalAt = performance.now() - (210 + i * 5);
+      api.onRemoteDuellPointerDown(run, 1, () => api.render(), () => {});
+    }
+    await api.finishRemoteRunAndSubmit();
+  });
+  await page.waitForSelector('[data-screen="remote-duell-einladen"]', { timeout: 8000 });
+  const route = await page.evaluate(() => window.__skillcheck.state.route);
+  record('Sendefehler Route Einladen', route === 'remote-duell-einladen');
+  await page.locator('[data-testid="remote-duell-retry"]').tap();
+  const toastBottom = await page.evaluate(() =>
+    document.getElementById('app-toast')?.classList.contains('app-toast--bottom')
+  );
+  record('Sendefehler Toast unten', toastBottom);
+  submitFails = false;
+  await page.locator('[data-testid="remote-duell-retry"]').tap();
+  await page.waitForFunction(
+    () => window.__skillcheck.state.remoteDuel?.submitOk === true,
+    null,
+    { timeout: 5000 }
+  );
+  record(
+    'Sendefehler Retry klickbar',
+    (await page.evaluate(() => window.__skillcheck.state.remoteDuel?.submitOk)) === true
+  );
   await page.close();
 }
 

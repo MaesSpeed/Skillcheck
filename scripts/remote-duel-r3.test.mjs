@@ -330,8 +330,11 @@ await page.evaluate(async () => {
   }
   await api.finishRemoteRunAndSubmit();
 });
-await page.waitForSelector('[data-screen="remote-duell"]');
-record('Gegner: Hub nach Lauf', true);
+await page.waitForSelector('[data-screen="remote-duell-ergebnis"]', { timeout: 8000 });
+record(
+  'Gegner: Ergebnis nach Lauf',
+  (await page.locator('[data-screen="remote-duell-ergebnis"]').count()) === 1
+);
 record(
   'Toast Ergebnis gesendet',
   (await page.locator('#app-toast').textContent())?.includes('Ergebnis gesendet')

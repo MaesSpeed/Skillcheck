@@ -89,14 +89,24 @@ export function summarizeRemoteDuel(myRoundMs, oppRoundMs) {
     if (verdict.winner === 'me') myPts += 1;
     else if (verdict.winner === 'opp') oppPts += 1;
   }
+  const myAvg = remoteRunAvgMs(myRoundMs);
+  const oppAvg = remoteRunAvgMs(oppRoundMs);
   let title = 'Unentschieden';
   let titleTone = 'draw';
   if (myPts > oppPts) {
-    title = 'Gewonnen';
+    title = 'Gewonnen!';
     titleTone = 'win';
   } else if (myPts < oppPts) {
     title = 'Verloren';
     titleTone = 'lose';
+  } else if (myAvg != null && oppAvg != null) {
+    if (myAvg < oppAvg) {
+      title = 'Gewonnen!';
+      titleTone = 'win';
+    } else if (myAvg > oppAvg) {
+      title = 'Verloren';
+      titleTone = 'lose';
+    }
   }
   return {
     rounds,
@@ -104,8 +114,8 @@ export function summarizeRemoteDuel(myRoundMs, oppRoundMs) {
     oppPts,
     title,
     titleTone,
-    myAvg: remoteRunAvgMs(myRoundMs),
-    oppAvg: remoteRunAvgMs(oppRoundMs),
+    myAvg,
+    oppAvg,
     myBest: remoteMsBest(myRoundMs),
     oppBest: remoteMsBest(oppRoundMs),
   };
@@ -162,7 +172,9 @@ function hubRow(d, { section, action, blockDran, loadFailed, testId }) {
     section === 'dran'
       ? '<span class="remote-duel-pill">Spielen</span>'
       : section === 'waiting'
-        ? '<span class="remote-duel-pill remote-duel-pill--mute">Wartet</span>'
+        ? action === 'invite'
+          ? '<span class="remote-duel-pill">Einladen</span>'
+          : '<span class="remote-duel-pill remote-duel-pill--mute">Wartet</span>'
         : '<span class="remote-duel-pill remote-duel-pill--mute">Ansehen</span>';
   return `<button type="button" class="remote-duel-row progress-card${blocked ? ' remote-duel-row--blocked' : ''}${loadFailed ? ' remote-duel-row--retry' : ''}" data-remote-duel-id="${d.duel_id}" data-remote-duel-action="${action}" data-testid="${testId}"${dis}>
     <div class="remote-run-card__row">
@@ -190,7 +202,13 @@ function hubOverviewSections(groups, { blockDran = false, turnMeta = {} } = {}) 
     .join('');
   const waitRows = (groups.waiting || [])
     .map((d) =>
-      hubRow(d, { section: 'waiting', action: 'none', blockDran: false, loadFailed: false, testId: 'remote-duel-wait-row' })
+      hubRow(d, {
+        section: 'waiting',
+        action: d.status === 'open' ? 'invite' : 'none',
+        blockDran: false,
+        loadFailed: false,
+        testId: 'remote-duel-wait-row',
+      })
     )
     .join('');
   const doneRows = (groups.done || [])
@@ -265,27 +283,33 @@ export function renderRemoteDuellResult(view, opts = {}) {
   return resultWrap(`<p class="remote-result-tag">Signal · 5 Runden</p>
       <p class="remote-result-title${titleCls}" data-testid="remote-result-title">${escapeHtml(summary.title)}</p>
       <div class="remote-result-score" data-testid="remote-result-score">
-        <div class="remote-result-score__side remote-result-score__side--me" style="--p:${REMOTE_ME_COL.hex};--pr:${REMOTE_ME_COL.rgb}">
-          <span class="remote-result-score__name">${myName}</span>
-          <span class="remote-result-score__pts" data-testid="remote-result-my-pts">${summary.myPts}</span>
+        <div class="remote-result-score__player remote-result-score__player--me">
+          <div class="remote-result-score__nums">
+            <span class="remote-result-score__avatar" aria-hidden="true">${myInitial}</span>
+            <span class="remote-result-score__pts" data-testid="remote-result-my-pts">${summary.myPts}</span>
+          </div>
+          <span class="remote-result-score__name">Du</span>
         </div>
         <span class="remote-result-score__colon">:</span>
-        <div class="remote-result-score__side remote-result-score__side--opp" style="--p:${REMOTE_OPP_COL.hex};--pr:${REMOTE_OPP_COL.rgb}">
-          <span class="remote-result-score__pts" data-testid="remote-result-opp-pts">${summary.oppPts}</span>
+        <div class="remote-result-score__player remote-result-score__player--opp">
+          <div class="remote-result-score__nums">
+            <span class="remote-result-score__pts" data-testid="remote-result-opp-pts">${summary.oppPts}</span>
+            <span class="remote-result-score__avatar remote-result-score__avatar--opp" aria-hidden="true">${oppName.charAt(0).toUpperCase()}</span>
+          </div>
           <span class="remote-result-score__name">${oppName}</span>
         </div>
       </div>
       <div class="remote-result-pips" data-testid="remote-result-pips" aria-label="Rundenpunkte">${pips}</div>
       <div class="remote-result-metrics" data-testid="remote-result-metrics">
-        <div class="remote-result-metrics__col" style="--p:${REMOTE_ME_COL.hex}">
-          <span class="remote-result-metrics__name">${myName}</span>
-          <span class="remote-result-metrics__pair"><span>Ø</span><b>${fmtRemoteStatMs(summary.myAvg)}</b></span>
-          <span class="remote-result-metrics__pair"><span>Best</span><b>${fmtRemoteStatMs(summary.myBest)}</b></span>
+        <div class="remote-result-metric-card progress-card">
+          <span class="remote-result-metric-card__title">Schnellste Zeit</span>
+          <div class="remote-result-metric-card__row"><span class="remote-result-metric-card__who remote-result-metric-card__who--me">Du</span><b>${fmtRemoteStatMs(summary.myBest)}</b></div>
+          <div class="remote-result-metric-card__row"><span class="remote-result-metric-card__who remote-result-metric-card__who--opp">${oppName}</span><b>${fmtRemoteStatMs(summary.oppBest)}</b></div>
         </div>
-        <div class="remote-result-metrics__col remote-result-metrics__col--opp" style="--p:${REMOTE_OPP_COL.hex}">
-          <span class="remote-result-metrics__name">${oppName}</span>
-          <span class="remote-result-metrics__pair"><span>Ø</span><b>${fmtRemoteStatMs(summary.oppAvg)}</b></span>
-          <span class="remote-result-metrics__pair"><span>Best</span><b>${fmtRemoteStatMs(summary.oppBest)}</b></span>
+        <div class="remote-result-metric-card progress-card">
+          <span class="remote-result-metric-card__title">Ø Schnitt</span>
+          <div class="remote-result-metric-card__row"><span class="remote-result-metric-card__who remote-result-metric-card__who--me">Du</span><b>${fmtRemoteStatMs(summary.myAvg)}</b></div>
+          <div class="remote-result-metric-card__row"><span class="remote-result-metric-card__who remote-result-metric-card__who--opp">${oppName}</span><b>${fmtRemoteStatMs(summary.oppAvg)}</b></div>
         </div>
       </div>
       <button type="button" class="btn-secondary remote-result-rounds-toggle" id="remote-result-rounds-toggle" data-testid="remote-result-rounds-toggle" aria-expanded="${tableOpen ? 'true' : 'false'}">${toggleLabel}</button>
@@ -666,6 +690,11 @@ export function renderRemoteDuellInvite({
     ? `<p class="remote-invite-rpc-error" data-testid="remote-invite-rpc-error" role="status">${escapeHtml(inviteRpcError)}</p>`
     : '';
 
+  const codeBlock = code
+    ? `<p class="remote-invite-hint">Teile den Code mit deinem Gegner.</p>
+      <div class="remote-code-row" data-testid="remote-invite-code">${boxes}</div>`
+    : '';
+
   const shareDisabled = submitInFlight || (submitPending && !submitOk);
   const shareLabel = submitInFlight ? 'Sendet …' : 'Code senden';
   const shareAttrs = shareDisabled ? ' disabled aria-busy="true"' : '';
@@ -700,8 +729,7 @@ export function renderRemoteDuellInvite({
       <h1 class="screen-title">Gegner einladen</h1>
       ${draftCard}
       ${rpcErrorBlock}
-      <p class="remote-invite-hint">Teile den Code mit deinem Gegner.</p>
-      <div class="remote-code-row" data-testid="remote-invite-code">${boxes}</div>
+      ${codeBlock}
       ${opponentsSection}
       <div class="remote-invite-actions">
         <button type="button" class="btn-primary" id="remote-duell-share" data-testid="remote-duell-share"${shareAttrs}>${shareLabel}</button>

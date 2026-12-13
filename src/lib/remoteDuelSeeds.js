@@ -13,12 +13,15 @@ function loadMap() {
   }
 }
 
-export function rememberDuelSeed(duelId, seed, opponentName) {
+export function rememberDuelSeed(duelId, seed, opponentName, code) {
   if (!duelId || seed == null) return;
   const map = loadMap();
+  const prev = map[duelId] || {};
   map[duelId] = {
     seed: parseSeed(seed).storage,
-    opponentName: opponentName ? String(opponentName).slice(0, 12) : '',
+    opponentName:
+      opponentName != null ? String(opponentName).slice(0, 12) : prev.opponentName || '',
+    code: code != null ? String(code).toUpperCase().slice(0, 4) : prev.code || '',
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
 }
@@ -27,7 +30,11 @@ export function loadDuelSeedMeta(duelId) {
   if (!duelId) return null;
   const row = loadMap()[duelId];
   if (!row?.seed) return null;
-  return { seed: row.seed, opponentName: row.opponentName || '' };
+  return {
+    seed: row.seed,
+    opponentName: row.opponentName || '',
+    code: row.code ? String(row.code).toUpperCase() : '',
+  };
 }
 
 export function forgetDuelSeed(duelId) {
