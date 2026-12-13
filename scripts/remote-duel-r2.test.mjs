@@ -257,9 +257,11 @@ record('E2E: genau 1 create_duel', createDuels === 1, `count=${createDuels}`);
 record('E2E: genau 1 submit_result', submitResults === 1, `count=${submitResults}`);
 record(
   'E2E: submit round_ms gültig',
-  (await page.evaluate(() => window.__skillcheck.state.remoteDuel?.roundMs?.every(
-    (v) => v === -1 || (v >= 100 && v <= 5000)
-  )))
+  (await page.evaluate(() =>
+    window.__skillcheck.state.remoteDuel?.roundMs?.every(
+      (v) => v === -1 || (v >= 100 && v <= 5000)
+    )
+  ))
 );
 
 failSubmit = true;
