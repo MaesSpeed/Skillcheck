@@ -258,6 +258,93 @@ async function prepTrinkgeld() {
   record('Trinkgeld vor 45-s-Ende', (Date.now() - t0) < 20000, `ms=${Date.now() - t0}`);
 }
 
+{
+  await prepSignalwahl({ times: [200, 200, 200], segments: ['ok', 'ok', 'ok'] });
+  await page.evaluate(() => {
+    const api = window.__skillcheck;
+    const g = api.state.game;
+    g.cfg.windowSec = 2;
+    g.cfg.pauseMin = 60000;
+    g.cfg.pauseMax = 60000;
+    if (g._timeout) clearTimeout(g._timeout);
+    if (g._timerRaf) cancelAnimationFrame(g._timerRaf);
+    api.beginSignalwahlWindow();
+  });
+  await page.waitForTimeout(2800);
+  const snap = await page.evaluate(() => ({
+    route: window.__skillcheck.state.route,
+    passed: window.__skillcheck.state.result?.passed,
+    hits: window.__skillcheck.state.result?.hits,
+  }));
+  record(
+    'Signalwahl Ziel verfehlt endet nach Fenster',
+    snap.route === 'ergebnis' && snap.passed === false && snap.hits === 3,
+    JSON.stringify(snap)
+  );
+}
+
+{
+  await prepSignal({ times: [180, 180], segments: ['ok', 'ok'] });
+  await page.evaluate(() => {
+    const api = window.__skillcheck;
+    const g = api.state.game;
+    g.cfg.windowSec = 2;
+    g.cfg.pauseMin = 60000;
+    g.cfg.pauseMax = 60000;
+    g.phase = 'wait';
+    if (g._timeout) clearTimeout(g._timeout);
+    if (g._timerRaf) cancelAnimationFrame(g._timerRaf);
+    api.beginSignalWindow();
+  });
+  await page.waitForTimeout(2800);
+  const snap = await page.evaluate(() => ({
+    route: window.__skillcheck.state.route,
+    passed: window.__skillcheck.state.result?.passed,
+    hits: window.__skillcheck.state.result?.hits,
+  }));
+  record(
+    'Signal Ziel verfehlt endet nach Fenster',
+    snap.route === 'ergebnis' && snap.passed === false && snap.hits === 2,
+    JSON.stringify(snap)
+  );
+}
+
+{
+  await prepTrinkgeld();
+  await page.evaluate(() => {
+    const api = window.__skillcheck;
+    const g = api.state.game;
+    g.correct = 2;
+    g.segments = ['ok', 'ok'];
+    g.levelEndsAt = performance.now() + 2000;
+    g._feedbackBusy = false;
+    if (g._timerRaf) cancelAnimationFrame(g._timerRaf);
+    const duration = 45000;
+    const tick = () => {
+      if (!api.state.game || api.state.game !== g || g.type !== 'trinkgeld') return;
+      const left = g.levelEndsAt - performance.now();
+      g.timerSec = Math.max(0, Math.ceil(left / 1000));
+      if (left <= 0) {
+        api.finishTrinkgeld();
+        return;
+      }
+      g._timerRaf = requestAnimationFrame(tick);
+    };
+    g._timerRaf = requestAnimationFrame(tick);
+  });
+  await page.waitForTimeout(2600);
+  const snap = await page.evaluate(() => ({
+    route: window.__skillcheck.state.route,
+    passed: window.__skillcheck.state.result?.passed,
+    correct: window.__skillcheck.state.result?.correct,
+  }));
+  record(
+    'Trinkgeld Ziel verfehlt endet nach Zeit',
+    snap.route === 'ergebnis' && snap.passed === false && snap.correct === 2,
+    JSON.stringify(snap)
+  );
+}
+
 await browser.close();
 server.kill('SIGTERM');
 

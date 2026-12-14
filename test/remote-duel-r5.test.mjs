@@ -49,7 +49,7 @@ function record(name, ok, detail = '') {
   );
   const win = summarizeRemoteDuel([200, 200, 200, 200, 200], [300, 300, 300, 300, 300]);
   record('Sieg Titel', win.title === 'Gewonnen!' && win.myPts === 5 && win.oppPts === 0);
-  const punt = summarizeRemoteDuel([200, 400, 200, 400, 200], [400, 200, 400, 200, 205]);
+  const punt = summarizeRemoteDuel([200, 400, 200, 400, 200], [410, 200, 400, 200, 200]);
   record('Ø-Tiebreak bei Punktgleich', punt.myPts === 2 && punt.oppPts === 2 && punt.title === 'Gewonnen!');
   const loss = summarizeRemoteDuel([400, 400, 400, 400, 400], [200, 200, 200, 200, 200]);
   record('Niederlage Titel', loss.title === 'Verloren' && loss.titleTone === 'lose');
