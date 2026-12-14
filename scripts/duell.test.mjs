@@ -60,22 +60,54 @@ record(
 );
 
 record(
-  'beide Frühstart unter 10 ms → Wiederholung',
+  'beide Frühstart gleiche Zeit → Wiederholung',
   adjudicateRound({
     signalAt,
     taps: [],
     earlyBeforeSignal: [true, true],
-    earlyTimestamps: [100, 105],
+    earlyTimestamps: [100, 100],
   }).kind === 'repeat'
 );
 
 record(
-  `<${DUELL_TIE_THRESHOLD_MS} ms zwischen Tipps → Wiederholung`,
+  'beide Frühstart 1 ms Unterschied → schnellerer gewinnt',
+  (() => {
+    const v = adjudicateRound({
+      signalAt,
+      taps: [],
+      earlyBeforeSignal: [true, true],
+      earlyTimestamps: [100, 101],
+    });
+    return v.kind === 'early' && v.winner === 1 && v.loser === 0;
+  })()
+);
+
+record(
+  '1 ms zwischen Tipps → schnellerer gewinnt',
   adjudicateRound({
     signalAt,
     taps: [
-      { side: 0, ts: signalAt + 200 },
-      { side: 1, ts: signalAt + 205 },
+      { side: 0, ts: signalAt + 254 },
+      { side: 1, ts: signalAt + 256 },
+    ],
+    earlyBeforeSignal: [false, false],
+  }).kind === 'win' && adjudicateRound({
+    signalAt,
+    taps: [
+      { side: 0, ts: signalAt + 254 },
+      { side: 1, ts: signalAt + 256 },
+    ],
+    earlyBeforeSignal: [false, false],
+  }).winner === 0
+);
+
+record(
+  'exakt gleiche Tipps → Wiederholung',
+  adjudicateRound({
+    signalAt,
+    taps: [
+      { side: 0, ts: signalAt + 254 },
+      { side: 1, ts: signalAt + 254 },
     ],
     earlyBeforeSignal: [false, false],
   }).kind === 'repeat'
@@ -198,19 +230,15 @@ async function runDuellBrowserRules() {
     m._goStarted = true;
     const base = performance.now();
     m.signalAt = base - 30;
-    let n = 0;
     const realNow = performance.now.bind(performance);
-    performance.now = () => {
-      n += 1;
-      return n === 1 ? base : base + 4;
-    };
+    performance.now = () => base;
     api.onDuellPointerDown(m, 0, {}, () => {}, () => {});
     api.onDuellPointerDown(m, 1, {}, () => {}, () => {});
     performance.now = realNow;
     await new Promise((r) => setTimeout(r, 5));
     return m.lastResult?.kind === 'repeat' || (m.mid[0] + m.mid[1]).includes('Wiederholung');
   });
-  record('Browser: zwei Tipps unter 10 ms → Wiederholung', tieRepeat === true);
+  record('Browser: zwei Tipps gleiche Zeit → Wiederholung', tieRepeat === true);
 
   const earlyImmediate = await page.evaluate(async () => {
     const api = window.__skillcheck;

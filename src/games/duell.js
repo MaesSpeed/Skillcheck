@@ -6,7 +6,12 @@ const STORAGE_KEY = 'skillcheck-duell-v1';
 export const DUELL_PAUSE_MIN_MS = 1400;
 export const DUELL_PAUSE_MAX_MS = 3000;
 export const DUELL_ROUND_END_MS = 1500;
-export const DUELL_TIE_THRESHOLD_MS = 10;
+export const DUELL_TIE_THRESHOLD_MS = 0;
+
+/** Gleichstand nur bei exakt gleicher Zeit (± Schwellwert). */
+export function duellMsTied(a, b) {
+  return Math.abs(a - b) <= DUELL_TIE_THRESHOLD_MS;
+}
 
 export const DUELL_COLOR_IDS = ['turquoise', 'blue', 'violet', 'yellow', 'green'];
 
@@ -95,7 +100,7 @@ export function adjudicateRound({ signalAt, taps, earlyBeforeSignal, earlyTimest
   if (early[0] && early[1]) {
     const t0 = earlyTimestamps?.[0];
     const t1 = earlyTimestamps?.[1];
-    if (t0 != null && t1 != null && Math.abs(t1 - t0) < DUELL_TIE_THRESHOLD_MS) {
+    if (t0 != null && t1 != null && duellMsTied(t0, t1)) {
       return { kind: 'repeat' };
     }
     if (t0 != null && t1 != null) {
@@ -122,7 +127,7 @@ export function adjudicateRound({ signalAt, taps, earlyBeforeSignal, earlyTimest
     return { kind: 'win', winner: valid[0].side, ms: Math.round(valid[0].ts - signalAt) };
   }
   const [a, b] = valid;
-  if (b.ts - a.ts < DUELL_TIE_THRESHOLD_MS) {
+  if (duellMsTied(a.ts, b.ts)) {
     return { kind: 'repeat' };
   }
   return { kind: 'win', winner: a.side, ms: Math.round(a.ts - signalAt) };
@@ -203,7 +208,7 @@ function tryResolveDoubleEarly(match, onUpdate, onFinished) {
   const t0 = match._earlyAt[0];
   const t1 = match._earlyAt[1];
   if (t0 == null || t1 == null) return false;
-  if (Math.abs(t1 - t0) >= DUELL_TIE_THRESHOLD_MS) return false;
+  if (!duellMsTied(t0, t1)) return false;
   cancelWaitTimers(match);
   applyRoundResult(match, { kind: 'repeat' }, onUpdate, onFinished);
   return true;

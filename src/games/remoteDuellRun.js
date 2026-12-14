@@ -1,7 +1,7 @@
 import { skillcheckAppUrl } from '../lib/appUrl.js';
 import { parseSeed } from '../lib/parseSeed.js';
 import { START_SIGNAL_TOTAL_MS } from '../lib/startSignal.js';
-import { DUELL_COLORS, DUELL_ROUND_END_MS, DUELL_TIE_THRESHOLD_MS, waitSequence } from './duell.js';
+import { DUELL_COLORS, DUELL_ROUND_END_MS, waitSequence } from './duell.js';
 import {
   inviteOpponentLimit,
   renderRemoteOpponentsList,
@@ -66,14 +66,14 @@ export function remoteMsBest(roundMs) {
   return hits.length ? Math.min(...hits) : null;
 }
 
-/** Async-Rundenwertung (analog Duell/R2: Frühstart, 10-ms-Gleichstand) */
+/** Async-Rundenwertung (analog Duell/R2: Frühstart, exakter Gleichstand) */
 export function adjudicateRemoteRound(myMs, oppMs) {
   const mine = myMs === -1 ? -1 : Math.round(Number(myMs));
   const opp = oppMs === -1 ? -1 : Math.round(Number(oppMs));
   if (mine === -1 && opp === -1) return { kind: 'neutral', winner: null };
   if (mine === -1) return { kind: 'early', winner: 'opp' };
   if (opp === -1) return { kind: 'early', winner: 'me' };
-  if (Math.abs(mine - opp) < DUELL_TIE_THRESHOLD_MS) return { kind: 'tie', winner: null };
+  if (mine === opp) return { kind: 'tie', winner: null };
   return mine < opp ? { kind: 'win', winner: 'me' } : { kind: 'win', winner: 'opp' };
 }
 

@@ -1575,6 +1575,10 @@ function handleSignalEarlyStart() {
   g._earlyTimeout = setTimeout(() => {
     g.showPenaltyPill = false;
     if (!state.game || state.game !== g) return;
+    if (g.times.length >= g.cfg.minHits) {
+      finishSignal();
+      return;
+    }
     if (!signalWindowOpen(g)) {
       finishSignal();
       return;
@@ -1605,6 +1609,10 @@ function onSignalPointerDown(e) {
     if (g._shownTimeout) clearTimeout(g._shownTimeout);
     g._shownTimeout = setTimeout(() => {
       if (!state.game || state.game !== g) return;
+      if (g.times.length >= g.cfg.minHits) {
+        finishSignal();
+        return;
+      }
       if (!signalWindowOpen(g)) {
         finishSignal();
         return;
@@ -1615,8 +1623,10 @@ function onSignalPointerDown(e) {
 }
 
 function finishSignal() {
-  cleanupSignal();
   const g = state.game;
+  if (!g || g.type !== 'signal' || g._finishOnce) return;
+  g._finishOnce = true;
+  cleanupSignal();
   const avg = signalAvgScored(g) ?? 9999;
   const passed = g.times.length >= g.cfg.minHits && avg <= g.cfg.maxAvgMs;
 
@@ -2022,6 +2032,10 @@ function endSignalwahlFeedback(ms) {
     g.ripple = false;
     g.inputLocked = false;
     if (!state.game || state.game !== g) return;
+    if (g.times.length >= g.cfg.minHits) {
+      finishSignalwahl();
+      return;
+    }
     if (!signalwahlWindowOpen(g)) {
       finishSignalwahl();
       return;
@@ -2057,8 +2071,10 @@ function onSignalwahlFieldPointerDown(side, e) {
 }
 
 function finishSignalwahl() {
-  cleanupSignalwahl();
   const g = state.game;
+  if (!g || g.type !== 'signalwahl' || g._finishOnce) return;
+  g._finishOnce = true;
+  cleanupSignalwahl();
   const avg = signalwahlAvgScored(g) ?? 9999;
   const passed = g.times.length >= g.cfg.minHits && avg <= g.cfg.maxAvgMs;
 
@@ -2866,6 +2882,10 @@ function handleTrinkgeldChoice(payEuro) {
     if (g._feedbackTimeout) clearTimeout(g._feedbackTimeout);
     g._feedbackTimeout = setTimeout(() => {
       if (!state.game || state.game !== g) return;
+      if (g.correct >= g.cfg.minCorrect) {
+        finishTrinkgeld();
+        return;
+      }
       nextTrinkgeldTask();
     }, 500);
   } else {
@@ -2899,8 +2919,10 @@ function nextTrinkgeldTask() {
 }
 
 function finishTrinkgeld() {
-  cleanupTrinkgeld();
   const g = state.game;
+  if (!g || g.type !== 'trinkgeld' || g._finishOnce) return;
+  g._finishOnce = true;
+  cleanupTrinkgeld();
   const passed = g.correct >= g.cfg.minCorrect;
   state.result = {
     gameId: 'trinkgeld',
