@@ -994,6 +994,10 @@ function bindRemoteGameSheet(root) {
     if (sheet.busy) return;
     void confirmRemoteGameSheet();
   });
+  const main = root.querySelector('.remote-game-sheet__main');
+  if (main && main.scrollHeight > main.clientHeight + 1) {
+    main.scrollTop = main.scrollHeight;
+  }
 }
 
 function bindRemoteDuellInvite(root) {

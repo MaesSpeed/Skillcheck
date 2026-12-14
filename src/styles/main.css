@@ -2882,18 +2882,58 @@ html.no-anim .board-frame {
 }
 .remote-sheet-overlay[data-testid="remote-game-sheet"] .name-sheet-sheet {
   max-height: min(94dvh, 620px);
+  display: flex;
+  flex-direction: column;
 }
 .remote-game-sheet__body {
-  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
 }
-.remote-sheet-overlay[data-testid="remote-game-sheet"] #remote-game-sheet-go {
-  position: sticky;
-  bottom: 0;
+.remote-game-sheet__main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scroll-padding-bottom: 6px;
+}
+.remote-game-sheet__cta {
+  position: relative;
+  flex-shrink: 0;
   z-index: 2;
-  background: rgba(8, 10, 18, 0.98);
   padding-top: 8px;
-  margin-top: 4px;
+  margin-top: 2px;
+}
+.remote-game-sheet__cta::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(180deg, rgba(16, 24, 40, 0.98) 0%, rgba(8, 10, 18, 0.98) 100%);
   box-shadow: 0 -10px 20px rgba(8, 10, 18, 0.92);
+}
+@media (max-height: 600px) {
+  .remote-game-sheet__main .mk-lbl {
+    margin: 8px 0 5px;
+  }
+  .remote-game-sheet__main .mk-lbl:first-of-type {
+    margin-top: 4px;
+  }
+  .remote-game-sheet__main .mk-info {
+    margin: 6px 2px 4px;
+  }
+  .remote-game-sheet__main .mk-seg button {
+    padding: 8px 0;
+  }
+  .remote-game-sheet__main .mk-li {
+    padding: 6px 10px;
+    gap: 10px;
+  }
+  .remote-game-sheet__cta {
+    padding-top: 6px;
+  }
 }
 .mk-list {
   border-radius: 16px;

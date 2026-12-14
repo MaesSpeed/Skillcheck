@@ -51,13 +51,17 @@ export function renderRemoteGameSheet({
       <div class="modal-sheet name-sheet-sheet" role="dialog" aria-labelledby="remote-game-sheet-title">
         <div class="sheet-grab" aria-hidden="true"></div>
         <div class="name-sheet-sheet__body remote-game-sheet__body">
-          <h2 class="modal-title" id="remote-game-sheet-title">${escapeHtml(title)}</h2>
-          <div class="mk-lbl">SPIEL</div>
-          <div class="mk-list" data-testid="remote-game-list">${rows}</div>
-          <div class="mk-lbl">STUFE</div>
-          <div class="mk-seg" data-testid="remote-stufe-seg">${seg}</div>
-          <p class="mk-info" data-testid="remote-game-info"><b>${escapeHtml(infoName)}</b><span>· ${escapeHtml(infoScope)}</span></p>
-          <button type="button" class="btn-primary name-sheet-sheet__go" id="remote-game-sheet-go" data-testid="remote-game-sheet-go"${busyAttr}>${busy ? '…' : escapeHtml(ctaLabel)}</button>
+          <div class="remote-game-sheet__main">
+            <h2 class="modal-title" id="remote-game-sheet-title">${escapeHtml(title)}</h2>
+            <div class="mk-lbl">SPIEL</div>
+            <div class="mk-list" data-testid="remote-game-list">${rows}</div>
+            <div class="mk-lbl">STUFE</div>
+            <div class="mk-seg" data-testid="remote-stufe-seg">${seg}</div>
+            <p class="mk-info" data-testid="remote-game-info"><b>${escapeHtml(infoName)}</b><span>· ${escapeHtml(infoScope)}</span></p>
+          </div>
+          <div class="remote-game-sheet__cta">
+            <button type="button" class="btn-primary name-sheet-sheet__go" id="remote-game-sheet-go" data-testid="remote-game-sheet-go"${busyAttr}>${busy ? '…' : escapeHtml(ctaLabel)}</button>
+          </div>
         </div>
       </div>
     </div>`;
