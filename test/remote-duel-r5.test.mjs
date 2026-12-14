@@ -34,13 +34,22 @@ function record(name, ok, detail = '') {
     'Frühstart Gegner gewinnt',
     adjudicateRemoteRound(210, -1).winner === 'me'
   );
+  const fasterWins = adjudicateRemoteRound(254, 256);
+  const slowerLoses = adjudicateRemoteRound(256, 254);
   record(
-    'Gleichstand neutral',
-    adjudicateRemoteRound(200, 205).kind === 'tie' && adjudicateRemoteRound(200, 205).winner === null
+    '1 ms Unterschied → schnellerer gewinnt',
+    fasterWins.kind === 'win' &&
+      fasterWins.winner === 'me' &&
+      slowerLoses.kind === 'win' &&
+      slowerLoses.winner === 'opp'
+  );
+  record(
+    'Gleiche Zeit neutral',
+    adjudicateRemoteRound(254, 254).kind === 'tie' && adjudicateRemoteRound(254, 254).winner === null
   );
   const win = summarizeRemoteDuel([200, 200, 200, 200, 200], [300, 300, 300, 300, 300]);
   record('Sieg Titel', win.title === 'Gewonnen!' && win.myPts === 5 && win.oppPts === 0);
-  const punt = summarizeRemoteDuel([200, 400, 200, 400, 200], [400, 200, 400, 200, 205]);
+  const punt = summarizeRemoteDuel([200, 400, 200, 400, 200], [410, 200, 400, 200, 200]);
   record('Ø-Tiebreak bei Punktgleich', punt.myPts === 2 && punt.oppPts === 2 && punt.title === 'Gewonnen!');
   const loss = summarizeRemoteDuel([400, 400, 400, 400, 400], [200, 200, 200, 200, 200]);
   record('Niederlage Titel', loss.title === 'Verloren' && loss.titleTone === 'lose');
