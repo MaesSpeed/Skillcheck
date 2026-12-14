@@ -100,7 +100,9 @@ import {
   renderRemoteCodeEntrySheet,
 } from './games/remoteDuellJoin.js';
 import { createRemoteHubApi } from './games/remoteDuellHub.js';
+import { normalizeGame, normalizeStufe } from './games/remoteGames.js';
 import { formatRemoteMenuCounts, normalizeMyCounts } from './lib/remoteDuelGroups.js';
+import { renderRemoteGameSheet } from './ui/remoteGameSheet.js';
 
 if (new URLSearchParams(location.search).has('screenshot')) {
   document.documentElement.classList.add('no-anim');
@@ -166,6 +168,7 @@ const state = {
   remoteOpponents: [],
   remoteTurnDuels: [],
   remoteJoinSheet: null,
+  remoteGameSheet: null,
   remoteChallengeAsk: null,
   remoteOpenCodes: [],
   remoteInviteRpcError: null,
@@ -274,6 +277,8 @@ function ensureRemoteDuelSession(data) {
     role: data.role ?? state.remoteDuel?.role ?? 'creator',
     opponentName: data.opponentName ?? state.remoteDuel?.opponentName ?? null,
     opponentId: data.opponentId ?? state.remoteDuel?.opponentId ?? null,
+    stufe: normalizeStufe(data.stufe ?? state.remoteDuel?.stufe ?? loadDuelSeedMeta(data.duelId)?.stufe),
+    game: normalizeGame(data.game ?? state.remoteDuel?.game ?? loadDuelSeedMeta(data.duelId)?.game),
   };
 }
 
@@ -558,6 +563,7 @@ async function finishRemoteRunAndSubmit() {
     seed: duel.seed,
     roundMs,
     opponentName: duel.opponentName || seedMeta?.opponentName || null,
+    stufe: duel.stufe ?? seedMeta?.stufe,
   });
   if (duel.role === 'creator') navigate('remote-duell-einladen');
   await submitRemoteResult(roundMs, { navigateToResult: remoteNavigateToResultAfterSubmit(duel) });
@@ -585,11 +591,14 @@ async function submitRemoteResult(roundMs, opts = {}) {
     state.remoteInviteRpcError = null;
     if (duel.postSubmitToast) showAppToast(duel.postSubmitToast);
     if (opts.navigateToResult) {
+      const seedMeta = loadDuelSeedMeta(duelId);
       const resultSnap = {
         duelId,
         opponentId: duel.opponentId ?? null,
-        opponentName: duel.opponentName || loadDuelSeedMeta(duelId)?.opponentName || 'Gegner',
+        opponentName: duel.opponentName || seedMeta?.opponentName || 'Gegner',
         myRoundMs: validated,
+        stufe: duel.stufe ?? seedMeta?.stufe,
+        game: duel.game ?? seedMeta?.game,
       };
       forgetDuelSeed(duelId);
       state.remoteDuel = null;
@@ -613,11 +622,14 @@ async function submitRemoteResult(roundMs, opts = {}) {
       clearRemoteDuelPending();
       if (duel.postSubmitToast) showAppToast(duel.postSubmitToast);
       if (opts.navigateToResult) {
+        const seedMeta = loadDuelSeedMeta(duelId);
         const resultSnap = {
           duelId,
           opponentId: duel.opponentId ?? null,
-          opponentName: duel.opponentName || loadDuelSeedMeta(duelId)?.opponentName || 'Gegner',
+          opponentName: duel.opponentName || seedMeta?.opponentName || 'Gegner',
           myRoundMs: validated,
+          stufe: duel.stufe ?? seedMeta?.stufe,
+          game: duel.game ?? seedMeta?.game,
         };
         forgetDuelSeed(duelId);
         state.remoteDuel = null;
@@ -646,6 +658,7 @@ async function submitRemoteResult(roundMs, opts = {}) {
         code: duel.code,
         seed: duel.seed,
         roundMs: validated,
+        stufe: duel.stufe,
       });
       showRemoteRpcError(e, opts);
       const failRoute = remotePendingScreenRoute(duel);
@@ -663,8 +676,8 @@ async function submitRemoteResult(roundMs, opts = {}) {
   }
 }
 
-async function startNewRemoteDuell() {
-  if (remoteCreateInFlight || state.remoteNewBusy) return;
+function canOpenRemoteGameSheet() {
+  if (remoteCreateInFlight || state.remoteNewBusy) return false;
   const pending = loadRemoteDuelPending();
   if (pending || state.remoteDuel?.submitPending) {
     const src = pending ?? {
@@ -672,26 +685,70 @@ async function startNewRemoteDuell() {
       code: state.remoteDuel.code,
       seed: state.remoteDuel.seed,
       roundMs: state.remoteDuel.roundMs,
+      stufe: state.remoteDuel.stufe,
     };
     ensureRemoteDuelSession({ ...src, submitPending: true });
     navigate('remote-duell');
+    return false;
+  }
+  if (state.remoteDuel?.run) return false;
+  return true;
+}
+
+function openRemoteGameSheet(opts = {}) {
+  if (!canOpenRemoteGameSheet()) return;
+  const mode = opts.mode || 'new';
+  state.remoteGameSheet = {
+    mode,
+    game: normalizeGame(opts.game ?? 'signal'),
+    stufe: normalizeStufe(opts.stufe ?? 'mittel'),
+    busy: false,
+    opponentId: opts.opponentId ?? null,
+    opponentName: opts.opponentName ?? null,
+  };
+  render();
+}
+
+function closeRemoteGameSheet() {
+  state.remoteGameSheet = null;
+  state.remoteNewBusy = false;
+  render();
+}
+
+async function confirmRemoteGameSheet() {
+  const sheet = state.remoteGameSheet;
+  if (!sheet || sheet.busy) return;
+  const stufe = normalizeStufe(sheet.stufe);
+  const game = normalizeGame(sheet.game);
+  sheet.busy = true;
+  sheet.stufe = stufe;
+  sheet.game = game;
+  if (state.route === 'remote-duell' || state.route === 'remote-duell-ergebnis') render();
+
+  if (sheet.mode === 'revanche') {
+    state.remoteGameSheet = null;
+    render();
+    if (sheet.opponentId) {
+      await remoteHub.challenge(sheet.opponentId, sheet.opponentName || 'Gegner', { game, stufe });
+    }
     return;
   }
-  if (state.remoteDuel?.run) return;
+
   remoteCreateInFlight = true;
   state.remoteNewBusy = true;
-  if (state.route === 'remote-duell') render();
-
   let row;
   try {
-    row = await supabase.rpc('create_duel', {});
+    row = await supabase.rpc('create_duel', { p_game: game, p_stufe: stufe });
   } catch (e) {
     showRemoteRpcError(e);
+    state.remoteGameSheet = { ...sheet, busy: false };
+    remoteCreateInFlight = false;
+    state.remoteNewBusy = false;
+    render();
     return;
   } finally {
     remoteCreateInFlight = false;
     state.remoteNewBusy = false;
-    if (state.route === 'remote-duell') render();
   }
 
   const duelId = row?.id;
@@ -699,12 +756,17 @@ async function startNewRemoteDuell() {
   const seed = row?.seed;
   if (!duelId || !code || seed == null) {
     showAppToast(REMOTE_FAIL_MSG);
+    state.remoteGameSheet = { ...sheet, busy: false };
+    render();
     return;
   }
 
+  state.remoteGameSheet = null;
+  const rowStufe = normalizeStufe(row.stufe ?? stufe);
+  const rowGame = normalizeGame(row.game ?? game);
   const playerName = loadRemotePlayer() || 'Du';
-  rememberDuelSeed(duelId, seed, null, code);
-  const run = createRemoteDuellRun({ playerName, seed, duelId, code });
+  rememberDuelSeed(duelId, seed, null, code, { stufe: rowStufe, game: rowGame });
+  const run = createRemoteDuellRun({ playerName, seed, duelId, code, stufe: rowStufe });
   ensureRemoteDuelSession({
     duelId,
     code,
@@ -717,8 +779,14 @@ async function startNewRemoteDuell() {
     postSubmitTarget: 'invite',
     postSubmitToast: null,
     role: 'creator',
+    stufe: rowStufe,
+    game: rowGame,
   });
   navigate('remote-duell-spiel');
+}
+
+function startNewRemoteDuell() {
+  openRemoteGameSheet({ mode: 'new', game: 'signal', stufe: 'mittel' });
 }
 
 const remoteHub = createRemoteHubApi({
@@ -788,8 +856,9 @@ function bindRemoteDuell(root) {
     navigate('spielmodus');
   });
   root.querySelector('#remote-duell-new')?.addEventListener('click', () => {
-    void startNewRemoteDuell();
+    startNewRemoteDuell();
   });
+  bindRemoteGameSheet(root);
   root.querySelector('#remote-duell-enter-code')?.addEventListener('click', () => remoteHub.openCodeSheet());
   root.querySelector('#remote-open-invite')?.addEventListener('click', () => {
     const pending = loadRemoteDuelPending();
@@ -856,7 +925,74 @@ function bindRemoteDuellErgebnis(root) {
   });
   root.querySelector('#remote-result-revanche')?.addEventListener('click', () => {
     const v = state.remoteResultView;
-    if (v?.opponentId) void remoteHub.challenge(v.opponentId, v.opponentName);
+    if (v?.opponentId) {
+      void remoteHub.challenge(v.opponentId, v.opponentName, {
+        game: v.game ?? 'signal',
+        stufe: v.stufe ?? 'mittel',
+      });
+    }
+  });
+  root.querySelector('#remote-result-other-game')?.addEventListener('click', () => {
+    const v = state.remoteResultView;
+    if (!v?.opponentId || hasRemotePendingSubmit() || remoteChallengeBusyRef.value) return;
+    openRemoteGameSheet({
+      mode: 'revanche',
+      game: v.game ?? 'signal',
+      stufe: v.stufe ?? 'mittel',
+      opponentId: v.opponentId,
+      opponentName: v.opponentName,
+    });
+  });
+  bindRemoteGameSheet(root);
+}
+
+function remoteGameSheetView() {
+  const sheet = state.remoteGameSheet;
+  if (!sheet) return null;
+  if (sheet.mode === 'revanche') {
+    const name = sheet.opponentName || 'Gegner';
+    return {
+      title: `Revanche gegen ${name}`,
+      ctaLabel: 'Revanche starten',
+      game: sheet.game,
+      stufe: sheet.stufe,
+      busy: sheet.busy || remoteChallengeBusyRef.value,
+    };
+  }
+  return {
+    title: 'Neues Duell',
+    ctaLabel: 'Duell starten',
+    game: sheet.game,
+    stufe: sheet.stufe,
+    busy: sheet.busy || state.remoteNewBusy,
+  };
+}
+
+function bindRemoteGameSheet(root) {
+  const sheet = state.remoteGameSheet;
+  if (!sheet) return;
+  root.querySelector('[data-testid="remote-game-sheet"]')?.addEventListener('click', (e) => {
+    if (e.target.matches('.remote-sheet-overlay') && !sheet.busy) closeRemoteGameSheet();
+  });
+  root.querySelectorAll('[data-remote-pick-game]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.disabled || sheet.busy) return;
+      const id = btn.dataset.remotePickGame;
+      if (id !== 'signal') return;
+      sheet.game = 'signal';
+      render();
+    });
+  });
+  root.querySelectorAll('[data-remote-pick-stufe]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (sheet.busy) return;
+      sheet.stufe = normalizeStufe(btn.dataset.remotePickStufe);
+      render();
+    });
+  });
+  root.querySelector('#remote-game-sheet-go')?.addEventListener('click', () => {
+    if (sheet.busy) return;
+    void confirmRemoteGameSheet();
   });
 }
 
@@ -3439,13 +3575,19 @@ function render() {
       if (state.remoteJoinSheet?.phase === 'code') {
         html += renderRemoteCodeEntrySheet(state.remoteJoinSheet);
       } else if (state.remoteJoinSheet?.phase === 'accept') {
+        const duel = state.remoteJoinSheet.duel || {};
         html += renderRemoteAcceptSheet({
           creatorName: state.remoteJoinSheet.creatorName,
           playerName: state.remoteJoinSheet.acceptName,
           hasStoredName: Boolean(loadRemotePlayer()),
           nameError: state.remoteJoinSheet.nameError,
           busy: state.remoteJoinSheet.busy,
+          game: duel.game,
+          stufe: duel.stufe,
         });
+      }
+      if (state.remoteGameSheet && remoteGameSheetView()) {
+        html += renderRemoteGameSheet(remoteGameSheetView());
       }
       break;
     case 'remote-duell-spiel':
@@ -3460,6 +3602,9 @@ function render() {
             revancheBusy: remoteChallengeBusyRef.value,
           })
         : renderRemoteDuellHub(state.remoteNewBusy, remoteHubRenderOpts());
+      if (state.remoteGameSheet && remoteGameSheetView()) {
+        html += renderRemoteGameSheet(remoteGameSheetView());
+      }
       break;
     case 'remote-duell-einladen':
       html = state.remoteDuel
@@ -3467,6 +3612,8 @@ function render() {
             code: state.remoteDuel.code,
             playerName: loadRemotePlayer() || 'Du',
             roundMs: state.remoteDuel.roundMs,
+            stufe: state.remoteDuel.stufe,
+            game: state.remoteDuel.game,
             submitPending: state.remoteDuel.submitPending,
             submitInFlight: state.remoteDuel.submitInFlight,
             submitOk: state.remoteDuel.submitOk,

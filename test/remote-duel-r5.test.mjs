@@ -342,6 +342,8 @@ for (const [w, h] of [
   const page = await setupPage({ width: 375, height: 667 });
   await page.evaluate(() => window.__skillcheck.navigate('remote-duell'));
   await page.locator('[data-testid="remote-duell-new"]').tap();
+  await page.waitForSelector('[data-testid="remote-game-sheet"]');
+  await page.locator('[data-testid="remote-game-sheet-go"]').tap();
   await page.waitForSelector('[data-screen="remote-duell-spiel"]');
   await page.evaluate(async () => {
     const api = window.__skillcheck;
@@ -404,6 +406,8 @@ for (const [w, h] of [
   const page = await setupPage({ width: 375, height: 667 });
   await page.evaluate(() => window.__skillcheck.navigate('remote-duell'));
   await page.locator('[data-testid="remote-duell-new"]').tap();
+  await page.waitForSelector('[data-testid="remote-game-sheet"]');
+  await page.locator('[data-testid="remote-game-sheet-go"]').tap();
   await page.waitForSelector('[data-screen="remote-duell-spiel"]');
   await page.evaluate(async () => {
     const api = window.__skillcheck;

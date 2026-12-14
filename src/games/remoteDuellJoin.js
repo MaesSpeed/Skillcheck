@@ -1,3 +1,12 @@
+import {
+  REMOTE_GAME_LIST,
+  gameDisplayName,
+  normalizeGame,
+  normalizeStufe,
+  signalScopeText,
+  stufeLabel,
+} from './remoteGames.js';
+
 export const REMOTE_DUEL_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export function normalizeRemoteCodeInput(raw) {
@@ -73,8 +82,21 @@ export function renderRemoteAcceptSheet({
   hasStoredName = false,
   nameError = '',
   busy = false,
+  game = 'signal',
+  stufe = 'mittel',
 }) {
   const title = `${escapeHtml(creatorName || 'Gegner')} fordert dich heraus`;
+  const g = normalizeGame(game);
+  const s = normalizeStufe(stufe);
+  const gameRow = REMOTE_GAME_LIST.find((x) => x.id === g) || REMOTE_GAME_LIST[0];
+  const badgeCls = s;
+  const gameCard = `<div class="mk-gcard" data-testid="remote-accept-game-card">
+    <span class="ic" aria-hidden="true">${gameRow.icon}</span>
+    <div class="mk-gcard__text">
+      <b>${escapeHtml(gameDisplayName(g))}<span class="mk-badge badge-stufe ${badgeCls}">${escapeHtml(stufeLabel(s).toUpperCase())}</span></b>
+      <small>${escapeHtml(signalScopeText(s))}</small>
+    </div>
+  </div>`;
   const nameBlock = hasStoredName
     ? ''
     : `<input type="text" class="name-sheet-sheet__input" id="remote-accept-name" data-testid="remote-accept-name" maxlength="12" autocomplete="nickname" enterkeyhint="go" placeholder="Dein Name" value="${escapeHtml(playerName)}" />
@@ -87,9 +109,10 @@ export function renderRemoteAcceptSheet({
         <div class="sheet-grab" aria-hidden="true"></div>
         <div class="name-sheet-sheet__body">
           <h2 class="modal-title" id="remote-accept-title">${title}</h2>
-          <p class="name-sheet-sheet__sub">Signal · 5 Runden</p>
+          <p class="name-sheet-sheet__sub">Gleiche Aufgaben für dich und ${escapeHtml(creatorName || 'Gegner')}.</p>
+          ${gameCard}
           ${nameBlock}
-          <button type="button" class="btn-primary name-sheet-sheet__go" id="remote-accept-go" data-testid="remote-accept-go"${goDisabled}${busyAttr}>${busy ? '…' : 'Los'}</button>
+          <button type="button" class="btn-primary name-sheet-sheet__go" id="remote-accept-go" data-testid="remote-accept-go"${goDisabled}${busyAttr}>${busy ? '…' : 'Annehmen'}</button>
           <button type="button" class="btn-link" id="remote-accept-cancel" data-testid="remote-accept-cancel">Abbrechen</button>
         </div>
       </div>
