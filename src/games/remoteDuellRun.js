@@ -1,7 +1,8 @@
 import { skillcheckAppUrl } from '../lib/appUrl.js';
 import { parseSeed } from '../lib/parseSeed.js';
 import { START_SIGNAL_TOTAL_MS } from '../lib/startSignal.js';
-import { DUELL_COLORS, DUELL_ROUND_END_MS, waitSequence } from './duell.js';
+import { DUELL_COLORS, DUELL_ROUND_END_MS, mulberry32 } from './duell.js';
+import { gameStufeTag, normalizeStufe, signalPauseRange } from './remoteGames.js';
 import {
   inviteOpponentLimit,
   renderRemoteOpponentsList,
@@ -21,8 +22,10 @@ export function seedToRngSeed(seed) {
   return parseSeed(seed).rngSeed;
 }
 
-export function waitsForDuelSeed(seed) {
-  return waitSequence(parseSeed(seed).rngSeed, REMOTE_DUEL_ROUNDS);
+export function waitsForDuelSeed(seed, stufe = 'mittel') {
+  const { pauseMin, pauseMax } = signalPauseRange(stufe);
+  const rng = mulberry32(parseSeed(seed).rngSeed);
+  return Array.from({ length: REMOTE_DUEL_ROUNDS }, () => pauseMin + rng() * (pauseMax - pauseMin));
 }
 
 export function classifyTapMs(ms) {
@@ -231,13 +234,19 @@ export function renderRemoteDuellResult(view, opts = {}) {
   const revancheBusy = opts.revancheBusy ? ' disabled aria-busy="true"' : '';
   const revancheDis = opts.revancheBlocked || opts.revancheBusy || !view.opponentId ? ' disabled' : '';
   const revBtn = `<button type="button" class="btn-primary remote-result-revanche${pendingBlock}" id="remote-result-revanche" data-testid="remote-result-revanche"${revancheDis}${revancheBusy}>Revanche</button>`;
+  const otherDis = opts.revancheBlocked || opts.revancheBusy || !view.opponentId ? ' disabled' : '';
+  const otherLink = view.opponentId
+    ? `<button type="button" class="mk-link" id="remote-result-other-game" data-testid="remote-result-other-game"${otherDis}>Anderes Spiel wählen</button>`
+    : '';
+
+  const tagLine = (g, s) => escapeHtml(gameStufeTag(g ?? 'signal', s ?? 'mittel'));
 
   if (view.loading) {
     return resultWrap('<p class="remote-result-loading" data-testid="remote-result-loading">Lade Ergebnis …</p>');
   }
   if (view.error) {
     return resultWrap(
-      `<p class="remote-result-error" data-testid="remote-result-error">${escapeHtml(view.error)}</p>${revBtn}`
+      `<p class="remote-result-error" data-testid="remote-result-error">${escapeHtml(view.error)}</p>${revBtn}${otherLink}`
     );
   }
 
@@ -247,13 +256,13 @@ export function renderRemoteDuellResult(view, opts = {}) {
       avg == null
         ? '<span class="remote-run-card__avg-val">–</span>'
         : `<span class="remote-run-card__avg-val">${avg}</span><span class="remote-run-card__avg-unit"> ms</span>`;
-    return resultWrap(`<p class="remote-result-tag">Signal · 5 Runden</p>
+    return resultWrap(`<p class="remote-result-tag">${tagLine(view.game, view.stufe)}</p>
       <div class="progress-card remote-run-card" data-testid="remote-result-wait-card"><div class="remote-run-card__row">
         <div class="remote-run-card__avatar" aria-hidden="true">${myInitial}</div>
         <div class="remote-run-card__text"><div class="remote-run-card__title">Dein Lauf steht</div><div class="remote-run-card__sub">${myName}</div></div>
         <div class="remote-run-card__avg"><span class="remote-run-card__avg-label">Ø</span>${avgBlock}</div>
       </div></div>
-      <p class="remote-result-wait" data-testid="remote-result-wait">Wartet auf ${oppName}</p>${revBtn}`);
+      <p class="remote-result-wait" data-testid="remote-result-wait">Wartet auf ${oppName}</p>${revBtn}${otherLink}`);
   }
 
   const summary = summarizeRemoteDuel(view.myRoundMs, view.oppRoundMs);
@@ -280,7 +289,7 @@ export function renderRemoteDuellResult(view, opts = {}) {
     .join('');
   const toggleLabel = tableOpen ? 'Runden ausblenden' : 'Runden ansehen';
 
-  return resultWrap(`<p class="remote-result-tag">Signal · 5 Runden</p>
+  return resultWrap(`<p class="remote-result-tag">${tagLine(view.game, view.stufe)}</p>
       <p class="remote-result-title${titleCls}" data-testid="remote-result-title">${escapeHtml(summary.title)}</p>
       <div class="remote-result-score" data-testid="remote-result-score">
         <div class="remote-result-score__player remote-result-score__player--me">
@@ -316,16 +325,18 @@ export function renderRemoteDuellResult(view, opts = {}) {
       <div class="remote-result-table-wrap${tableOpen ? '' : ' remote-result-table-wrap--hidden'}" data-testid="remote-result-table-wrap">
         <table class="remote-result-table"><thead><tr><th></th><th scope="col">${myName}</th><th scope="col">${oppName}</th></tr></thead><tbody>${tableRows}</tbody></table>
       </div>
-      ${revBtn}`);
+      ${revBtn}${otherLink}`);
 }
 
-export function createRemoteDuellRun({ playerName, seed, duelId, code }) {
-  const waits = waitsForDuelSeed(seed);
+export function createRemoteDuellRun({ playerName, seed, duelId, code, stufe = 'mittel' }) {
+  const normStufe = normalizeStufe(stufe);
+  const waits = waitsForDuelSeed(seed, normStufe);
   return {
     type: 'remote-duell-run',
     duelId,
     code,
     seed: parseSeed(seed).storage,
+    stufe: normStufe,
     playerName: playerName || 'Du',
     waits,
     waitIndex: 0,
@@ -646,6 +657,8 @@ export function renderRemoteDuellInvite({
   code,
   playerName = 'Du',
   roundMs,
+  stufe = 'mittel',
+  game = 'signal',
   submitPending = false,
   submitInFlight = false,
   submitOk = false,
@@ -679,7 +692,7 @@ export function renderRemoteDuellInvite({
           <div class="remote-run-card__avatar" aria-hidden="true">${initial}</div>
           <div class="remote-run-card__text">
             <div class="remote-run-card__title">Dein Lauf steht</div>
-            <div class="remote-run-card__sub">Signal · 5 Runden</div>
+            <div class="remote-run-card__sub">${escapeHtml(gameStufeTag(game, stufe))}</div>
           </div>
           <div class="remote-run-card__avg"><span class="remote-run-card__avg-label">Ø</span>${avgBlock}</div>
         </div>

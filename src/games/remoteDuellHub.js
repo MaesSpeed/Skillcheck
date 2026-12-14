@@ -1,4 +1,5 @@
 import { createRemoteDuellRun } from './remoteDuellRun.js';
+import { normalizeGame, normalizeStufe } from './remoteGames.js';
 import { parseSeed } from '../lib/parseSeed.js';
 import { rpcListRows } from '../lib/rpcList.js';
 import { duelsListKey, groupMyDuels, hubHasDuels, normalizeMyCounts } from '../lib/remoteDuelGroups.js';
@@ -53,11 +54,33 @@ export function createRemoteHubApi(ctx) {
     render();
   };
 
-  const startRun = ({ duelId, seed, code, postSubmitTarget, postSubmitToast, role, opponentName, opponentId }) => {
+  const duelMetaFrom = (row, duelId) => {
+    const meta = loadDuelSeedMeta(duelId);
+    return {
+      game: normalizeGame(row?.game ?? meta?.game),
+      stufe: normalizeStufe(row?.stufe ?? meta?.stufe),
+    };
+  };
+
+  const startRun = ({
+    duelId,
+    seed,
+    code,
+    postSubmitTarget,
+    postSubmitToast,
+    role,
+    opponentName,
+    opponentId,
+    stufe = 'mittel',
+    game = 'signal',
+  }) => {
     if (state.remoteDuel?.run || ctx.hasRemotePendingSubmit()) return;
     state.remoteResultView = null;
+    const normStufe = normalizeStufe(stufe);
+    const normGame = normalizeGame(game);
+    rememberDuelSeed(duelId, seed, opponentName, code || null, { stufe: normStufe, game: normGame });
     const playerName = loadRemotePlayer() || 'Du';
-    const run = createRemoteDuellRun({ playerName, seed, duelId, code: code || '' });
+    const run = createRemoteDuellRun({ playerName, seed, duelId, code: code || '', stufe: normStufe });
     run.abortSubmits = role === 'join' || role === 'challenge';
     ensureRemoteDuelSession({
       duelId,
@@ -73,6 +96,8 @@ export function createRemoteHubApi(ctx) {
       role,
       opponentName: opponentName || null,
       opponentId: opponentId || null,
+      stufe: normStufe,
+      game: normGame,
     });
     closeJoinSheet();
     armRemoteBackShield?.();
@@ -110,7 +135,10 @@ export function createRemoteHubApi(ctx) {
           const remoteSeed = await supabase.fetchDuelSeed(duelId);
           if (remoteSeed != null) {
             seed = parseSeed(remoteSeed).storage;
-            rememberDuelSeed(duelId, seed, d.opponent_name || 'Gegner');
+            rememberDuelSeed(duelId, seed, d.opponent_name || 'Gegner', null, {
+              stufe: d.stufe,
+              game: d.game,
+            });
           }
         } catch {
           turns.push({
@@ -124,7 +152,15 @@ export function createRemoteHubApi(ctx) {
         }
       }
       if (seed != null) {
-        turns.push({ duelId, opponentName: d.opponent_name || 'Gegner', seed, loadFailed: false });
+        turns.push({
+          duelId,
+          opponentName: d.opponent_name || 'Gegner',
+          opponentId: d.opponent_id ?? null,
+          seed,
+          loadFailed: false,
+          stufe: normalizeStufe(d.stufe),
+          game: normalizeGame(d.game),
+        });
         meta[duelId] = { loadFailed: false };
       }
     }
@@ -244,7 +280,7 @@ export function createRemoteHubApi(ctx) {
       }
       const duels = rpcListRows(await supabase.rpc('my_duels', {}));
       const creatorName = resolveCreatorNameFromDuels(duels, row);
-      rememberDuelSeed(row.id, row.seed, creatorName);
+      rememberDuelSeed(row.id, row.seed, creatorName, null, { stufe: row.stufe, game: row.game });
       state.remoteJoinSheet = {
         phase: 'accept',
         code,
@@ -301,6 +337,8 @@ export function createRemoteHubApi(ctx) {
         role: 'join',
         opponentName: sheet.creatorName,
         opponentId: duel.creator_id ?? null,
+        stufe: duel.stufe,
+        game: duel.game,
       });
     } catch (e) {
       sheet.busy = false;
@@ -309,14 +347,17 @@ export function createRemoteHubApi(ctx) {
     }
   }
 
-  async function challenge(opponentId, opponentName) {
+  async function challenge(opponentId, opponentName, { game = 'signal', stufe = 'mittel' } = {}) {
     if (remoteChallengeBusyRef.value || state.remoteDuel?.run || ctx.hasRemotePendingSubmit()) return;
     remoteChallengeBusyRef.value = true;
     if (state.route === 'remote-duell-einladen' || state.route === 'remote-duell' || state.route === 'remote-duell-ergebnis') render();
     try {
-      const row = await supabase.rpc('challenge_player', { p_opponent_id: opponentId });
+      const row = await supabase.rpc('challenge_player', {
+        p_opponent_id: opponentId,
+        p_game: normalizeGame(game),
+        p_stufe: normalizeStufe(stufe),
+      });
       if (!row?.id) throw new Error('fail');
-      rememberDuelSeed(row.id, row.seed, opponentName);
       startRun({
         duelId: row.id,
         seed: row.seed,
@@ -326,6 +367,8 @@ export function createRemoteHubApi(ctx) {
         role: 'challenge',
         opponentName,
         opponentId,
+        stufe: row.stufe ?? stufe,
+        game: row.game,
       });
     } catch (e) {
       const msg = String(e?.message || '');
@@ -346,6 +389,7 @@ export function createRemoteHubApi(ctx) {
   };
 
   function resultViewFromRow(duelRow, patch = {}) {
+    const meta = duelMetaFrom(duelRow, duelRow.duel_id);
     return {
       duelId: duelRow.duel_id,
       opponentId: duelRow.opponent_id ?? null,
@@ -358,6 +402,8 @@ export function createRemoteHubApi(ctx) {
       loading: true,
       error: '',
       status: duelRow.status,
+      game: meta.game,
+      stufe: meta.stufe,
       ...patch,
     };
   }
@@ -425,10 +471,18 @@ export function createRemoteHubApi(ctx) {
     void loadRemoteResultData(duelId);
   }
 
-  function openDuelResultAfterSubmit({ duelId, opponentId, opponentName, myRoundMs }) {
+  function openDuelResultAfterSubmit({ duelId, opponentId, opponentName, myRoundMs, stufe, game }) {
     if (!duelId || !myRoundMs) return;
+    const meta = loadDuelSeedMeta(duelId);
     state.remoteResultView = resultViewFromRow(
-      { duel_id: duelId, opponent_id: opponentId, opponent_name: opponentName, status: 'active' },
+      {
+        duel_id: duelId,
+        opponent_id: opponentId,
+        opponent_name: opponentName,
+        status: 'active',
+        stufe: stufe ?? meta?.stufe,
+        game: game ?? meta?.game,
+      },
       { myRoundMs, loading: true, waiting: true, oppRoundMs: null }
     );
     armRemoteBackShield?.();
@@ -451,6 +505,8 @@ export function createRemoteHubApi(ctx) {
         opponentId: row.opponent_id ?? null,
         seed: loadDuelSeedMeta(duelId)?.seed ?? null,
         loadFailed: state.remoteTurnMeta?.[duelId]?.loadFailed,
+        stufe: normalizeStufe(row.stufe),
+        game: normalizeGame(row.game),
       };
       void playTurn(turn);
       return;
@@ -482,7 +538,12 @@ export function createRemoteHubApi(ctx) {
         const meta = await supabase.fetchDuelOpenMeta(duelId);
         if (!code && meta?.code) code = String(meta.code);
         if (seed == null && meta?.seed != null) seed = parseSeed(meta.seed).storage;
-        if (code && seed != null) rememberDuelSeed(duelId, seed, row.opponent_name || 'Gegner', code);
+        if (code && seed != null) {
+          rememberDuelSeed(duelId, seed, row.opponent_name || 'Gegner', code, {
+            stufe: row.stufe,
+            game: row.game,
+          });
+        }
       } catch {
         showAppToast('Konnte Duell nicht laden', 'bottom');
         if (!code && seed == null) return;
@@ -508,6 +569,8 @@ export function createRemoteHubApi(ctx) {
       submitInFlight: false,
       role: 'creator',
       opponentName: row.opponent_name || null,
+      stufe: normalizeStufe(row.stufe ?? seedMeta?.stufe),
+      game: normalizeGame(row.game ?? seedMeta?.game),
     });
     navigate('remote-duell-einladen');
   }
@@ -521,7 +584,10 @@ export function createRemoteHubApi(ctx) {
         const remoteSeed = await supabase.fetchDuelSeed(turn.duelId);
         if (remoteSeed == null) throw new Error('no seed');
         seed = parseSeed(remoteSeed).storage;
-        rememberDuelSeed(turn.duelId, seed, turn.opponentName);
+        rememberDuelSeed(turn.duelId, seed, turn.opponentName, null, {
+          stufe: turn.stufe,
+          game: turn.game,
+        });
         patchTurnRow(turn.duelId, { seed, loadFailed: false });
       } catch {
         patchTurnRow(turn.duelId, { loadFailed: true });
@@ -530,6 +596,8 @@ export function createRemoteHubApi(ctx) {
       }
     }
     if (seed == null) return;
+    const row = (state.remoteHubDuelsRaw || []).find((d) => d.duel_id === turn.duelId);
+    const meta = duelMetaFrom(row, turn.duelId);
     startRun({
       duelId: turn.duelId,
       seed,
@@ -538,7 +606,9 @@ export function createRemoteHubApi(ctx) {
       postSubmitToast: 'Ergebnis gesendet',
       role: 'join',
       opponentName: turn.opponentName,
-      opponentId: turn.opponentId ?? null,
+      opponentId: turn.opponentId ?? row?.opponent_id ?? null,
+      stufe: turn.stufe ?? row?.stufe ?? meta.stufe,
+      game: turn.game ?? row?.game ?? meta.game,
     });
   }
 

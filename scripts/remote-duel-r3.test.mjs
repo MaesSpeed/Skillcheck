@@ -235,6 +235,7 @@ lastOpponentsAsObject = false;
 await page.evaluate(() => window.__skillcheck.navigate('remote-duell'));
 
 await page.click('[data-testid="remote-duell-new"]');
+await page.click('[data-testid="remote-game-sheet-go"]');
 await page.waitForSelector('[data-screen="remote-duell-spiel"]');
 record('Layout: signal-screen', (await page.locator('.signal-screen.remote-duell-play-screen').count()) === 1);
 record('Layout: kein dh--top', (await page.locator('.remote-duell-play-screen .dh--top').count()) === 0);
