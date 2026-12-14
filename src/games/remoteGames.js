@@ -11,14 +11,14 @@ export const STUFE_TO_LEVEL = {
 
 const GAME_ICONS = {
   signalwahl:
-    '<path d="M8 12h8M12 8v8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M9 9l6 6M15 9l-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    '<path d="M10 8l-3 4 3 4M14 8l3 4-3 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>',
   grundrechnen: '<path d="M12 8v8M8 12h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   rechenketten:
-    '<path d="M8 10c2-2 6-2 8 0s-6 2-8 4 6 2 8 4-6 2-8 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/>',
+    '<rect x="4" y="9.5" width="7" height="5" rx="2.5" stroke="currentColor" stroke-width="1.8" fill="none"/><rect x="13" y="9.5" width="7" height="5" rx="2.5" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M11 12h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   trinkgeld:
-    '<circle cx="12" cy="12" r="7" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M12 8v1M12 14v2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M10 11h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    '<circle cx="12" cy="12" r="7" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M14.5 9.5A3.5 3.5 0 0 0 11 9H8v6h3a3.5 3.5 0 0 0 3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/><path d="M6 10.5h2M6 13.5h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   simon:
-    '<rect x="6" y="6" width="3.5" height="3.5" rx=".8" stroke="currentColor" stroke-width="1.8" fill="none"/><rect x="10.5" y="6" width="3.5" height="3.5" rx=".8" stroke="currentColor" stroke-width="1.8" fill="none"/><rect x="15" y="6" width="3" height="3.5" rx=".8" stroke="currentColor" stroke-width="1.8" fill="none"/><rect x="6" y="10.5" width="3.5" height="3.5" rx=".8" stroke="currentColor" stroke-width="1.8" fill="none"/><rect x="10.5" y="10.5" width="3.5" height="3.5" rx=".8" stroke="currentColor" stroke-width="1.8" fill="none"/><rect x="15" y="10.5" width="3" height="3.5" rx=".8" stroke="currentColor" stroke-width="1.8" fill="none"/><rect x="6" y="15" width="3.5" height="3" rx=".8" stroke="currentColor" stroke-width="1.8" fill="none"/><rect x="10.5" y="15" width="3.5" height="3" rx=".8" stroke="currentColor" stroke-width="1.8" fill="none"/><rect x="15" y="15" width="3" height="3" rx=".8" stroke="currentColor" stroke-width="1.8" fill="none"/>',
+    '<rect x="5" y="5" width="4.5" height="4.5" rx="1" fill="currentColor" opacity="0.45"/><rect x="10.5" y="5" width="4.5" height="4.5" rx="1" fill="currentColor" opacity="0.45"/><rect x="16" y="5" width="3" height="4.5" rx="1" fill="currentColor" opacity="0.45"/><rect x="5" y="10.5" width="4.5" height="4.5" rx="1" fill="currentColor" opacity="0.45"/><rect x="10.5" y="10.5" width="4.5" height="4.5" rx="1" fill="currentColor" opacity="0.45"/><rect x="16" y="10.5" width="3" height="4.5" rx="1" fill="currentColor" opacity="0.45"/><rect x="5" y="16" width="4.5" height="3" rx="1" fill="currentColor" opacity="0.45"/><rect x="10.5" y="16" width="4.5" height="3" rx="1" fill="currentColor" opacity="0.45"/><rect x="16" y="16" width="3" height="3" rx="1" fill="currentColor" opacity="0.45"/>',
 };
 
 function remoteGameIconSvg(id) {

@@ -230,6 +230,7 @@ await page.evaluate(() => {
 createDuels = 0;
 submitResults = 0;
 await page.click('[data-testid="remote-duell-new"]');
+await page.click('[data-testid="remote-game-sheet-go"]');
 await page.waitForSelector('[data-screen="remote-duell-spiel"]', { timeout: 8000 });
 
 await page.evaluate(async () => {

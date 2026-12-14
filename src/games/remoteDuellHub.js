@@ -367,7 +367,7 @@ export function createRemoteHubApi(ctx) {
         role: 'challenge',
         opponentName,
         opponentId,
-        stufe: row.stufe,
+        stufe: row.stufe ?? stufe,
         game: row.game,
       });
     } catch (e) {

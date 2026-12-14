@@ -2881,11 +2881,19 @@ html.no-anim .board-frame {
   max-height: min(70dvh, 420px);
 }
 .remote-sheet-overlay[data-testid="remote-game-sheet"] .name-sheet-sheet {
-  max-height: min(82dvh, 540px);
+  max-height: min(94dvh, 620px);
 }
 .remote-game-sheet__body {
   overflow-y: auto;
-  max-height: min(72dvh, 480px);
+}
+.remote-sheet-overlay[data-testid="remote-game-sheet"] #remote-game-sheet-go {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: rgba(8, 10, 18, 0.98);
+  padding-top: 8px;
+  margin-top: 4px;
+  box-shadow: 0 -10px 20px rgba(8, 10, 18, 0.92);
 }
 .mk-list {
   border-radius: 16px;
@@ -2909,6 +2917,11 @@ html.no-anim .board-frame {
   text-align: left;
   min-height: 46px;
   cursor: pointer;
+}
+@media (max-height: 600px) {
+  .mk-li {
+    min-height: 40px;
+  }
 }
 .mk-li:last-child {
   border-bottom: 0;
