@@ -12,6 +12,8 @@ import { LIVE_DISCONNECT_GRACE_MS } from './liveDuellRules.js';
 import { normalizeGame, normalizeStufe } from '../games/remoteGames.js';
 
 const REALTIME_HEARTBEAT_MS = 25_000;
+const REALTIME_TOKEN_REFRESH_MS = 30 * 60 * 1000;
+const REALTIME_RECONNECT_DELAYS_MS = [1_000, 2_000, 4_000, 10_000];
 const PRESENCE_RECENT_MS = 5_000;
 
 /** @param {unknown} e */
@@ -130,6 +132,24 @@ export function createLiveDuellClient(sb, opts = {}) {
   const baseUrl = (opts.supabaseUrl ?? SUPABASE_URL).replace(/\/$/, '');
   const apikey = opts.apikey ?? SUPABASE_PUBLISHABLE_KEY;
   const getDocument = opts.getDocument ?? (() => globalThis.document);
+  const setTimeoutImpl = opts.setTimeout ?? globalThis.setTimeout.bind(globalThis);
+  const clearTimeoutImpl = opts.clearTimeout ?? globalThis.clearTimeout.bind(globalThis);
+  const setIntervalImpl = opts.setInterval ?? globalThis.setInterval.bind(globalThis);
+  const clearIntervalImpl = opts.clearInterval ?? globalThis.clearInterval.bind(globalThis);
+  const reconnectDelaysMs = opts.reconnectDelaysMs ?? REALTIME_RECONNECT_DELAYS_MS;
+
+  /** @type {Set<{ refreshToken: () => Promise<void> }>} */
+  const activeRealtimeSubs = new Set();
+
+  const onDocumentVisible = () => {
+    const doc = getDocument();
+    if (!doc || doc.hidden) return;
+    for (const sub of activeRealtimeSubs) void sub.refreshToken();
+  };
+
+  if (typeof getDocument() !== 'undefined' && getDocument()?.addEventListener) {
+    getDocument().addEventListener('visibilitychange', onDocumentVisible);
+  }
 
   async function rpcCall(name, params) {
     return sb.rpc(name, params);
@@ -195,15 +215,25 @@ export function createLiveDuellClient(sb, opts = {}) {
    * @param {string} table
    * @param {string} filter
    * @param {(payload: { type?: string, record?: Record<string, unknown>, old_record?: Record<string, unknown> }) => void} onPayload
+   * @param {{ onConnectionStatus?: (status: string, detail?: Record<string, unknown>) => void }} [connection]
    */
-  function subscribePostgresChanges(table, filter, onPayload) {
+  function subscribePostgresChanges(table, filter, onPayload, connection = {}) {
     if (!WebSocketImpl) {
       return { unsubscribe() {} };
     }
 
+    const onConnectionStatus = connection.onConnectionStatus;
+    const topic = `realtime:public:${table}`;
     let ws = null;
     let closed = false;
     let heartbeatTimer = null;
+    let tokenRefreshTimer = null;
+    let reconnectTimer = null;
+    let reconnectAttempt = 0;
+    let joined = false;
+    let wasDisconnected = false;
+    /** @type {string | null} */
+    let accessToken = null;
     let ref = 0;
 
     const nextRef = () => {
@@ -211,81 +241,195 @@ export function createLiveDuellClient(sb, opts = {}) {
       return String(ref);
     };
 
-    const send = (event, topic, payload) => {
-      if (!ws || ws.readyState !== WebSocketImpl.OPEN) return;
-      ws.send(JSON.stringify({ topic, event, payload, ref: nextRef() }));
+    const send = (event, topicName, payload, refOverride = null) => {
+      if (!ws || ws.readyState !== WebSocketImpl.OPEN) return null;
+      const r = refOverride ?? nextRef();
+      ws.send(JSON.stringify({ topic: topicName, event, payload, ref: r }));
+      return r;
     };
 
     const stopHeartbeat = () => {
-      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      if (heartbeatTimer) clearIntervalImpl(heartbeatTimer);
       heartbeatTimer = null;
+    };
+
+    const stopTokenRefresh = () => {
+      if (tokenRefreshTimer) clearIntervalImpl(tokenRefreshTimer);
+      tokenRefreshTimer = null;
+    };
+
+    const clearReconnectTimer = () => {
+      if (reconnectTimer) clearTimeoutImpl(reconnectTimer);
+      reconnectTimer = null;
     };
 
     const startHeartbeat = () => {
       stopHeartbeat();
-      heartbeatTimer = setInterval(() => {
+      heartbeatTimer = setIntervalImpl(() => {
         send('heartbeat', 'phoenix', {});
       }, REALTIME_HEARTBEAT_MS);
     };
 
-    void (async () => {
+    const scheduleReconnect = () => {
+      if (closed || reconnectTimer) return;
+      const delay = reconnectDelaysMs[Math.min(reconnectAttempt, reconnectDelaysMs.length - 1)];
+      reconnectAttempt += 1;
+      wasDisconnected = true;
+      onConnectionStatus?.('reconnecting', { delay_ms: delay, attempt: reconnectAttempt });
+      reconnectTimer = setTimeoutImpl(() => {
+        reconnectTimer = null;
+        void connect();
+      }, delay);
+    };
+
+    const pushAccessToken = async () => {
+      if (closed || !ws || ws.readyState !== WebSocketImpl.OPEN || !joined) return;
       try {
         const session = await sb.ensureSession();
-        if (closed) return;
-        const token = session.access_token;
-        const wsUrl = `${baseUrl.replace(/^http/, 'ws')}/realtime/v1/websocket?apikey=${encodeURIComponent(apikey)}&vsn=1.0.0`;
-        ws = new WebSocketImpl(wsUrl);
-        const topic = `realtime:public:${table}`;
-
-        ws.onopen = () => {
-          if (closed) return;
-          send('phx_join', topic, {
-            config: {
-              broadcast: { self: false },
-              presence: { key: '' },
-              postgres_changes: [{ event: '*', schema: 'public', table, filter }],
-            },
-            access_token: token,
-          });
-          startHeartbeat();
-        };
-
-        ws.onmessage = (ev) => {
-          let msg;
-          try {
-            msg = JSON.parse(String(ev.data));
-          } catch {
-            return;
-          }
-          if (msg.event !== 'postgres_changes' || !msg.payload?.data) return;
-          const data = msg.payload.data;
-          onPayload({
-            type: data.type,
-            record: data.record,
-            old_record: data.old_record,
-          });
-        };
-
-        ws.onclose = () => stopHeartbeat();
-        ws.onerror = () => {};
-      } catch {
-        /* Abo endet still; L2/L3 können per get_live_duel_state nachziehen */
+        const token = session?.access_token;
+        if (!token) {
+          onConnectionStatus?.('error', { reason: 'no_session', phase: 'token_refresh' });
+          return;
+        }
+        accessToken = token;
+        send('access_token', topic, { access_token: token });
+      } catch (e) {
+        onConnectionStatus?.('error', { reason: 'session_failed', error: String(e?.message || e) });
       }
-    })();
+    };
 
-    return {
-      unsubscribe() {
-        closed = true;
+    const startTokenRefresh = () => {
+      stopTokenRefresh();
+      tokenRefreshTimer = setIntervalImpl(() => {
+        void pushAccessToken();
+      }, REALTIME_TOKEN_REFRESH_MS);
+    };
+
+    const teardownSocket = () => {
+      stopHeartbeat();
+      stopTokenRefresh();
+      joined = false;
+      if (ws) {
+        try {
+          if (ws.readyState === WebSocketImpl.OPEN) send('phx_leave', topic, {});
+          ws.onopen = null;
+          ws.onmessage = null;
+          ws.onclose = null;
+          ws.onerror = null;
+          ws.close();
+        } catch {
+          /* ignore */
+        }
+        ws = null;
+      }
+    };
+
+    const handleMessage = (ev) => {
+      let msg;
+      try {
+        msg = JSON.parse(String(ev.data));
+      } catch {
+        return;
+      }
+
+      if (msg.event === 'phx_reply') {
+        const status = msg.payload?.status;
+        const replyTopic = msg.topic;
+        if (replyTopic === topic) {
+          if (status === 'ok') {
+            joined = true;
+            reconnectAttempt = 0;
+            if (wasDisconnected) {
+              wasDisconnected = false;
+              onConnectionStatus?.('reconnected', {});
+            }
+          } else {
+            joined = false;
+            onConnectionStatus?.('error', msg.payload ?? { status });
+          }
+        }
+        return;
+      }
+
+      if (msg.event === 'postgres_changes' && msg.payload?.data) {
+        const data = msg.payload.data;
+        onPayload({
+          type: data.type,
+          record: data.record,
+          old_record: data.old_record,
+        });
+      }
+    };
+
+    const connect = async () => {
+      if (closed) return;
+      clearReconnectTimer();
+      teardownSocket();
+
+      let session;
+      try {
+        session = await sb.ensureSession();
+      } catch (e) {
+        onConnectionStatus?.('error', { reason: 'session_failed', error: String(e?.message || e) });
+        scheduleReconnect();
+        return;
+      }
+
+      const token = session?.access_token;
+      if (!token) {
+        onConnectionStatus?.('error', { reason: 'no_session' });
+        scheduleReconnect();
+        return;
+      }
+
+      accessToken = token;
+      const wsUrl = `${baseUrl.replace(/^http/, 'ws')}/realtime/v1/websocket?apikey=${encodeURIComponent(apikey)}&vsn=1.0.0`;
+      ws = new WebSocketImpl(wsUrl);
+
+      ws.onopen = () => {
+        if (closed) return;
+        send('phx_join', topic, {
+          config: {
+            broadcast: { self: false },
+            presence: { key: '' },
+            postgres_changes: [{ event: '*', schema: 'public', table, filter }],
+          },
+          access_token: accessToken,
+        });
+        startHeartbeat();
+        startTokenRefresh();
+      };
+
+      ws.onmessage = handleMessage;
+
+      ws.onclose = () => {
+        joined = false;
         stopHeartbeat();
-        if (ws) {
+        stopTokenRefresh();
+        if (!closed) scheduleReconnect();
+      };
+
+      ws.onerror = () => {
+        if (!closed && ws) {
           try {
-            send('phx_leave', `realtime:public:${table}`, {});
             ws.close();
           } catch {
             /* ignore */
           }
-          ws = null;
         }
+      };
+    };
+
+    const subHandle = { refreshToken: pushAccessToken };
+    activeRealtimeSubs.add(subHandle);
+    void connect();
+
+    return {
+      unsubscribe() {
+        closed = true;
+        clearReconnectTimer();
+        teardownSocket();
+        activeRealtimeSubs.delete(subHandle);
       },
     };
   }
@@ -299,11 +443,16 @@ export function createLiveDuellClient(sb, opts = {}) {
     const filterId = `id=eq.${duelId}`;
     const filterDuel = `duel_id=eq.${duelId}`;
 
-    const duelSub = subscribePostgresChanges('live_duels', filterId, ({ record }) => {
-      if (!record) return;
-      onDuelChange?.(record);
-      if (record.status != null) onStatusChange?.(String(record.status), record);
-    });
+    const duelSub = subscribePostgresChanges(
+      'live_duels',
+      filterId,
+      ({ record }) => {
+        if (!record) return;
+        onDuelChange?.(record);
+        if (record.status != null) onStatusChange?.(String(record.status), record);
+      },
+      { onConnectionStatus: onStatusChange }
+    );
 
     const roundSub = subscribePostgresChanges('live_duel_rounds', filterDuel, ({ record }) => {
       if (!record) return;

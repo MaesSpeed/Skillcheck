@@ -241,6 +241,111 @@ assert.equal(mapLiveDuellRpcError({ message: 'Unexpected' }), 'Aktion fehlgeschl
   sub.unsubscribe();
 }
 
+// Realtime: fehlende Session
+{
+  const statuses = [];
+  const sb = {
+    rpc: async () => ({}),
+    ensureSession: async () => null,
+  };
+  class FakeWS {
+    static OPEN = 1;
+    constructor() {
+      this.readyState = FakeWS.OPEN;
+    }
+    close() {}
+    send() {}
+  }
+  const client = createLiveDuellClient(sb, { WebSocket: FakeWS, reconnectDelaysMs: [0] });
+  const sub = client.subscribePostgresChanges('live_duels', 'id=eq.x', () => {}, {
+    onConnectionStatus: (s, d) => statuses.push({ s, d }),
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(statuses.some((x) => x.s === 'error' && x.d?.reason === 'no_session'));
+  sub.unsubscribe();
+}
+
+// Realtime: phx_reply Fehler
+{
+  const statuses = [];
+  const sb = mockSupabase(() => ({}));
+  let socket;
+  class FakeWS {
+    static OPEN = 1;
+    constructor() {
+      socket = this;
+      this.readyState = 0;
+      queueMicrotask(() => {
+        this.readyState = FakeWS.OPEN;
+        this.onopen?.({});
+      });
+    }
+    send() {}
+    close() {}
+  }
+  const client = createLiveDuellClient(sb, { WebSocket: FakeWS });
+  const sub = client.subscribePostgresChanges('live_duels', 'id=eq.y', () => {}, {
+    onConnectionStatus: (s, d) => statuses.push({ s, d }),
+  });
+  await new Promise((r) => queueMicrotask(r));
+  socket.onmessage?.({
+    data: JSON.stringify({
+      event: 'phx_reply',
+      topic: 'realtime:public:live_duels',
+      payload: { status: 'error', response: { reason: 'Unauthorized' } },
+    }),
+  });
+  assert.ok(statuses.some((x) => x.s === 'error' && x.d?.status === 'error'));
+  sub.unsubscribe();
+}
+
+// Realtime: Reconnect und Rejoin
+{
+  const statuses = [];
+  const sockets = [];
+  let socketCount = 0;
+  const sb = mockSupabase(() => ({}));
+  class FakeWS {
+    static OPEN = 1;
+    constructor() {
+      socketCount += 1;
+      sockets.push(this);
+      this.readyState = 0;
+      queueMicrotask(() => {
+        this.readyState = FakeWS.OPEN;
+        this.onopen?.({});
+      });
+    }
+    send() {}
+    close() {
+      this.readyState = 3;
+      queueMicrotask(() => this.onclose?.({}));
+    }
+  }
+  const client = createLiveDuellClient(sb, { WebSocket: FakeWS, reconnectDelaysMs: [0] });
+  const sub = client.subscribePostgresChanges('live_duels', 'id=eq.z', () => {}, {
+    onConnectionStatus: (s, d) => statuses.push({ s, d }),
+  });
+  await new Promise((r) => queueMicrotask(r));
+  assert.equal(socketCount, 1);
+
+  sockets[0].close();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(statuses.some((x) => x.s === 'reconnecting'));
+  assert.ok(socketCount >= 2, 'zweite WebSocket-Verbindung');
+
+  const latest = sockets.at(-1);
+  latest.onmessage?.({
+    data: JSON.stringify({
+      event: 'phx_reply',
+      topic: 'realtime:public:live_duels',
+      payload: { status: 'ok' },
+    }),
+  });
+  assert.ok(statuses.some((x) => x.s === 'reconnected'));
+  sub.unsubscribe();
+}
+
 // Presence-Heartbeat
 {
   const touches = [];
