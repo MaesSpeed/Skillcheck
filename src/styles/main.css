@@ -3871,8 +3871,8 @@ html.no-anim .board-frame {
 .rangliste-screen {
   display: flex;
   flex-direction: column;
-  min-height: 100%;
-  padding-bottom: calc(12px + var(--safe-bottom));
+  flex: 1;
+  min-height: 100dvh;
 }
 
 .rangliste-intro {
@@ -3996,9 +3996,14 @@ html.no-anim .board-frame {
   color: var(--text-dim);
 }
 
-.rangliste-local {
+.rangliste-foot {
   margin-top: auto;
-  padding: 28px 0 8px;
+  padding: 28px 0 4px;
+}
+
+.rangliste-local {
+  margin: 0;
+  padding: 0 0 8px;
   text-align: center;
 }
 

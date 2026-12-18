@@ -166,6 +166,7 @@ const state = {
   remoteHubStale: false,
   remoteHubHasOpened: false,
   remoteBackShieldUntil: 0,
+  uiClickShieldUntil: 0,
   remoteTurnMeta: {},
   remoteResultView: null,
   nameSheet: null,
@@ -351,6 +352,14 @@ function armRemoteBackShield(ms = 280) {
 
 function remoteBackShielded() {
   return state.remoteBackShieldUntil > Date.now();
+}
+
+function armUiClickShield(ms = 450) {
+  state.uiClickShieldUntil = Date.now() + ms;
+}
+
+function uiClickShielded() {
+  return state.uiClickShieldUntil > Date.now();
 }
 
 function hideAppToast() {
@@ -3372,13 +3381,22 @@ function renderRangliste() {
         ${renderRanglisteGameCard('simon')}
         ${renderRanglisteGameCard('rechenketten', { disabled: true })}
       </div>
-      <p class="rangliste-local"><span class="rangliste-local__text">Highscores nur auf diesem Gerät</span></p>
-      <p class="rangliste-tab" aria-hidden="true">RANGLISTE</p>
+      <div class="rangliste-foot">
+        <p class="rangliste-local"><span class="rangliste-local__text">Highscores nur auf diesem Gerät</span></p>
+        <p class="rangliste-tab" aria-hidden="true">RANGLISTE</p>
+      </div>
     </div>`;
 }
 
 function bindRangliste(root) {
-  root.querySelector('#crumb-spielmodus')?.addEventListener('click', () => navigate('spielmodus'));
+  root.querySelector('#crumb-spielmodus')?.addEventListener('click', (e) => {
+    if (uiClickShielded()) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    navigate('spielmodus');
+  });
   root.querySelector('[data-endlos-game="simon"]')?.addEventListener('click', () => startSimonEndless());
 }
 
@@ -4007,6 +4025,11 @@ function initDelegatedBindings() {
   app.addEventListener(
     'click',
     (e) => {
+      if (uiClickShielded() && e.target.closest('.nav-back, #crumb-spielmodus')) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (!remoteBackShielded() || state.route !== 'remote-duell') return;
       if (e.target.closest('#remote-duell-back')) {
         e.preventDefault();
@@ -4056,6 +4079,7 @@ function initDelegatedBindings() {
         state.game = null;
         state.startSignalActive = false;
         if (state.route === 'simon-endlos') {
+          armUiClickShield();
           navigate('rangliste');
         } else {
           navigate('auswahl');

@@ -16,8 +16,9 @@ await new Promise((r) => setTimeout(r, 2500));
 const browser = await chromium.launch();
 const page = await browser.newPage({
   ...devices['iPhone SE'],
-  viewport: { width: 375, height: 667 },
+  viewport: { width: 375, height: 812 },
   hasTouch: true,
+  isMobile: true,
 });
 
 const results = [];
@@ -37,6 +38,21 @@ record('Rechenketten ist Bald', rechenSoon === 1);
 await page.click('[data-endlos-game="simon"]');
 await page.waitForSelector('[data-screen="simon-endlos"]');
 record('Simon Endlos startet', true);
+
+await page.locator('#close-game').tap();
+await page.waitForTimeout(80);
+const screenAfterClose = await page.evaluate(() => {
+  return document.querySelector('.screen')?.dataset.screen ?? '';
+});
+const routeAfterClose = await page.evaluate(() => window.__skillcheck.state.route);
+record(
+  'Touch × bleibt auf Rangliste',
+  screenAfterClose === 'rangliste' && routeAfterClose === 'rangliste',
+  `${screenAfterClose} / ${routeAfterClose}`
+);
+
+await page.click('[data-endlos-game="simon"]');
+await page.waitForSelector('[data-screen="simon-endlos"]');
 
 const header = await page.locator('.endlos-highscore').textContent();
 record('Highscore-Zeile', /^Highscore: \d+$/.test(header?.trim() ?? ''), header);
