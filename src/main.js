@@ -405,7 +405,10 @@ function hideAppToast() {
 }
 
 function showAppToast(message, placement = 'top') {
-  const place = placement === 'top' && state.route === 'remote-duell' ? 'bottom' : placement;
+  const place =
+    placement === 'top' && (state.route === 'remote-duell' || state.route === 'live-duell')
+      ? 'bottom'
+      : placement;
   let el = document.getElementById('app-toast');
   if (!el) {
     el = document.createElement('p');

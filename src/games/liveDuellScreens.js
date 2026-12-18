@@ -21,15 +21,15 @@ function liveOpponentRow(o, { challengeBusyId = null, actionsBlocked = false } =
   const busy = challengeBusyId === o.id ? ' disabled aria-busy="true"' : '';
   const blocked = actionsBlocked ? ' disabled' : '';
   return `
-    <div class="progress-card live-opponent-card" data-testid="live-opponent-row">
-      <div class="remote-run-card__row">
-        <div class="remote-run-card__avatar" aria-hidden="true">${initial}</div>
-        <div class="remote-run-card__text">
-          <div class="remote-run-card__title">${onlineDot}${escapeHtml(o.name || 'Gegner')}</div>
-          <div class="remote-run-card__sub">${escapeHtml(sub)}</div>
+    <div class="live-opponent-card" data-testid="live-opponent-row">
+      <div class="live-opponent-card__main">
+        <span class="live-opponent-card__avatar" aria-hidden="true">${initial}</span>
+        <div class="live-opponent-card__text">
+          <p class="live-opponent-card__name">${onlineDot}${escapeHtml(o.name || 'Gegner')}</p>
+          <p class="live-opponent-card__sub">${escapeHtml(sub)}</p>
         </div>
-        <button type="button" class="btn-secondary live-opponent-pill" data-live-challenge-id="${o.id}" data-testid="live-challenge"${busy}${blocked}>Herausfordern</button>
       </div>
+      <button type="button" class="live-opponent-card__challenge" data-live-challenge-id="${o.id}" data-testid="live-challenge"${busy}${blocked}>Herausfordern</button>
     </div>`;
 }
 
@@ -130,6 +130,18 @@ export function renderLiveDuellVersus(stateJson, myNameFallback) {
   });
   const cColor = escapeHtml(view.creator.color);
   const oColor = escapeHtml(view.opponent.color);
+
+  function playerCol(side, p, testId) {
+    const color = side === 'creator' ? cColor : oColor;
+    return `<div class="live-versus__player live-versus__player--${side}" data-testid="${testId}">
+      <span class="live-versus__avatar live-versus__avatar--${side}" aria-hidden="true">${escapeHtml(p.initial)}</span>
+      <span class="live-versus__name" style="color:${color}">${escapeHtml(p.name)}</span>
+      <span class="live-versus__mmr" style="color:${color}" data-testid="live-versus-${side}-mmr">${escapeHtml(p.mmrLabel)}</span>
+      <span class="live-versus__avg" data-testid="live-versus-${side}-avg">${escapeHtml(p.avgLabel)}</span>
+      <span class="live-versus__reaktion">REAKTION</span>
+    </div>`;
+  }
+
   return `
     <div class="screen live-versus-screen" data-screen="live-duell-versus" data-testid="live-versus-screen">
       <div class="live-versus">
@@ -139,16 +151,9 @@ export function renderLiveDuellVersus(stateJson, myNameFallback) {
           <span class="live-versus__line live-versus__line--opponent" aria-hidden="true"></span>
         </div>
         <div class="live-versus__players">
-          <div class="live-versus__player live-versus__player--creator" data-testid="live-versus-creator">
-            <span class="live-versus__name" style="color:${cColor}">${escapeHtml(view.creator.name)}</span>
-            <span class="live-versus__mmr" data-testid="live-versus-creator-mmr">${escapeHtml(view.creator.mmrLabel)}</span>
-            <span class="live-versus__avg" data-testid="live-versus-creator-avg">${escapeHtml(view.creator.avgLabel)}</span>
-          </div>
-          <div class="live-versus__player live-versus__player--opponent" data-testid="live-versus-opponent">
-            <span class="live-versus__name" style="color:${oColor}">${escapeHtml(view.opponent.name)}</span>
-            <span class="live-versus__mmr" data-testid="live-versus-opponent-mmr">${escapeHtml(view.opponent.mmrLabel)}</span>
-            <span class="live-versus__avg" data-testid="live-versus-opponent-avg">${escapeHtml(view.opponent.avgLabel)}</span>
-          </div>
+          ${playerCol('creator', view.creator, 'live-versus-creator')}
+          <span class="live-versus__vs" aria-hidden="true">vs</span>
+          ${playerCol('opponent', view.opponent, 'live-versus-opponent')}
         </div>
       </div>
     </div>`;

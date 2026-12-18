@@ -61,8 +61,13 @@ export function liveDuelIsWaiting(status) {
   return status === 'open' || status === 'invited';
 }
 
-function playerColor(role) {
-  return role === 'creator' ? 'var(--duell-p1)' : 'var(--duell-p2)';
+/** Draft C: Türkis / Lila (nicht Online-Duell-Blau). */
+export const LIVE_VS_CREATOR_COLOR = '#2ed3c6';
+export const LIVE_VS_OPPONENT_COLOR = '#a78bfa';
+
+function playerInitial(name, fallback = '?') {
+  const ch = String(name ?? '').trim().charAt(0).toUpperCase();
+  return ch || fallback;
 }
 
 /**
@@ -91,13 +96,15 @@ export function buildVersusDisplay(params = {}) {
     bestOfLabel: 'Best of 5',
     creator: {
       name: creatorName,
-      color: creator.color || playerColor('creator'),
+      initial: playerInitial(creatorName, 'D'),
+      color: LIVE_VS_CREATOR_COLOR,
       mmrLabel: formatLiveMmr(creator.mmr),
       avgLabel: formatLiveAvgReaction(creator.avg_reaction_ms, creator.games_played),
     },
     opponent: {
       name: opponentName,
-      color: opponent.color || playerColor('opponent'),
+      initial: playerInitial(opponentName, 'G'),
+      color: LIVE_VS_OPPONENT_COLOR,
       mmrLabel: formatLiveMmr(opponent.mmr),
       avgLabel: formatLiveAvgReaction(opponent.avg_reaction_ms, opponent.games_played),
     },

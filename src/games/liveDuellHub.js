@@ -456,17 +456,27 @@ export function createLiveDuellHub(ctx) {
       const code = state.liveDuel?.code;
       if (!code) return;
       void navigator.clipboard?.writeText(code).then(
-        () => showAppToast('Code kopiert'),
-        () => showAppToast('Kopieren nicht möglich')
+        () => showAppToast('Code kopiert', 'bottom'),
+        () => showAppToast('Kopieren nicht möglich', 'bottom')
       );
     });
     const input = root.querySelector('#live-join-code-input');
+    const joinBtn = root.querySelector('#live-join-go');
+    const syncJoinButton = () => {
+      if (!joinBtn) return;
+      const norm = normalizeLiveCodeInput(input?.value ?? state.liveJoinCode ?? '');
+      const waiting =
+        state.liveDuel?.duelId != null && liveDuelIsWaiting(state.liveDuel?.status ?? '');
+      joinBtn.disabled = lobbyBusy || waiting || norm.length !== 4;
+    };
     input?.addEventListener('input', () => {
       const norm = normalizeLiveCodeInput(input.value);
       if (input.value !== norm) input.value = norm;
       state.liveJoinCode = norm;
       state.liveJoinError = '';
+      syncJoinButton();
     });
+    syncJoinButton();
     input?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();

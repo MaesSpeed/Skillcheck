@@ -41,6 +41,10 @@ const versus = buildVersusDisplay({
 assert.equal(versus.creator.name, 'Domi');
 assert.equal(versus.opponent.name, 'Julia');
 assert.equal(versus.creator.mmrLabel, '1.240 MMR');
+assert.equal(versus.creator.initial, 'D');
+assert.equal(versus.opponent.initial, 'J');
+assert.equal(versus.opponent.color, '#a78bfa');
+assert.equal(versus.creator.color, '#2ed3c6');
 assert.equal(versus.opponent.avgLabel, '—');
 assert.equal(versus.bestOfLabel, 'Best of 5');
 
