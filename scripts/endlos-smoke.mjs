@@ -27,6 +27,24 @@ function record(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`);
 }
 
+async function openSimonEndlos() {
+  await page.click('#card-rangliste');
+  await page.waitForSelector('[data-screen="rangliste"]');
+  await page.click('[data-endlos-game="simon"]');
+  await page.waitForSelector('[data-screen="simon-endlos"]');
+}
+
+async function finishEndlessScore(score) {
+  await page.evaluate((s) => {
+    const api = window.__skillcheck;
+    const g = api.state.game;
+    if (!g) throw new Error('no game');
+    g.completedScore = s;
+    api.finishSimonEndless();
+  }, score);
+  await page.waitForSelector('[data-screen="ergebnis"]');
+}
+
 await page.goto(`${base}?screenshot=1`, { waitUntil: 'networkidle' });
 await page.click('#card-rangliste');
 await page.waitForSelector('[data-screen="rangliste"]');
@@ -37,7 +55,6 @@ record('Rechenketten ist Bald', rechenSoon === 1);
 
 await page.click('[data-endlos-game="simon"]');
 await page.waitForSelector('[data-screen="simon-endlos"]');
-record('Simon Endlos startet', true);
 
 await page.locator('#close-game').tap();
 await page.waitForTimeout(80);
@@ -51,8 +68,9 @@ record(
   `${screenAfterClose} / ${routeAfterClose}`
 );
 
-await page.click('[data-endlos-game="simon"]');
-await page.waitForSelector('[data-screen="simon-endlos"]');
+await page.evaluate(() => localStorage.removeItem('skillcheck-highscores-v1'));
+await page.reload({ waitUntil: 'networkidle' });
+await openSimonEndlos();
 
 const header = await page.locator('.endlos-highscore').textContent();
 record('Highscore-Zeile', /^Highscore: \d+$/.test(header?.trim() ?? ''), header);
@@ -98,6 +116,52 @@ await page.evaluate(() => window.__skillcheck.onSimonEndlessCellTap(8));
 await page.waitForTimeout(1500);
 const routeEnd = await page.evaluate(() => window.__skillcheck.state.route);
 record('Zweiter Fehler: Ergebnis', routeEnd === 'ergebnis', routeEnd);
+
+const ghostRoute = await page.evaluate(() => window.__skillcheck.state.route);
+const ghostScreen = await page.evaluate(
+  () => document.querySelector('.screen')?.dataset.screen ?? ''
+);
+record(
+  'Kein Ghost-Neustart nach Ergebnis',
+  ghostRoute === 'ergebnis' && ghostScreen === 'ergebnis',
+  `${ghostRoute}/${ghostScreen}`
+);
+
+const badgeFirst = await page.locator('.endlos-result-badge').textContent();
+const dashCount = await page.locator('.endlos-top3-score', { hasText: '—' }).count();
+const highlight = await page.locator('.endlos-top3-row--current').count();
+record(
+  'Erster Lauf: Neuer Highscore + Top-3-Platzhalter',
+  /Highscore/i.test(badgeFirst ?? '') && dashCount === 2 && highlight === 1,
+  `badge=${badgeFirst} dashes=${dashCount}`
+);
+
+await page.waitForTimeout(500);
+await page.locator('#btn-retry').tap();
+await page.waitForSelector('[data-screen="simon-endlos"]');
+record('Nochmal per Touch startet Lauf', true);
+
+await finishEndlessScore(2);
+const newBestCount = await page.locator('.endlos-result-badge:not(.endlos-result-badge--rank)').count();
+const rankBadge = await page.locator('.endlos-result-badge--rank').textContent();
+record(
+  'Schwächerer Lauf: kein Neuer Highscore, Platz 2',
+  newBestCount === 0 && /Platz\s*2/i.test(rankBadge ?? ''),
+  `rank=${rankBadge}`
+);
+
+await page.waitForTimeout(500);
+await page.locator('#btn-retry').tap();
+await page.waitForSelector('[data-screen="simon-endlos"]');
+await finishEndlessScore(5);
+const badgeHigher = await page.locator('.endlos-result-badge').textContent();
+record('Besserer Lauf: erneut Neuer Highscore', /Highscore/i.test(badgeHigher ?? ''), badgeHigher);
+
+await page.waitForTimeout(500);
+await page.locator('#btn-auswahl').tap();
+await page.waitForTimeout(80);
+const routeBack = await page.evaluate(() => window.__skillcheck.state.route);
+record('Zurück per Touch zur Rangliste', routeBack === 'rangliste', routeBack);
 
 await page.evaluate(() => {
   localStorage.setItem(
