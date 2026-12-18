@@ -241,6 +241,37 @@ assert.equal(mapLiveDuellRpcError({ message: 'Unexpected' }), 'Aktion fehlgeschl
   sub.unsubscribe();
 }
 
+// Realtime: unsubscribe während ensureSession öffnet keinen WebSocket
+{
+  let finishSession;
+  let socketCount = 0;
+  const sb = {
+    rpc: async () => ({}),
+    ensureSession: () =>
+      new Promise((resolve) => {
+        finishSession = resolve;
+      }),
+  };
+  class FakeWS {
+    static OPEN = 1;
+    constructor() {
+      socketCount += 1;
+      this.readyState = FakeWS.OPEN;
+    }
+    close() {}
+    send() {}
+  }
+  const client = createLiveDuellClient(sb, { WebSocket: FakeWS, reconnectDelaysMs: [0] });
+  const sub = client.subscribePostgresChanges('live_duels', 'id=eq.abort', () => {});
+  await new Promise((r) => queueMicrotask(r));
+  assert.equal(socketCount, 0, 'noch kein Socket vor Session-Ende');
+
+  sub.unsubscribe();
+  finishSession({ access_token: 'late-token' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(socketCount, 0, 'nach unsubscribe kein Socket trotz späterer Session');
+}
+
 // Realtime: fehlende Session
 {
   const statuses = [];

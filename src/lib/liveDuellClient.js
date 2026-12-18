@@ -286,6 +286,7 @@ export function createLiveDuellClient(sb, opts = {}) {
       if (closed || !ws || ws.readyState !== WebSocketImpl.OPEN || !joined) return;
       try {
         const session = await sb.ensureSession();
+        if (closed) return;
         const token = session?.access_token;
         if (!token) {
           onConnectionStatus?.('error', { reason: 'no_session', phase: 'token_refresh' });
@@ -374,6 +375,7 @@ export function createLiveDuellClient(sb, opts = {}) {
         scheduleReconnect();
         return;
       }
+      if (closed) return;
 
       const token = session?.access_token;
       if (!token) {
