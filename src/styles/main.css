@@ -4102,3 +4102,149 @@ html.no-anim .board-frame {
   justify-content: flex-start;
   padding-top: 0;
 }
+
+/* Endlos-Endergebnis (Top 3, Variante 6A) */
+.result-screen--endlos {
+  --endlos-accent: #8bf3ff;
+  padding-top: 2.5vh;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0));
+}
+
+.result-screen--endlos[data-endlos-game='rechenketten'] {
+  --endlos-accent: #c7a6ff;
+}
+
+.result-screen--endlos .endlos-result-score {
+  font-size: clamp(3.2rem, 16vw, 4.2rem);
+  font-weight: 600;
+  color: #fff;
+}
+
+.result-screen--endlos .endlos-result-streak {
+  margin-top: 6px;
+  font-size: 0.92rem;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.endlos-result-badge {
+  display: inline-block;
+  margin: 18px auto 0;
+  padding: 8px 18px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #031018;
+  background: var(--endlos-accent);
+  border-radius: 999px;
+  box-shadow:
+    0 0 22px color-mix(in srgb, var(--endlos-accent) 55%, transparent),
+    0 0 48px color-mix(in srgb, var(--endlos-accent) 28%, transparent);
+}
+
+.endlos-result-badge--rank {
+  color: var(--endlos-accent);
+  background: color-mix(in srgb, var(--endlos-accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--endlos-accent) 45%, transparent);
+  box-shadow: none;
+  text-transform: uppercase;
+}
+
+.endlos-result-note {
+  margin: 16px 4px 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.endlos-top3-card {
+  margin: 22px 10px 0;
+  padding: 14px 14px 10px;
+  text-align: left;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.22);
+  box-shadow:
+    0 0 32px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.endlos-top3-card__title {
+  margin: 0 0 12px;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.endlos-top3-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.endlos-top3-row {
+  display: grid;
+  grid-template-columns: 1.6rem 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  font-size: 0.88rem;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.endlos-top3-row--current {
+  border: 1px solid color-mix(in srgb, var(--endlos-accent) 75%, transparent);
+  background: color-mix(in srgb, var(--endlos-accent) 8%, transparent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--endlos-accent) 22%, transparent);
+}
+
+.endlos-top3-row--current .endlos-top3-rank,
+.endlos-top3-row--current .endlos-top3-when {
+  color: var(--endlos-accent);
+  font-weight: 600;
+}
+
+.endlos-top3-rank {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.endlos-top3-row--current .endlos-top3-score b {
+  color: #fff;
+}
+
+.endlos-top3-score b {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.endlos-top3-when {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.result-screen--endlos .btn-primary--endlos {
+  margin-top: 26px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--endlos-accent) 92%, #fff) 0%,
+    var(--endlos-accent) 55%,
+    color-mix(in srgb, var(--endlos-accent) 78%, #000) 100%
+  );
+  box-shadow:
+    0 0 28px color-mix(in srgb, var(--endlos-accent) 45%, transparent),
+    0 0 56px color-mix(in srgb, var(--endlos-accent) 22%, transparent);
+}
+
+.result-screen--endlos .btn-link {
+  margin-top: 4px;
+}

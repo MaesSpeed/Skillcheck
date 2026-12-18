@@ -77,5 +77,5 @@ export function recordEndlessRun(gameId, score, data, at = Date.now()) {
   const rank = next.findIndex((e) => e.score === safeScore && e.at === at);
   const idx = rank >= 0 ? rank + 1 : null;
   const isNewBest = safeScore > prevBest;
-  return { data: saved, rank: idx, isNewBest };
+  return { data: saved, rank: idx, isNewBest, at };
 }

@@ -42,6 +42,7 @@ import {
   topRuns,
   recordEndlessRun,
 } from './lib/highscores.js';
+import { renderEndlessResultScreen } from './lib/endlosDisplay.js';
 import { supabase } from './lib/supabaseClient.js';
 import {
   mountNameSheet,
@@ -3518,16 +3519,19 @@ function finishSimonEndless() {
   cleanupSimon();
   const g = state.game;
   const score = g?.completedScore ?? 0;
-  const { data, isNewBest } = recordEndlessRun('simon', score, state.highscores);
+  const { data, isNewBest, rank, at } = recordEndlessRun('simon', score, state.highscores);
   state.highscores = data;
   state.result = {
     endlos: true,
     gameId: 'simon',
     score,
     isNewBest,
+    rank,
+    runAt: at,
     highscore: getHighscore('simon', data),
   };
   state.game = null;
+  armUiClickShield();
   navigate('ergebnis', { result: state.result });
 }
 
@@ -3635,18 +3639,8 @@ function renderErgebnis() {
 
   if (r.endlos) {
     const name = GAMES[r.gameId]?.name ?? r.gameId;
-    const detail = r.isNewBest
-      ? 'Neuer Highscore!'
-      : `Highscore: ${r.highscore ?? 0}`;
-    return `
-      <div class="screen result-screen result-screen--endlos" data-screen="ergebnis">
-        <p class="result-label">ENDLOS · ${name.toUpperCase()}</p>
-        <p class="result-big">${r.score}</p>
-        <p class="result-sub">Erreichter Stand</p>
-        <p class="result-detail">${detail}</p>
-        <button type="button" class="btn-primary" id="btn-retry">Nochmal</button>
-        <button type="button" class="btn-link" id="btn-auswahl">Zurück</button>
-      </div>`;
+    const runs = topRuns(r.gameId, state.highscores);
+    return renderEndlessResultScreen(r, runs, name);
   }
 
   const next = r.level + 1;
@@ -3801,8 +3795,24 @@ function renderErgebnis() {
 function bindErgebnis(root) {
   const r = state.result;
   if (r.endlos) {
-    root.querySelector('#btn-retry')?.addEventListener('click', () => startSimonEndless());
-    root.querySelector('#btn-auswahl')?.addEventListener('click', () => navigate('rangliste'));
+    root.querySelector('#btn-retry')?.addEventListener('click', (e) => {
+      if (uiClickShielded()) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      armUiClickShield();
+      if (r.gameId === 'simon') startSimonEndless();
+    });
+    root.querySelector('#btn-auswahl')?.addEventListener('click', (e) => {
+      if (uiClickShielded()) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      armUiClickShield();
+      navigate('rangliste');
+    });
     return;
   }
   root.querySelector('#btn-next')?.addEventListener('click', () => {
