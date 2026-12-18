@@ -4103,6 +4103,88 @@ html.no-anim .board-frame {
   padding-top: 0;
 }
 
+/* Rechenketten Endlos Spielbildschirm */
+.kette-endlos-screen {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding-top: 8px;
+}
+
+.kette-endlos-screen .endlos-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 0;
+}
+
+.kette-endlos-screen .endlos-head__left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kette-endlos-screen .btn-close {
+  flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.85);
+  padding: 4px 6px;
+}
+
+.kette-endlos-screen .endlos-highscore {
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.88);
+  white-space: nowrap;
+  border-radius: 8px;
+  padding: 2px 6px;
+  transition: background 0.2s ease;
+}
+
+.kette-endlos-screen .endlos-highscore.is-bump {
+  background: rgba(199, 166, 255, 0.22);
+}
+
+.kette-endlos-screen .endlos-hearts {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.kette-endlos-screen .endlos-heart {
+  color: #ff5d6c;
+  text-shadow: 0 0 10px rgba(255, 93, 108, 0.55);
+  transition: opacity 0.15s ease, filter 0.15s ease;
+}
+
+.kette-endlos-screen .endlos-heart.is-lost {
+  opacity: 0.28;
+  filter: grayscale(0.4);
+  text-shadow: none;
+}
+
+.kette-endlos-screen .endlos-score {
+  margin: clamp(28px, 10vh, 56px) 0 clamp(16px, 5vh, 32px);
+  text-align: center;
+  font-size: clamp(3.2rem, 14vw, 4.4rem);
+  font-weight: 600;
+  line-height: 1;
+  color: #c7a6ff;
+  text-shadow:
+    0 0 28px rgba(199, 166, 255, 0.55),
+    0 0 64px rgba(199, 166, 255, 0.22);
+}
+
+.kette-endlos-screen .kette-area--endlos {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding-top: 0;
+}
+
 /* Endlos-Endergebnis (Top 3, Variante 6A) */
 .result-screen--endlos {
   --endlos-accent: #8bf3ff;

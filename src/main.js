@@ -15,7 +15,7 @@ import {
   stufeForLevel,
 } from './config/levels.js';
 import { renderSegmentBar, renderKetteLengthBar } from './lib/segments.js';
-import { generateChain } from './games/chainGen.js';
+import { generateChain, endlessChainConfig } from './games/chainGen.js';
 import { renderStartSignalOverlay, START_SIGNAL_TOTAL_MS } from './lib/startSignal.js';
 import {
   loadProgress,
@@ -2542,6 +2542,11 @@ function finishGrundrechnen(opts = {}) {
 const KETTE_START_LENGTH = 3;
 const KETTE_STEP_MS = 1200;
 const KETTE_LEVEL_SEC = 45;
+const KETTE_ENDLESS_MAX_LENGTH = 512;
+
+function isKetteGame(g) {
+  return g && (g.type === 'rechenketten' || g.type === 'rechenketten-endlos');
+}
 
 function createRechenkettenGame(level) {
   const cfg = RECHENKETTEN_LEVELS[level - 1];
@@ -2745,7 +2750,7 @@ function startKetteStepPhase() {
 
 function showKetteStep() {
   const g = state.game;
-  if (!g || g.phase !== 'steps') return;
+  if (!isKetteGame(g) || g.phase !== 'steps') return;
   render();
   if (g._stepTimeout) clearTimeout(g._stepTimeout);
   if (g._stepAnim) cancelAnimationFrame(g._stepAnim);
@@ -2778,7 +2783,7 @@ function showKetteStep() {
 
 function handleKetteNumpad(btn) {
   const g = state.game;
-  if (!g || g.type !== 'rechenketten' || state.startSignalActive) return;
+  if (!isKetteGame(g) || (g.type === 'rechenketten' && state.startSignalActive)) return;
   if (g.phase !== 'input') return;
   if (g.showingWrong) return;
   if (btn.dataset.action === 'back') {
@@ -2799,6 +2804,10 @@ function handleKetteNumpad(btn) {
 
 function checkKetteAnswer() {
   const g = state.game;
+  if (g.type === 'rechenketten-endlos') {
+    checkRechenkettenEndlessAnswer();
+    return;
+  }
   const ok = g.input === g.chain.answerStr;
   g.phase = 'feedback';
   if (ok) {
@@ -2837,6 +2846,67 @@ function checkKetteAnswer() {
       if (!state.game || state.game !== g) return;
       if (g.attemptsUsed >= 3) {
         finishRechenketten(false);
+        return;
+      }
+      g.chain = generateChain(g.cfg, g.chainLength);
+      g.phase = 'steps';
+      g.input = '';
+      g.feedback = null;
+      g.showingWrong = false;
+      g._feedbackSummary = '';
+      startKetteStepPhase();
+    }, 800);
+  }
+}
+
+function checkRechenkettenEndlessAnswer() {
+  const g = state.game;
+  const ok = g.input === g.chain.answerStr;
+  g.phase = 'feedback';
+  if (ok) {
+    g._feedbackSummary = g.chain.summary;
+    g.feedback = 'ok';
+    g.showingWrong = false;
+    render();
+    if (g._feedbackTimeout) clearTimeout(g._feedbackTimeout);
+    g._feedbackTimeout = setTimeout(() => {
+      if (!state.game || state.game !== g) return;
+      g.completedScore = g.chainLength;
+      if (g.completedScore > g.displayHighscore) {
+        g.displayHighscore = g.completedScore;
+        endlessHudSetHighscore(g, true);
+      }
+      rechenkettenEndlessUpdateHud(g);
+      if (g.chainLength >= KETTE_ENDLESS_MAX_LENGTH) {
+        finishRechenkettenEndless();
+        return;
+      }
+      g.chainLength += 1;
+      g.cfg = endlessChainConfig(g.chainLength);
+      g.chain = generateChain(g.cfg, g.chainLength);
+      g.phase = 'steps';
+      g.input = '';
+      g.feedback = null;
+      g._feedbackSummary = '';
+      startKetteStepPhase();
+    }, 550);
+  } else {
+    g._feedbackSummary = g.chain.summary;
+    g.feedback = 'bad';
+    g.showingWrong = true;
+    render();
+    try {
+      navigator.vibrate?.(40);
+    } catch {
+      /* ignore */
+    }
+    if (g._feedbackTimeout) clearTimeout(g._feedbackTimeout);
+    g.heartsLost += 1;
+    rechenkettenEndlessUpdateHud(g);
+    g._feedbackTimeout = setTimeout(() => {
+      if (!state.game || state.game !== g) return;
+      if (g.heartsLost >= 2) {
+        finishRechenkettenEndless();
         return;
       }
       g.chain = generateChain(g.cfg, g.chainLength);
@@ -3380,7 +3450,7 @@ function renderRangliste() {
       <p class="rangliste-intro">Endlos: so lange du kannst. Ein Fehler ist frei, der zweite beendet den Lauf. Tippe ein Spiel, es startet sofort.</p>
       <div class="rangliste-cards">
         ${renderRanglisteGameCard('simon')}
-        ${renderRanglisteGameCard('rechenketten', { disabled: true })}
+        ${renderRanglisteGameCard('rechenketten')}
       </div>
       <div class="rangliste-foot">
         <p class="rangliste-local"><span class="rangliste-local__text">Highscores nur auf diesem Gerät</span></p>
@@ -3399,6 +3469,9 @@ function bindRangliste(root) {
     navigate('spielmodus');
   });
   root.querySelector('[data-endlos-game="simon"]')?.addEventListener('click', () => startSimonEndless());
+  root.querySelector('[data-endlos-game="rechenketten"]')?.addEventListener('click', () =>
+    startRechenkettenEndless()
+  );
 }
 
 function createSimonEndlessGame() {
@@ -3427,6 +3500,158 @@ function startSimonEndless() {
   state.result = null;
   state.startSignalActive = false;
   navigate('simon-endlos');
+}
+
+function createRechenkettenEndlessGame() {
+  const storedHigh = getHighscore('rechenketten', state.highscores);
+  const chainLength = KETTE_START_LENGTH;
+  const cfg = endlessChainConfig(chainLength);
+  return {
+    type: 'rechenketten-endlos',
+    chainLength,
+    completedScore: 0,
+    heartsLost: 0,
+    storedHighscore: storedHigh,
+    displayHighscore: storedHigh,
+    cfg,
+    chain: generateChain(cfg, chainLength),
+    phase: 'steps',
+    stepIndex: 0,
+    input: '',
+    feedback: null,
+    showingWrong: false,
+    _feedbackSummary: '',
+    stepPct: 100,
+    _runStarted: false,
+    _bumpTimer: null,
+  };
+}
+
+function startRechenkettenEndless() {
+  state.game = createRechenkettenEndlessGame();
+  state.result = null;
+  state.startSignalActive = false;
+  navigate('rechenketten-endlos');
+}
+
+function rechenkettenEndlessUpdateHud(g) {
+  const scoreEl = document.getElementById('endlos-score');
+  if (scoreEl) scoreEl.textContent = String(g.completedScore);
+  endlessHudSetHighscore(g, false);
+  const hearts = document.getElementById('endlos-hearts');
+  if (hearts) hearts.innerHTML = renderEndlosHearts(g.heartsLost);
+}
+
+function finishRechenkettenEndless() {
+  cleanupRechenketten();
+  const g = state.game;
+  const score = g?.completedScore ?? 0;
+  const { data, isNewBest, rank, at } = recordEndlessRun('rechenketten', score, state.highscores);
+  state.highscores = data;
+  state.result = {
+    endlos: true,
+    gameId: 'rechenketten',
+    score,
+    isNewBest,
+    rank,
+    runAt: at,
+    highscore: getHighscore('rechenketten', data),
+  };
+  state.game = null;
+  armUiClickShield();
+  navigate('ergebnis', { result: state.result });
+}
+
+function renderKetteEndlessPlayArea(g) {
+  const inInput = g.phase === 'input' || g.phase === 'feedback';
+
+  let center = '';
+  if (inInput) {
+    const digits = g.chain.answerStr.length;
+    const filled = g.input.padEnd(digits, ' ').split('');
+    const boxes = filled
+      .map((ch) => {
+        let cls = 'answer-box';
+        if (g.showingWrong) cls += ' wrong';
+        else if (g.feedback === 'ok') cls += ' correct';
+        return `<div class="${cls}">${ch === ' ' ? '' : ch}</div>`;
+      })
+      .join('');
+    center = `
+      <div class="kette-equals">= ?</div>
+      <div class="answer-boxes">${boxes}</div>
+      <div class="falsch-label">${g.showingWrong ? 'falsch' : ''}</div>`;
+  } else if (g.chain?.display) {
+    const item = g.chain.display[g.stepIndex];
+    const text = item?.text ?? '';
+    center = `
+      <div class="kette-step-display">${text}</div>
+      <div class="kette-step-timer" aria-hidden="true">
+        <div class="kette-step-timer__fill" id="kette-step-fill" style="transform: scaleX(${(g.stepPct ?? 100) / 100})"></div>
+      </div>
+      <p class="kette-step-hint">1,2 s pro Schritt</p>`;
+  }
+
+  const dots = g.chainLength
+    ? Array.from({ length: g.chainLength }, (_, i) => {
+        let cls = 'kette-dot';
+        if (g.phase === 'steps' && i === g.stepIndex) cls += ' kette-dot--active';
+        else if (inInput || (g.phase === 'steps' && i < g.stepIndex)) cls += ' kette-dot--done';
+        return `<span class="${cls}"></span>`;
+      }).join('')
+    : '';
+
+  let fb = '';
+  if (g.feedback === 'ok' && g._feedbackSummary) {
+    fb = `<div class="feedback-line ok">${g._feedbackSummary} ✓</div>`;
+  } else if (g.feedback === 'bad' && g._feedbackSummary) {
+    fb = `<div class="feedback-line bad">${g._feedbackSummary} ✘</div>`;
+  } else {
+    fb = '<div class="feedback-line"></div>';
+  }
+
+  const numpad =
+    inInput
+      ? `<div class="numpad" id="numpad">
+          ${[1, 2, 3, 4, 5, 6, 7, 8, 9]
+            .map((n) => `<button type="button" data-digit="${n}">${n}</button>`)
+            .join('')}
+          <button type="button" data-digit=",">,</button>
+          <button type="button" data-digit="0">0</button>
+          <button type="button" class="backspace" data-action="back" aria-label="Löschen">⌫</button>
+        </div>`
+      : '';
+
+  return `
+    ${fb}
+    <div class="kette-dots">${dots}</div>
+    ${center}
+    ${numpad}`;
+}
+
+function renderRechenkettenEndless() {
+  const g = state.game;
+  return `
+    <div class="screen game-screen kette-screen kette-endlos-screen" data-screen="rechenketten-endlos">
+      <div class="endlos-head">
+        <div class="endlos-head__left">
+          <button type="button" class="btn-close" id="close-game" aria-label="Beenden">×</button>
+          <span class="endlos-highscore" id="endlos-highscore">Highscore: ${g.displayHighscore}</span>
+        </div>
+        <div class="endlos-hearts" id="endlos-hearts" aria-label="Leben">${renderEndlosHearts(g.heartsLost)}</div>
+      </div>
+      <p class="endlos-score" id="endlos-score">${g.completedScore}</p>
+      <div class="kette-area kette-area--endlos">${renderKetteEndlessPlayArea(g)}</div>
+    </div>`;
+}
+
+function bindRechenkettenEndless() {
+  const g = state.game;
+  if (!g || g.type !== 'rechenketten-endlos') return;
+  if (!g._runStarted) {
+    g._runStarted = true;
+    startKetteStepPhase();
+  }
 }
 
 function renderEndlosHearts(heartsLost) {
@@ -3803,6 +4028,7 @@ function bindErgebnis(root) {
       }
       armUiClickShield();
       if (r.gameId === 'simon') startSimonEndless();
+      else if (r.gameId === 'rechenketten') startRechenkettenEndless();
     });
     root.querySelector('#btn-auswahl')?.addEventListener('click', (e) => {
       if (uiClickShielded()) {
@@ -3858,6 +4084,9 @@ function render() {
       break;
     case 'simon-endlos':
       html = renderSimonEndless();
+      break;
+    case 'rechenketten-endlos':
+      html = renderRechenkettenEndless();
       break;
     case 'ergebnis':
       html = renderErgebnis();
@@ -3983,6 +4212,9 @@ function render() {
     case 'simon-endlos':
       bindSimonEndless();
       break;
+    case 'rechenketten-endlos':
+      bindRechenkettenEndless();
+      break;
     case 'ergebnis':
       bindErgebnis(app);
       break;
@@ -4082,13 +4314,13 @@ function initDelegatedBindings() {
         }
         if (state.route === 'signal') cleanupSignal();
         if (state.route === 'signalwahl') cleanupSignalwahl();
-        if (state.route === 'rechenketten') cleanupRechenketten();
+        if (state.route === 'rechenketten' || state.route === 'rechenketten-endlos') cleanupRechenketten();
         if (state.route === 'trinkgeld') cleanupTrinkgeld();
         if (state.route === 'grundrechnen') cleanupGrundrechnen();
         if (state.route === 'simon' || state.route === 'simon-endlos') cleanupSimon();
         state.game = null;
         state.startSignalActive = false;
-        if (state.route === 'simon-endlos') {
+        if (state.route === 'simon-endlos' || state.route === 'rechenketten-endlos') {
           armUiClickShield();
           navigate('rangliste');
         } else {
@@ -4118,7 +4350,7 @@ function initDelegatedBindings() {
         handleNumpadPointer(btn);
       }
 
-      if (state.route === 'rechenketten') {
+      if (state.route === 'rechenketten' || state.route === 'rechenketten-endlos') {
         const btn = e.target.closest('#numpad button');
         if (!btn) return;
         e.preventDefault();
@@ -4246,6 +4478,10 @@ window.__skillcheck = {
   createSimonEndlessGame,
   finishSimonEndless,
   onSimonEndlessCellTap,
+  startRechenkettenEndless,
+  createRechenkettenEndlessGame,
+  finishRechenkettenEndless,
+  endlessChainConfig,
   loadDuellSetup,
   createDuellMatch,
   adjudicateRound,
