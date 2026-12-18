@@ -3866,3 +3866,239 @@ html.no-anim .board-frame {
   right: 0;
   background: rgba(0, 0, 0, 0.88);
 }
+
+/* Rangliste / Endlos */
+.rangliste-screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 100dvh;
+}
+
+.rangliste-intro {
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+  margin: 0 4px 22px;
+  max-width: 36em;
+}
+
+.rangliste-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rangliste-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 16px 14px;
+  border-radius: 20px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--font-ui);
+  color: #fff;
+  -webkit-appearance: none;
+  appearance: none;
+  box-shadow:
+    0 0 28px rgba(100, 180, 255, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.rangliste-card:active:not(.rangliste-card--soon) {
+  border-color: var(--glass-border-bright);
+  box-shadow:
+    0 0 36px rgba(139, 243, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.rangliste-card--soon {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.rangliste-card__icon {
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1px solid var(--glass-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.rangliste-card__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.rangliste-card__title {
+  font-size: 1rem;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.rangliste-card__top3 {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.rangliste-top3__lead {
+  color: #fff;
+  font-weight: 600;
+}
+
+.rangliste-top3__sep {
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.rangliste-card__soon {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 0.62rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  border: 1px dashed rgba(255, 255, 255, 0.22);
+  border-radius: var(--radius-pill);
+  padding: 3px 10px;
+}
+
+.rangliste-card__high {
+  flex-shrink: 0;
+  text-align: right;
+  min-width: 52px;
+}
+
+.rangliste-card__high-num {
+  display: block;
+  font-size: 1.65rem;
+  font-weight: 600;
+  line-height: 1.05;
+}
+
+.rangliste-card__high-label {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.52rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.rangliste-foot {
+  margin-top: auto;
+  padding: 28px 0 4px;
+}
+
+.rangliste-local {
+  margin: 0;
+  padding: 0 0 8px;
+  text-align: center;
+}
+
+.rangliste-local__text {
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.rangliste-tab {
+  text-align: center;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: var(--cyan);
+  margin: 8px 0 0;
+}
+
+/* Simon Endlos Spielbildschirm */
+.simon-endlos-screen {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding-top: 8px;
+}
+
+.simon-endlos-screen .endlos-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 0;
+}
+
+.simon-endlos-screen .endlos-head__left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.simon-endlos-screen .btn-close {
+  flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.85);
+  padding: 4px 6px;
+}
+
+.simon-endlos-screen .endlos-highscore {
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.88);
+  white-space: nowrap;
+  border-radius: 8px;
+  padding: 2px 6px;
+  transition: background 0.2s ease;
+}
+
+.simon-endlos-screen .endlos-highscore.is-bump {
+  background: rgba(139, 243, 255, 0.18);
+}
+
+.simon-endlos-screen .endlos-hearts {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.simon-endlos-screen .endlos-heart {
+  color: #ff5d6c;
+  text-shadow: 0 0 10px rgba(255, 93, 108, 0.55);
+  transition: opacity 0.15s ease, filter 0.15s ease;
+}
+
+.simon-endlos-screen .endlos-heart.is-lost {
+  opacity: 0.28;
+  filter: grayscale(0.4);
+  text-shadow: none;
+}
+
+.simon-endlos-screen .endlos-score {
+  margin: clamp(36px, 12vh, 72px) 0 clamp(28px, 8vh, 52px);
+  text-align: center;
+  font-size: clamp(3.2rem, 14vw, 4.4rem);
+  font-weight: 600;
+  line-height: 1;
+  color: #8bf3ff;
+  text-shadow:
+    0 0 28px rgba(139, 243, 255, 0.55),
+    0 0 64px rgba(139, 243, 255, 0.22);
+}
+
+.simon-endlos-screen .simon-stage {
+  flex: 1;
+  justify-content: flex-start;
+  padding-top: 0;
+}

@@ -36,6 +36,12 @@ import {
   TARGET_RIGHT,
 } from './games/signalwahlGen.js';
 import { buildSimonSequence, sequencePrefix } from './games/simonGen.js';
+import {
+  loadHighscores,
+  getHighscore,
+  topRuns,
+  recordEndlessRun,
+} from './lib/highscores.js';
 import { supabase } from './lib/supabaseClient.js';
 import {
   mountNameSheet,
@@ -142,6 +148,7 @@ const app = document.getElementById('app');
 const state = {
   route: 'spielmodus',
   progress: loadProgress(),
+  highscores: loadHighscores(),
   modal: null,
   game: null,
   result: null,
@@ -159,6 +166,7 @@ const state = {
   remoteHubStale: false,
   remoteHubHasOpened: false,
   remoteBackShieldUntil: 0,
+  uiClickShieldUntil: 0,
   remoteTurnMeta: {},
   remoteResultView: null,
   nameSheet: null,
@@ -346,6 +354,14 @@ function remoteBackShielded() {
   return state.remoteBackShieldUntil > Date.now();
 }
 
+function armUiClickShield(ms = 450) {
+  state.uiClickShieldUntil = Date.now() + ms;
+}
+
+function uiClickShielded() {
+  return state.uiClickShieldUntil > Date.now();
+}
+
 function hideAppToast() {
   const el = document.getElementById('app-toast');
   if (!el) return;
@@ -446,10 +462,9 @@ function renderSpielmodus() {
         <button type="button" class="mode-card mode-card--active" id="card-allgemein" data-testid="card-allgemein">
           <span class="mode-card__label">Allgemein</span>
         </button>
-        <div class="mode-card mode-card--locked" aria-disabled="true">
-          <span class="mode-card__label mode-card__label--muted">Rangliste</span>
-          <span class="mode-card__bald">Bald</span>
-        </div>
+        <button type="button" class="mode-card mode-card--active" id="card-rangliste" data-testid="card-rangliste">
+          <span class="mode-card__label">Rangliste</span>
+        </button>
         <div class="mode-card mode-card--duell mode-card--duell-split" data-testid="card-duell">
           <p class="mode-card__kicker">DUELL</p>
           <div class="duell-split" role="group" aria-label="Duell">
@@ -3087,6 +3102,10 @@ const SIMON_TURN_DELAY_MS = 150;
 const SIMON_TAP_LIT_MS = 250;
 const SIMON_AFTER_OK_MS = 600;
 const SIMON_ERROR_SHOW_MS = 1200;
+const SIMON_ENDLESS_LIT_MS = 540;
+const SIMON_ENDLESS_GAP_MS = 210;
+const SIMON_ENDLESS_MAX_LENGTH = 512;
+const ENDLESS_HIGHSCORE_BUMP_MS = 700;
 
 function createSimonGame(level, opts = {}) {
   const cfg = SIMON_LEVELS[level - 1];
@@ -3112,16 +3131,24 @@ function createSimonGame(level, opts = {}) {
 
 function simonSchedule(g, fn, ms) {
   const id = setTimeout(() => {
-    if (!state.game || state.game !== g || g.type !== 'simon') return;
+    if (!state.game || state.game !== g) return;
+    if (g.type !== 'simon' && g.type !== 'simon-endlos') return;
     fn();
   }, ms);
   g._timeouts.push(id);
   return id;
 }
 
+function simonPlaybackTiming(g) {
+  if (g.type === 'simon-endlos') {
+    return { litMs: SIMON_ENDLESS_LIT_MS, gapMs: SIMON_ENDLESS_GAP_MS };
+  }
+  return { litMs: g.cfg.litMs, gapMs: g.cfg.gapMs };
+}
+
 function cleanupSimon() {
   const g = state.game;
-  if (g?.type !== 'simon') return;
+  if (g?.type !== 'simon' && g?.type !== 'simon-endlos') return;
   g._timeouts?.forEach((id) => clearTimeout(id));
   g._timeouts = [];
   g._playbackGen = (g._playbackGen ?? 0) + 1;
@@ -3177,7 +3204,7 @@ function simonBeginPlayback(g) {
   simonSetFrame('dark');
   const gen = ++g._playbackGen;
   const seq = simonCurrentSequence(g);
-  const { litMs, gapMs } = g.cfg;
+  const { litMs, gapMs } = simonPlaybackTiming(g);
   let delay = SIMON_PLAYBACK_PAUSE_MS;
   seq.forEach((cell, idx) => {
     simonSchedule(
@@ -3299,6 +3326,243 @@ function finishSimon(passed) {
   navigate('ergebnis', { result: state.result });
 }
 
+/* ——— Endlos / Rangliste ——— */
+function formatRanglisteTop3(runs) {
+  const values = [0, 1, 2].map((i) => runs[i]?.score);
+  if (values.every((v) => v == null)) {
+    return '<span class="rangliste-top3__none">— · — · —</span>';
+  }
+  return values
+    .map((v, i) => {
+      const text = v != null ? String(v) : '—';
+      return i === 0 && v != null
+        ? `<span class="rangliste-top3__lead">${text}</span>`
+        : `<span>${text}</span>`;
+    })
+    .join('<span class="rangliste-top3__sep"> · </span>');
+}
+
+function renderRanglisteGameCard(gameId, opts = {}) {
+  const runs = topRuns(gameId, state.highscores);
+  const high = getHighscore(gameId, state.highscores);
+  const g = GAMES[gameId];
+  const iconType = gameId === 'simon' ? 'grid' : 'math';
+  const tag = opts.disabled ? 'div' : 'button';
+  const attrs = opts.disabled
+    ? ' class="rangliste-card rangliste-card--soon"'
+    : ` type="button" class="rangliste-card" data-endlos-game="${gameId}"`;
+  const soon = opts.disabled
+    ? '<span class="rangliste-card__soon">Bald</span>'
+    : '';
+  return `
+    <${tag}${attrs}>
+      <div class="rangliste-card__icon">${gameIcon(iconType)}</div>
+      <div class="rangliste-card__body">
+        <div class="rangliste-card__title">${g.name}</div>
+        <p class="rangliste-card__top3">Top 3: ${formatRanglisteTop3(runs)}</p>
+        ${soon}
+      </div>
+      <div class="rangliste-card__high">
+        <span class="rangliste-card__high-num">${high}</span>
+        <span class="rangliste-card__high-label">Highscore</span>
+      </div>
+    </${tag}>`;
+}
+
+function renderRangliste() {
+  return `
+    <div class="screen rangliste-screen" data-screen="rangliste">
+      <div class="nav-header">
+        <button type="button" class="nav-back" id="crumb-spielmodus">&lt; SPIELMODUS</button>
+      </div>
+      <h1 class="screen-title">Rangliste</h1>
+      <p class="rangliste-intro">Endlos: so lange du kannst. Ein Fehler ist frei, der zweite beendet den Lauf. Tippe ein Spiel, es startet sofort.</p>
+      <div class="rangliste-cards">
+        ${renderRanglisteGameCard('simon')}
+        ${renderRanglisteGameCard('rechenketten', { disabled: true })}
+      </div>
+      <div class="rangliste-foot">
+        <p class="rangliste-local"><span class="rangliste-local__text">Highscores nur auf diesem Gerät</span></p>
+        <p class="rangliste-tab" aria-hidden="true">RANGLISTE</p>
+      </div>
+    </div>`;
+}
+
+function bindRangliste(root) {
+  root.querySelector('#crumb-spielmodus')?.addEventListener('click', (e) => {
+    if (uiClickShielded()) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    navigate('spielmodus');
+  });
+  root.querySelector('[data-endlos-game="simon"]')?.addEventListener('click', () => startSimonEndless());
+}
+
+function createSimonEndlessGame() {
+  const seed = (Math.random() * 0xffffffff) >>> 0;
+  const storedHigh = getHighscore('simon', state.highscores);
+  return {
+    type: 'simon-endlos',
+    seed,
+    fullSequence: buildSimonSequence(SIMON_ENDLESS_MAX_LENGTH, seed),
+    currentLength: SIMON_START_LENGTH,
+    completedScore: 0,
+    heartsLost: 0,
+    storedHighscore: storedHigh,
+    displayHighscore: storedHigh,
+    phase: 'idle',
+    inputIndex: 0,
+    _timeouts: [],
+    _playbackGen: 0,
+    _runStarted: false,
+    _bumpTimer: null,
+  };
+}
+
+function startSimonEndless() {
+  state.game = createSimonEndlessGame();
+  state.result = null;
+  state.startSignalActive = false;
+  navigate('simon-endlos');
+}
+
+function renderEndlosHearts(heartsLost) {
+  return [0, 1]
+    .map(
+      (i) =>
+        `<span class="endlos-heart${heartsLost > i ? ' is-lost' : ''}" aria-hidden="true">♥</span>`
+    )
+    .join('');
+}
+
+function endlessHudSetHighscore(g, bump) {
+  const el = document.getElementById('endlos-highscore');
+  if (!el) return;
+  el.textContent = `Highscore: ${g.displayHighscore}`;
+  if (!bump) return;
+  el.classList.remove('is-bump');
+  void el.offsetWidth;
+  el.classList.add('is-bump');
+  if (g._bumpTimer) clearTimeout(g._bumpTimer);
+  g._bumpTimer = setTimeout(() => el.classList.remove('is-bump'), ENDLESS_HIGHSCORE_BUMP_MS);
+}
+
+function simonEndlessUpdateHud(g) {
+  const scoreEl = document.getElementById('endlos-score');
+  if (scoreEl) scoreEl.textContent = String(g.completedScore);
+  endlessHudSetHighscore(g, false);
+  const hearts = document.getElementById('endlos-hearts');
+  if (hearts) hearts.innerHTML = renderEndlosHearts(g.heartsLost);
+}
+
+function onSimonEndlessCellTap(cellIndex) {
+  const g = state.game;
+  if (!g || g.type !== 'simon-endlos') return;
+  if (g.phase !== 'input') return;
+
+  const seq = simonCurrentSequence(g);
+  const expected = seq[g.inputIndex];
+
+  if (cellIndex === expected) {
+    simonFlashCell(cellIndex, 'is-tap', SIMON_TAP_LIT_MS, g);
+    g.inputIndex += 1;
+    if (g.inputIndex >= seq.length) {
+      g.phase = 'idle';
+      simonSetFrame('dark');
+      g.completedScore = g.currentLength;
+      if (g.completedScore > g.displayHighscore) {
+        g.displayHighscore = g.completedScore;
+        endlessHudSetHighscore(g, true);
+      }
+      simonEndlessUpdateHud(g);
+      if (g.currentLength >= SIMON_ENDLESS_MAX_LENGTH) {
+        simonSchedule(g, () => finishSimonEndless(), 80);
+        return;
+      }
+      g.currentLength += 1;
+      simonSchedule(g, () => simonBeginPlayback(g), SIMON_AFTER_OK_MS);
+    }
+    return;
+  }
+
+  g.phase = 'error';
+  simonSetFrame('error');
+  try {
+    navigator.vibrate?.(40);
+  } catch {
+    /* ignore */
+  }
+  simonClearCells();
+  const wrongEl = document.querySelector(`[data-simon-cell="${cellIndex}"]`);
+  const expEl = document.querySelector(`[data-simon-cell="${expected}"]`);
+  wrongEl?.classList.add('is-wrong');
+  expEl?.classList.add('is-expected');
+  g.heartsLost += 1;
+  simonEndlessUpdateHud(g);
+
+  simonSchedule(g, () => {
+    simonClearCells();
+    simonSetFrame('dark');
+    if (g.heartsLost >= 2) {
+      finishSimonEndless();
+      return;
+    }
+    g.inputIndex = 0;
+    simonBeginPlayback(g);
+  }, SIMON_ERROR_SHOW_MS);
+}
+
+function finishSimonEndless() {
+  cleanupSimon();
+  const g = state.game;
+  const score = g?.completedScore ?? 0;
+  const { data, isNewBest } = recordEndlessRun('simon', score, state.highscores);
+  state.highscores = data;
+  state.result = {
+    endlos: true,
+    gameId: 'simon',
+    score,
+    isNewBest,
+    highscore: getHighscore('simon', data),
+  };
+  state.game = null;
+  navigate('ergebnis', { result: state.result });
+}
+
+function renderSimonEndless() {
+  const g = state.game;
+  const cells = Array.from({ length: 9 }, (_, i) => {
+    return `<button type="button" class="cell" data-simon-cell="${i}" aria-label="Feld ${i + 1}"><span class="x-mark" aria-hidden="true">✕</span></button>`;
+  }).join('');
+  return `
+    <div class="screen game-screen simon-screen simon-endlos-screen" data-screen="simon-endlos">
+      <div class="endlos-head">
+        <div class="endlos-head__left">
+          <button type="button" class="btn-close" id="close-game" aria-label="Beenden">×</button>
+          <span class="endlos-highscore" id="endlos-highscore">Highscore: ${g.displayHighscore}</span>
+        </div>
+        <div class="endlos-hearts" id="endlos-hearts" aria-label="Leben">${renderEndlosHearts(g.heartsLost)}</div>
+      </div>
+      <p class="endlos-score" id="endlos-score">${g.completedScore}</p>
+      <div class="simon-stage">
+        <div class="board-frame" id="simon-frame">
+          <div class="cell-grid" id="simon-grid">${cells}</div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function bindSimonEndless() {
+  const g = state.game;
+  if (!g || g.type !== 'simon-endlos') return;
+  if (!g._runStarted) {
+    g._runStarted = true;
+    simonBeginPlayback(g);
+  }
+}
+
 function renderSimon() {
   const g = state.game;
   const stufe = stufeForLevel(g.level);
@@ -3368,6 +3632,23 @@ function renderResultLevelBar(r) {
 /* ——— Ergebnis ——— */
 function renderErgebnis() {
   const r = state.result;
+
+  if (r.endlos) {
+    const name = GAMES[r.gameId]?.name ?? r.gameId;
+    const detail = r.isNewBest
+      ? 'Neuer Highscore!'
+      : `Highscore: ${r.highscore ?? 0}`;
+    return `
+      <div class="screen result-screen result-screen--endlos" data-screen="ergebnis">
+        <p class="result-label">ENDLOS · ${name.toUpperCase()}</p>
+        <p class="result-big">${r.score}</p>
+        <p class="result-sub">Erreichter Stand</p>
+        <p class="result-detail">${detail}</p>
+        <button type="button" class="btn-primary" id="btn-retry">Nochmal</button>
+        <button type="button" class="btn-link" id="btn-auswahl">Zurück</button>
+      </div>`;
+  }
+
   const next = r.level + 1;
   const levelBar = renderResultLevelBar(r);
 
@@ -3519,6 +3800,11 @@ function renderErgebnis() {
 
 function bindErgebnis(root) {
   const r = state.result;
+  if (r.endlos) {
+    root.querySelector('#btn-retry')?.addEventListener('click', () => startSimonEndless());
+    root.querySelector('#btn-auswahl')?.addEventListener('click', () => navigate('rangliste'));
+    return;
+  }
   root.querySelector('#btn-next')?.addEventListener('click', () => {
     startGame(r.gameId, r.level + 1);
   });
@@ -3539,6 +3825,9 @@ function render() {
     case 'auswahl':
       html = renderAuswahl();
       break;
+    case 'rangliste':
+      html = renderRangliste();
+      break;
     case 'signal':
       html = renderSignal();
       break;
@@ -3556,6 +3845,9 @@ function render() {
       break;
     case 'simon':
       html = renderSimon();
+      break;
+    case 'simon-endlos':
+      html = renderSimonEndless();
       break;
     case 'ergebnis':
       html = renderErgebnis();
@@ -3657,6 +3949,9 @@ function render() {
     case 'auswahl':
       bindAuswahl(app);
       break;
+    case 'rangliste':
+      bindRangliste(app);
+      break;
     case 'signal':
       bindSignal();
       break;
@@ -3674,6 +3969,9 @@ function render() {
       break;
     case 'simon':
       bindSimon();
+      break;
+    case 'simon-endlos':
+      bindSimonEndless();
       break;
     case 'ergebnis':
       bindErgebnis(app);
@@ -3727,6 +4025,11 @@ function initDelegatedBindings() {
   app.addEventListener(
     'click',
     (e) => {
+      if (uiClickShielded() && e.target.closest('.nav-back, #crumb-spielmodus')) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (!remoteBackShielded() || state.route !== 'remote-duell') return;
       if (e.target.closest('#remote-duell-back')) {
         e.preventDefault();
@@ -3772,10 +4075,15 @@ function initDelegatedBindings() {
         if (state.route === 'rechenketten') cleanupRechenketten();
         if (state.route === 'trinkgeld') cleanupTrinkgeld();
         if (state.route === 'grundrechnen') cleanupGrundrechnen();
-        if (state.route === 'simon') cleanupSimon();
+        if (state.route === 'simon' || state.route === 'simon-endlos') cleanupSimon();
         state.game = null;
         state.startSignalActive = false;
-        navigate('auswahl');
+        if (state.route === 'simon-endlos') {
+          armUiClickShield();
+          navigate('rangliste');
+        } else {
+          navigate('auswahl');
+        }
         return;
       }
 
@@ -3822,6 +4130,14 @@ function initDelegatedBindings() {
         return;
       }
 
+      if (state.route === 'simon-endlos') {
+        const cell = e.target.closest('[data-simon-cell]');
+        if (!cell) return;
+        e.preventDefault();
+        onSimonEndlessCellTap(Number(cell.dataset.simonCell));
+        return;
+      }
+
       if (state.route === 'duell-spiel' && state.duellMatch) {
         const half = e.target.closest('[data-duell-half]');
         if (!half || e.target.closest('#duell-exit')) return;
@@ -3843,6 +4159,12 @@ function initDelegatedBindings() {
         if (allgemein) {
           ripple(allgemein, e);
           setTimeout(() => navigate('auswahl'), 80);
+          return;
+        }
+        const rangliste = e.target.closest('#card-rangliste');
+        if (rangliste) {
+          ripple(rangliste, e);
+          setTimeout(() => navigate('rangliste'), 80);
           return;
         }
         const local = e.target.closest('#duell-local');
@@ -3907,6 +4229,13 @@ window.__skillcheck = {
   simonBeginPlayback,
   cleanupSimon,
   buildSimonSequence,
+  loadHighscores,
+  getHighscore,
+  recordEndlessRun,
+  startSimonEndless,
+  createSimonEndlessGame,
+  finishSimonEndless,
+  onSimonEndlessCellTap,
   loadDuellSetup,
   createDuellMatch,
   adjudicateRound,
@@ -3965,7 +4294,7 @@ document.addEventListener('visibilitychange', () => {
     void remoteHub.refreshHubLists();
   }
   const g = state.game;
-  if (!g || g.type !== 'simon') return;
+  if (!g || (g.type !== 'simon' && g.type !== 'simon-endlos')) return;
   if (g.phase === 'playback') {
     g._playbackGen = (g._playbackGen ?? 0) + 1;
     cleanupSimonTimeoutsOnly(g);
