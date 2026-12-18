@@ -110,6 +110,17 @@ import { createRemoteHubApi } from './games/remoteDuellHub.js';
 import { normalizeGame, normalizeStufe } from './games/remoteGames.js';
 import { formatRemoteMenuCounts, normalizeMyCounts } from './lib/remoteDuelGroups.js';
 import { renderRemoteGameSheet } from './ui/remoteGameSheet.js';
+import {
+  startLivePresenceHeartbeat,
+  subscribeIncomingLiveInvites,
+} from './lib/liveDuellClient.js';
+import {
+  renderLiveDuellLobby,
+  renderLiveDuellSpielPlaceholder,
+  renderLiveDuellVersus,
+  renderLiveInviteBanner,
+} from './games/liveDuellScreens.js';
+import { createLiveDuellHub } from './games/liveDuellHub.js';
 
 if (new URLSearchParams(location.search).has('screenshot')) {
   document.documentElement.classList.add('no-anim');
@@ -181,6 +192,17 @@ const state = {
   remoteChallengeAsk: null,
   remoteOpenCodes: [],
   remoteInviteRpcError: null,
+  nameSheetTarget: 'online',
+  liveOnlineBusy: false,
+  liveDuel: null,
+  liveOpponents: [],
+  liveJoinCode: '',
+  liveJoinError: '',
+  liveLobbyError: '',
+  liveChallengeBusyId: null,
+  liveIncomingInvite: null,
+  livePresenceHandle: null,
+  liveInviteSub: null,
 };
 
 function navigate(route, opts = {}) {
@@ -203,6 +225,9 @@ function navigate(route, opts = {}) {
     cleanupRemoteDuellRun(state.remoteDuel?.run);
     if (state.remoteDuel) state.remoteDuel.run = null;
   }
+  if (prevRoute.startsWith('live-duell') && !route.startsWith('live-duell')) {
+    liveHub.clearLiveSession();
+  }
   state.route = route;
   Object.assign(state, opts);
   if (opts.progress) state.progress = opts.progress;
@@ -213,6 +238,14 @@ function navigate(route, opts = {}) {
   }
   if (route === 'remote-duell-einladen' && prevRoute !== 'remote-duell-einladen') {
     void remoteHub.refreshOpponents();
+  }
+  if (route === 'live-duell' && prevRoute !== 'live-duell') {
+    void liveHub.refreshOpponents();
+    const duelId = state.liveDuel?.duelId;
+    if (duelId) {
+      liveHub.attachDuelSubscription(duelId);
+      void liveHub.syncDuelState(duelId);
+    }
   }
   if (route === 'spielmodus') void refreshRemoteMenuBadge();
 }
@@ -372,7 +405,10 @@ function hideAppToast() {
 }
 
 function showAppToast(message, placement = 'top') {
-  const place = placement === 'top' && state.route === 'remote-duell' ? 'bottom' : placement;
+  const place =
+    placement === 'top' && (state.route === 'remote-duell' || state.route === 'live-duell')
+      ? 'bottom'
+      : placement;
   let el = document.getElementById('app-toast');
   if (!el) {
     el = document.createElement('p');
@@ -404,6 +440,22 @@ function patchDuellOnlineHalf() {
     btn.disabled = false;
     btn.removeAttribute('aria-busy');
     title.textContent = 'Online';
+  }
+}
+
+function patchDuellLiveHalf() {
+  const btn = document.getElementById('duell-live');
+  if (!btn) return;
+  const title = btn.querySelector('.duell-split__title');
+  if (!title) return;
+  if (state.liveOnlineBusy) {
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    title.textContent = '…';
+  } else {
+    btn.disabled = false;
+    btn.removeAttribute('aria-busy');
+    title.textContent = 'Live';
   }
 }
 
@@ -468,7 +520,7 @@ function renderSpielmodus() {
         </button>
         <div class="mode-card mode-card--duell mode-card--duell-split" data-testid="card-duell">
           <p class="mode-card__kicker">DUELL</p>
-          <div class="duell-split" role="group" aria-label="Duell">
+          <div class="duell-split duell-split--triple" role="group" aria-label="Duell">
             <button type="button" class="duell-split__half" id="duell-local" data-testid="duell-local">
               <span class="duell-split__dot" aria-hidden="true"></span>
               <span class="duell-split__title">Am Handy</span>
@@ -480,7 +532,12 @@ function renderSpielmodus() {
                 <span class="duell-split__title">${onlineTitle}</span>
                 ${badge}
               </span>
-              <span class="duell-split__sub">Mit Gegner</span>
+              <span class="duell-split__sub">Zeitversetzt</span>
+            </button>
+            <button type="button" class="duell-split__half duell-split__half--live" id="duell-live" data-testid="duell-live"${state.liveOnlineBusy ? ' disabled aria-busy="true"' : ''}>
+              <span class="duell-split__dot duell-split__dot--live" aria-hidden="true"></span>
+              <span class="duell-split__title">${state.liveOnlineBusy ? '…' : 'Live'}</span>
+              <span class="duell-split__sub">Gleichzeitig</span>
             </button>
           </div>
         </div>
@@ -499,6 +556,7 @@ async function refreshRemoteMenuBadge() {
 }
 
 function openNameSheet(opts = {}) {
+  state.nameSheetTarget = opts.target === 'live' ? 'live' : 'online';
   const prefill =
     opts.defaultName != null
       ? { name: String(opts.defaultName).slice(0, 12), fromDuell: !!opts.fromDuell }
@@ -521,6 +579,50 @@ function closeNameSheet() {
   nameSheetSubmitCtrl = null;
   state.nameSheet = null;
   unmountNameSheet(app);
+}
+
+async function ensureLiveBootServices() {
+  if (!supabase.hasStoredSession()) return;
+  try {
+    await supabase.ensureSession();
+  } catch {
+    return;
+  }
+  if (!state.livePresenceHandle) {
+    state.livePresenceHandle = startLivePresenceHeartbeat({
+      duelId: state.liveDuel?.duelId ?? null,
+      onError: () => {},
+    });
+  }
+  const uid = supabase.getAuthUserId();
+  if (uid && !state.liveInviteSub) {
+    state.liveInviteSub = subscribeIncomingLiveInvites(uid, {
+      onInvite: (row) => liveHub.onIncomingInvite(row),
+    });
+  }
+}
+
+async function startLiveDuell() {
+  if (state.liveOnlineBusy || onlineAuthInFlight) return;
+  state.liveOnlineBusy = true;
+  patchDuellLiveHalf();
+
+  try {
+    await supabase.ensureSession();
+    await ensureLiveBootServices();
+  } catch (e) {
+    if (isRemoteConnError(e)) showAppToast(REMOTE_CONN_MSG);
+    return;
+  } finally {
+    state.liveOnlineBusy = false;
+    patchDuellLiveHalf();
+  }
+
+  if (loadRemotePlayer()) {
+    navigate('live-duell');
+    return;
+  }
+  openNameSheet({ target: 'live', title: 'Dein Name', subtitle: 'Für Live-Duelle mit Gegnern.' });
 }
 
 async function startOnlineDuell() {
@@ -550,7 +652,7 @@ async function startOnlineDuell() {
     navigate('remote-duell');
     return;
   }
-  openNameSheet();
+  openNameSheet({ target: 'online' });
 }
 
 function remoteOnUpdate() {
@@ -829,6 +931,19 @@ const remoteHub = createRemoteHubApi({
   armRemoteBackShield,
 });
 
+const liveHub = createLiveDuellHub({
+  state,
+  supabase,
+  render,
+  navigate,
+  loadRemotePlayer,
+  isRemoteConnError,
+  showAppToast,
+  armUiClickShield,
+  armRemoteBackShield,
+  remoteBackShielded,
+});
+
 function pendingDuelIdForHub() {
   if (!hasRemotePendingSubmit()) return null;
   return (
@@ -1105,6 +1220,11 @@ async function submitNameSheet(nameRaw) {
     if (signal.aborted) return;
     saveRemotePlayer(name);
     closeNameSheet();
+    void ensureLiveBootServices();
+    if (state.nameSheetTarget === 'live') {
+      navigate('live-duell');
+      return;
+    }
     const pending = loadRemoteDuelPending();
     if (pending) {
       ensureRemoteDuelSession({ ...pending, submitPending: true });
@@ -4141,6 +4261,15 @@ function render() {
         html += renderRemoteGameSheet(remoteGameSheetView());
       }
       break;
+    case 'live-duell':
+      html = renderLiveDuellLobby(liveHub.lobbyViewModel());
+      break;
+    case 'live-duell-versus':
+      html = renderLiveDuellVersus(state.liveDuel?.stateJson, loadRemotePlayer() || 'Spieler');
+      break;
+    case 'live-duell-spiel':
+      html = renderLiveDuellSpielPlaceholder();
+      break;
     case 'remote-duell-einladen':
       html = state.remoteDuel
         ? renderRemoteDuellInvite({
@@ -4177,6 +4306,15 @@ function render() {
   }
   if (state.route === 'remote-duell-spiel' && state.remoteDuel?.run?.phase === 'go') {
     html += renderStartSignalOverlay();
+  }
+  const showLiveBanner =
+    state.liveIncomingInvite &&
+    !(
+      state.liveDuel?.duelId &&
+      state.liveIncomingInvite.duelId === state.liveDuel.duelId
+    );
+  if (showLiveBanner) {
+    html = renderLiveInviteBanner(state.liveIncomingInvite) + html;
   }
   app.innerHTML = html;
 
@@ -4239,7 +4377,13 @@ function render() {
     case 'remote-duell-ergebnis':
       bindRemoteDuellErgebnis(app);
       break;
+    case 'live-duell':
+      liveHub.bindLobby(app);
+      break;
+    case 'live-duell-spiel':
+      break;
   }
+  if (showLiveBanner) liveHub.bindInviteBanner(app);
   if (state.modal) bindLevelModal(app, state.modal);
 }
 
@@ -4257,7 +4401,10 @@ function initDelegatedBindings() {
   app.addEventListener(
     'pointerup',
     (e) => {
-      if (state.route === 'remote-duell-spiel' && e.target.closest('#close-game')) {
+      if (
+        (state.route === 'remote-duell-spiel' || state.route === 'live-duell-spiel') &&
+        e.target.closest('#close-game')
+      ) {
         e.preventDefault();
       }
     },
@@ -4272,8 +4419,12 @@ function initDelegatedBindings() {
         e.stopPropagation();
         return;
       }
-      if (!remoteBackShielded() || state.route !== 'remote-duell') return;
-      if (e.target.closest('#remote-duell-back')) {
+      if (!remoteBackShielded()) return;
+      if (state.route === 'remote-duell' && e.target.closest('#remote-duell-back')) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      if (state.route === 'live-duell' && e.target.closest('#live-duell-back')) {
         e.preventDefault();
         e.stopPropagation();
       }
@@ -4286,6 +4437,10 @@ function initDelegatedBindings() {
     (e) => {
       if (e.target.closest('#close-game')) {
         e.preventDefault();
+        if (state.route === 'live-duell-spiel') {
+          liveHub.leaveLiveSpielPlaceholder();
+          return;
+        }
         if (state.route === 'remote-duell-spiel' && state.remoteDuel?.run) {
           const run = state.remoteDuel.run;
           if (run.phase === 'go' || run.phase === 'finished') return;
@@ -4420,6 +4575,12 @@ function initDelegatedBindings() {
         if (online && !online.disabled) {
           ripple(online, e);
           setTimeout(() => startOnlineDuell(), 80);
+          return;
+        }
+        const live = e.target.closest('#duell-live');
+        if (live && !live.disabled) {
+          ripple(live, e);
+          setTimeout(() => void startLiveDuell(), 80);
         }
       }
     },
@@ -4536,6 +4697,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (state.route === 'spielmodus') {
     void refreshRemoteMenuBadge();
+  } else if (state.route === 'live-duell') {
+    void liveHub.refreshOpponents();
   } else if (state.route === 'remote-duell') {
     void remoteHub.refreshHubLists();
   }
@@ -4554,5 +4717,6 @@ document.addEventListener('visibilitychange', () => {
 
 initDelegatedBindings();
 render();
-if (state.route === 'spielmodus') void refreshRemoteMenuBadge();
-if (!new URLSearchParams(location.search).has('screenshot')) registerSW();
+  if (state.route === 'spielmodus') void refreshRemoteMenuBadge();
+  void ensureLiveBootServices();
+  if (!new URLSearchParams(location.search).has('screenshot')) registerSW();
