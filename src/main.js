@@ -116,11 +116,11 @@ import {
 } from './lib/liveDuellClient.js';
 import {
   renderLiveDuellLobby,
-  renderLiveDuellSpielPlaceholder,
   renderLiveDuellVersus,
   renderLiveInviteBanner,
 } from './games/liveDuellScreens.js';
 import { createLiveDuellHub } from './games/liveDuellHub.js';
+import { createLiveDuellRun } from './games/liveDuellRun.js';
 
 if (new URLSearchParams(location.search).has('screenshot')) {
   document.documentElement.classList.add('no-anim');
@@ -225,7 +225,11 @@ function navigate(route, opts = {}) {
     cleanupRemoteDuellRun(state.remoteDuel?.run);
     if (state.remoteDuel) state.remoteDuel.run = null;
   }
+  if (prevRoute === 'live-duell-spiel' && route !== 'live-duell-spiel') {
+    liveRun.cleanup();
+  }
   if (prevRoute.startsWith('live-duell') && !route.startsWith('live-duell')) {
+    liveRun.cleanup();
     liveHub.clearLiveSession();
   }
   state.route = route;
@@ -246,6 +250,10 @@ function navigate(route, opts = {}) {
       liveHub.attachDuelSubscription(duelId);
       void liveHub.syncDuelState(duelId);
     }
+  }
+  if (route === 'live-duell-spiel' && prevRoute !== 'live-duell-spiel') {
+    liveHub.detachDuelSubscription();
+    void liveRun.start();
   }
   if (route === 'spielmodus') void refreshRemoteMenuBadge();
 }
@@ -942,6 +950,15 @@ const liveHub = createLiveDuellHub({
   armUiClickShield,
   armRemoteBackShield,
   remoteBackShielded,
+});
+
+const liveRun = createLiveDuellRun({
+  state,
+  render,
+  navigate,
+  loadRemotePlayer,
+  armUiClickShield,
+  showAppToast,
 });
 
 function pendingDuelIdForHub() {
@@ -4268,7 +4285,10 @@ function render() {
       html = renderLiveDuellVersus(state.liveDuel?.stateJson, loadRemotePlayer() || 'Spieler');
       break;
     case 'live-duell-spiel':
-      html = renderLiveDuellSpielPlaceholder();
+      html = liveRun.renderPlay();
+      break;
+    case 'live-duell-ergebnis':
+      html = liveRun.renderErgebnis();
       break;
     case 'remote-duell-einladen':
       html = state.remoteDuel
@@ -4381,6 +4401,7 @@ function render() {
       liveHub.bindLobby(app);
       break;
     case 'live-duell-spiel':
+    case 'live-duell-ergebnis':
       break;
   }
   if (showLiveBanner) liveHub.bindInviteBanner(app);
@@ -4428,6 +4449,28 @@ function initDelegatedBindings() {
         e.preventDefault();
         e.stopPropagation();
       }
+      if (state.route === 'live-duell-spiel') {
+        if (e.target.closest('#live-spiel-continue')) {
+          e.preventDefault();
+          liveRun.closeLeaveSheet();
+          return;
+        }
+        if (e.target.closest('#live-spiel-forfeit')) {
+          e.preventDefault();
+          void liveRun.confirmForfeit();
+          return;
+        }
+        if (e.target.closest('#live-spiel-leave-scrim')) {
+          e.preventDefault();
+          liveRun.closeLeaveSheet();
+        }
+      }
+      if (state.route === 'live-duell-ergebnis' && e.target.closest('#live-ergebnis-back')) {
+        e.preventDefault();
+        armUiClickShield(400);
+        state.liveDuel = null;
+        navigate('live-duell');
+      }
     },
     true
   );
@@ -4438,7 +4481,7 @@ function initDelegatedBindings() {
       if (e.target.closest('#close-game')) {
         e.preventDefault();
         if (state.route === 'live-duell-spiel') {
-          liveHub.leaveLiveSpielPlaceholder();
+          liveRun.openLeaveSheet();
           return;
         }
         if (state.route === 'remote-duell-spiel' && state.remoteDuel?.run) {
@@ -4548,6 +4591,13 @@ function initDelegatedBindings() {
         if (e.target.closest('#close-game')) return;
         e.preventDefault();
         onRemoteDuellPointerDown(state.remoteDuel.run, 1, remoteOnUpdate, remoteRunFinished);
+        return;
+      }
+
+      if (state.route === 'live-duell-spiel') {
+        if (e.target.closest('#close-game, .live-leave-sheet, .live-leave-scrim, button')) return;
+        e.preventDefault();
+        liveRun.onPointerDown();
         return;
       }
 

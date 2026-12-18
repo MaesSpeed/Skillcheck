@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import {
+  LIVE_COUNTDOWN_TOTAL_MS,
+  LIVE_DUST_MS,
+  LIVE_ROUND_FREEZE_MS,
+  LIVE_SIGNAL_TIMEOUT_MS,
+  buildLiveRoundPips,
+  computeFirstSignalAtServerMs,
+  computeNextSignalAtServerMs,
+  countdownFinished,
+  countdownLabelAt,
+  countdownStepIndex,
+  dustKindForSide,
+  deriveLivePlayPhase,
+  duelFinishedAfterRound,
+  formatLiveResultLabel,
+  liveRoundSeedDerivation,
+  liveRoundWaits,
+  localReactionFromTap,
+  reduceLiveGameState,
+  shouldAutoTimeout,
+  winnerHighlightSide,
+} from '../src/lib/liveDuellGame.js';
+import { resolveLiveRound, LIVE_DUEL_ROUNDS } from '../src/lib/liveDuellRules.js';
+import { prepareLiveRoundForDisplay } from '../src/lib/liveDuellClient.js';
+
+function record(name, cond) {
+  assert.ok(cond, name);
+  console.log(`ok: ${name}`);
+}
+
+record('countdown 3A sequence', countdownLabelAt(0) === '3' && countdownLabelAt(750) === '2');
+record('countdown finishes', countdownFinished(LIVE_COUNTDOWN_TOTAL_MS));
+record(
+  'countdown step bounds',
+  countdownStepIndex(LIVE_COUNTDOWN_TOTAL_MS - 1) === LIVE_COUNTDOWN_TOTAL_MS / 750 - 1
+);
+
+const waits = liveRoundWaits(424242, 'mittel');
+record('round waits length', waits.length === LIVE_DUEL_ROUNDS);
+record(
+  'round seed derivation stable',
+  liveRoundSeedDerivation(99, 3) === liveRoundSeedDerivation(99, 3)
+);
+
+const started = 1_700_000_000_000;
+const firstSignal = computeFirstSignalAtServerMs(started, waits[0]);
+record('first signal after countdown', firstSignal > started + LIVE_COUNTDOWN_TOTAL_MS);
+
+const resolved = started + 60_000;
+const nextSignal = computeNextSignalAtServerMs(resolved, waits[1]);
+record(
+  'next signal after freeze and dust',
+  nextSignal === resolved + LIVE_ROUND_FREEZE_MS + LIVE_DUST_MS + waits[1]
+);
+
+record(
+  'anti-spoiler hidden label',
+  formatLiveResultLabel('valid', 240, { hidden: true }) === '– ms'
+);
+const spoofHidden = prepareLiveRoundForDisplay(
+  {
+    round_no: 2,
+    creator_outcome: null,
+    creator_ms: null,
+    opponent_outcome: 'valid',
+    opponent_ms: 210,
+    resolved_at: null,
+  },
+  'creator'
+);
+record(
+  'prepareLiveRound hides opponent until own submit',
+  spoofHidden.opponent_ms == null && spoofHidden.creator_ms == null
+);
+const spoofRevealed = prepareLiveRoundForDisplay(
+  {
+    round_no: 2,
+    creator_outcome: 'valid',
+    creator_ms: 200,
+    opponent_outcome: 'valid',
+    opponent_ms: 210,
+    resolved_at: null,
+  },
+  'creator'
+);
+record(
+  'prepareLiveRound reveals opponent after own submit',
+  spoofRevealed.opponent_ms === 210 && spoofRevealed.creator_ms === 200
+);
+
+record('false start classification', localReactionFromTap(1000, 1050).outcome === 'false_start');
+record('valid tap', localReactionFromTap(1000, 1288).outcome === 'valid' && localReactionFromTap(1000, 1288).ms === 288);
+record('timeout window', shouldAutoTimeout(1000, 1000 + LIVE_SIGNAL_TIMEOUT_MS));
+
+const winner = resolveLiveRound(
+  { outcome: 'false_start', ms: null },
+  { outcome: 'valid', ms: 261 }
+);
+record('early start loses to opponent', winner === 'opponent');
+record('both early no point', resolveLiveRound(
+  { outcome: 'false_start', ms: null },
+  { outcome: 'false_start', ms: null }
+) === 'none');
+record('tie ms no point', resolveLiveRound(
+  { outcome: 'valid', ms: 300 },
+  { outcome: 'valid', ms: 300 }
+) === 'none');
+
+record('winner highlight C', winnerHighlightSide('creator') === 'creator');
+record('no highlight on none', winnerHighlightSide('none') === null);
+record('dust G2 winner', dustKindForSide('creator', 'creator') === 'g2');
+record('dust V2 loser', dustKindForSide('opponent', 'creator') === 'v2');
+
+let st = reduceLiveGameState(
+  { phase: 'wait', centerMode: 'wait', creatorResult: {}, opponentResult: {}, dust: { creator: null, opponent: null } },
+  { type: 'FREEZE', winnerSide: 'opponent' }
+);
+record('freeze phase', st.phase === 'freeze' && st.highlightSide === 'opponent');
+st = reduceLiveGameState(st, { type: 'DUST', winnerSide: 'opponent' });
+record('dust phase', st.phase === 'dust' && st.dust.opponent === 'g2' && st.dust.creator === 'v2');
+
+const pips = buildLiveRoundPips(
+  [
+    { round_no: 1, winner_side: 'creator', resolved_at: 'x' },
+    { round_no: 2, winner_side: 'none', resolved_at: 'x' },
+  ],
+  3
+);
+record('round pips fill', pips[0].state === 'creator' && pips[1].state === 'tie' && pips[2].state === 'active');
+
+record('duel ends after 5', duelFinishedAfterRound(5, 'finished'));
+record(
+  'play phase countdown',
+  deriveLivePlayPhase({
+    roundNo: 1,
+    phase: 'countdown',
+    nowServerMs: started + 1000,
+    startedAtMs: started,
+    signalAtServerMs: firstSignal,
+    freezeUntilServerMs: null,
+    dustUntilServerMs: null,
+    countdownStartedAtServerMs: started,
+    roundsComplete: 0,
+  }) === 'countdown'
+);
+
+console.log('liveDuellGame tests passed');
