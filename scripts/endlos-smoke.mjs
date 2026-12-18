@@ -51,7 +51,7 @@ await page.waitForSelector('[data-screen="rangliste"]');
 record('Rangliste Karte öffnet Übersicht', true);
 
 const rechenSoon = await page.locator('.rangliste-card--soon').count();
-record('Rechenketten ist Bald', rechenSoon === 1);
+record('Rechenketten ist freigeschaltet', rechenSoon === 0);
 
 await page.click('[data-endlos-game="simon"]');
 await page.waitForSelector('[data-screen="simon-endlos"]');
@@ -172,6 +172,173 @@ await page.evaluate(() => {
 await page.reload({ waitUntil: 'networkidle' });
 const persisted = await page.evaluate(() => localStorage.getItem('skillcheck-highscores-v1'));
 record('Highscores persistieren nach Reload', !!persisted?.includes('"score":5'));
+
+async function openRechenkettenEndlos() {
+  await page.click('#card-rangliste');
+  await page.waitForSelector('[data-screen="rangliste"]');
+  await page.click('[data-endlos-game="rechenketten"]');
+  await page.waitForSelector('[data-screen="rechenketten-endlos"]');
+}
+
+async function finishRechenkettenEndlessScore(score) {
+  await page.evaluate((s) => {
+    const api = window.__skillcheck;
+    const g = api.state.game;
+    if (!g) throw new Error('no game');
+    g.completedScore = s;
+    api.finishRechenkettenEndless();
+  }, score);
+  await page.waitForSelector('[data-screen="ergebnis"]');
+}
+
+await page.evaluate(() => localStorage.removeItem('skillcheck-highscores-v1'));
+await page.reload({ waitUntil: 'networkidle' });
+await openRechenkettenEndlos();
+
+const kHeader = await page.locator('.endlos-highscore').textContent();
+record('Rechenketten Highscore-Zeile', /^Highscore: \d+$/.test(kHeader?.trim() ?? ''), kHeader);
+
+const purpleScore = await page.evaluate(() => {
+  const el = document.querySelector('.kette-endlos-screen .endlos-score');
+  if (!el) return '';
+  return getComputedStyle(el).color;
+});
+record(
+  'Rechenketten Score ist Lila',
+  purpleScore.includes('199') || purpleScore.includes('166'),
+  purpleScore
+);
+
+await page.evaluate(() => {
+  const api = window.__skillcheck;
+  const g = api.state.game;
+  g.chain = {
+    start: 3,
+    steps: [{ op: '+', operand: 1, displayOp: '+' }],
+    answer: 4,
+    answerStr: '4',
+    display: [{ kind: 'num', text: '3' }, { kind: 'step', text: '+ 1' }],
+    summary: '3 + 1 = 4',
+  };
+  g.chainLength = 3;
+  g.completedScore = 0;
+  g.heartsLost = 0;
+  g.phase = 'input';
+  g.input = '';
+  g.feedback = null;
+  g.showingWrong = false;
+  api.render();
+});
+
+await page.locator('#numpad button[data-digit="4"]').tap();
+await page.waitForTimeout(700);
+const scoreK1 = await page.evaluate(() => window.__skillcheck.state.game?.completedScore);
+record('Rechenketten: erste Kette löst Score 3', scoreK1 === 3, String(scoreK1));
+
+await page.evaluate(() => {
+  const api = window.__skillcheck;
+  const g = api.state.game;
+  g.chain = {
+    start: 2,
+    steps: [
+      { op: '+', operand: 1, displayOp: '+' },
+      { op: '+', operand: 1, displayOp: '+' },
+    ],
+    answer: 4,
+    answerStr: '4',
+    display: [
+      { kind: 'num', text: '2' },
+      { kind: 'step', text: '+ 1' },
+      { kind: 'step', text: '+ 1' },
+    ],
+    summary: '2 + 1 + 1 = 4',
+  };
+  g.chainLength = 4;
+  g.phase = 'input';
+  g.input = '';
+  g.feedback = null;
+  g.showingWrong = false;
+  api.render();
+});
+await page.locator('#numpad button[data-digit="4"]').tap();
+await page.waitForTimeout(700);
+const liveHs = await page.locator('.endlos-highscore').textContent();
+record('Rechenketten Live-Highscore nach 4', /Highscore: 4/.test(liveHs ?? ''), liveHs);
+
+await page.evaluate(() => {
+  const g = window.__skillcheck.state.game;
+  g.chain = {
+    start: 3,
+    steps: [{ op: '+', operand: 1, displayOp: '+' }],
+    answer: 4,
+    answerStr: '4',
+    display: [{ kind: 'num', text: '3' }, { kind: 'step', text: '+ 1' }],
+    summary: '3 + 1 = 4',
+  };
+  g.chainLength = 4;
+  g.phase = 'input';
+  g.input = '';
+  g.feedback = null;
+  g.showingWrong = false;
+  window.__skillcheck.render();
+});
+await page.locator('#numpad button[data-digit="5"]').tap();
+await page.waitForTimeout(900);
+const kHearts1 = await page.evaluate(() => window.__skillcheck.state.game?.heartsLost);
+record('Rechenketten erster Fehler: ein Herz', kHearts1 === 1, String(kHearts1));
+
+await page.evaluate(() => {
+  const g = window.__skillcheck.state.game;
+  g.chain = {
+    start: 3,
+    steps: [{ op: '+', operand: 1, displayOp: '+' }],
+    answer: 4,
+    answerStr: '4',
+    display: [{ kind: 'num', text: '3' }, { kind: 'step', text: '+ 1' }],
+    summary: '3 + 1 = 4',
+  };
+  g.chainLength = 4;
+  g.phase = 'input';
+  g.input = '';
+  g.feedback = null;
+  g.showingWrong = false;
+  window.__skillcheck.render();
+});
+await page.locator('#numpad button[data-digit="5"]').tap();
+await page.waitForTimeout(900);
+const routeKEnd = await page.evaluate(() => window.__skillcheck.state.route);
+const endlessGame = await page.locator('[data-endlos-game="rechenketten"]').count();
+record('Rechenketten zweiter Fehler: Ergebnis', routeKEnd === 'ergebnis', routeKEnd);
+
+const badgeK = await page.locator('.endlos-result-badge').textContent();
+const rechenResult = await page.evaluate(
+  () => document.querySelector('[data-endlos-game="rechenketten"]')?.dataset.endlosGame
+);
+record(
+  'Rechenketten Endergebnis Lila-Kontext',
+  /Highscore/i.test(badgeK ?? '') && rechenResult === 'rechenketten',
+  badgeK
+);
+
+await page.waitForTimeout(500);
+await page.locator('#btn-auswahl').tap();
+await page.waitForTimeout(80);
+const routeKBack = await page.evaluate(() => window.__skillcheck.state.route);
+record('Rechenketten Zurück Touch', routeKBack === 'rangliste', routeKBack);
+
+await page.click('[data-endlos-game="rechenketten"]');
+await page.waitForSelector('[data-screen="rechenketten-endlos"]');
+await page.locator('#close-game').tap();
+await page.waitForTimeout(80);
+const routeKClose = await page.evaluate(() => window.__skillcheck.state.route);
+record('Rechenketten × bleibt Rangliste', routeKClose === 'rangliste', routeKClose);
+
+await page.evaluate(() => localStorage.removeItem('skillcheck-highscores-v1'));
+await page.reload({ waitUntil: 'networkidle' });
+await openRechenkettenEndlos();
+await finishRechenkettenEndlessScore(7);
+const storedRK = await page.evaluate(() => localStorage.getItem('skillcheck-highscores-v1'));
+record('Rechenketten Highscore persistiert', !!storedRK?.includes('"rechenketten"') && storedRK.includes('"score":7'));
 
 preview.kill();
 await browser.close();

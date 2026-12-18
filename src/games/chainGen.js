@@ -140,6 +140,126 @@ function generateChainFallback(config, length) {
   };
 }
 
+/** Schwierigkeit für Rechenketten Endlos nach Kettenlänge (Draft-Kurve). */
+export function endlessChainConfig(length) {
+  const len = Math.max(3, Math.floor(length));
+  if (len <= 4) {
+    return {
+      ops: ['+', '-'],
+      startMin: 2,
+      startMax: 9,
+      stepMin: 1,
+      stepMax: 9,
+      maxIntermediate: 20,
+    };
+  }
+  if (len <= 6) {
+    return {
+      ops: ['+', '-'],
+      startMin: 2,
+      startMax: 9,
+      stepMin: 1,
+      stepMax: 9,
+      maxIntermediate: 25,
+    };
+  }
+  if (len <= 8) {
+    return {
+      ops: ['+', '-', '×'],
+      startMin: 2,
+      startMax: 12,
+      stepMin: 1,
+      stepMax: 12,
+      mulMin: 2,
+      mulMax: 5,
+      maxIntermediate: 40,
+    };
+  }
+  if (len <= 10) {
+    return {
+      ops: ['+', '-', '×'],
+      startMin: 2,
+      startMax: 12,
+      stepMin: 1,
+      stepMax: 14,
+      mulMin: 2,
+      mulMax: 5,
+      maxIntermediate: 48,
+    };
+  }
+  if (len <= 12) {
+    return {
+      ops: ['+', '-', '×'],
+      startMin: 2,
+      startMax: 14,
+      stepMin: 1,
+      stepMax: 16,
+      mulMin: 2,
+      mulMax: 6,
+      maxIntermediate: 55,
+    };
+  }
+  if (len <= 14) {
+    return {
+      ops: ['+', '-', '×', '÷'],
+      startMin: 4,
+      startMax: 25,
+      stepMin: 1,
+      stepMax: 20,
+      mulMin: 2,
+      mulMax: 6,
+      divMin: 2,
+      divMax: 6,
+      maxIntermediate: 80,
+    };
+  }
+  if (len <= 16) {
+    return {
+      ops: ['+', '-', '×', '÷'],
+      startMin: 4,
+      startMax: 28,
+      stepMin: 1,
+      stepMax: 22,
+      mulMin: 2,
+      mulMax: 7,
+      divMin: 2,
+      divMax: 6,
+      maxIntermediate: 90,
+    };
+  }
+  if (len <= 18) {
+    return {
+      ops: ['+', '-', '×', '÷'],
+      startMin: 4,
+      startMax: 30,
+      stepMin: 1,
+      stepMax: 24,
+      mulMin: 2,
+      mulMax: 8,
+      divMin: 2,
+      divMax: 6,
+      maxIntermediate: 100,
+    };
+  }
+  const extraPairs = Math.floor((len - 19) / 2);
+  const stepMax = Math.min(32, 24 + extraPairs);
+  const mulMax = len >= 21 ? Math.min(9, 8 + Math.floor((len - 21) / 2)) : 8;
+  const divMax = len >= 21 ? Math.min(9, 6 + Math.floor((len - 21) / 2)) : 6;
+  const maxIntermediate = Math.min(200, 100 + extraPairs * 10);
+  return {
+    ops: ['+', '-', '×', '÷'],
+    startMin: 4,
+    startMax: 30,
+    stepMin: 1,
+    stepMax,
+    mulMin: 2,
+    mulMax,
+    divMin: 2,
+    divMax,
+    maxIntermediate,
+  };
+}
+
 /** Prüft eine Kette auf gültige Zwischenwerte (für Tests). */
 export function validateChain(chain, config) {
   let current = chain.start;
