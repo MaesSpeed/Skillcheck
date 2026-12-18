@@ -1,5 +1,5 @@
-const SUPABASE_URL = 'https://zozaawdrywyyntybrcng.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_ilF2IG_BAK5wNaSDIaovCA_AGPX10wS';
+export const SUPABASE_URL = 'https://zozaawdrywyyntybrcng.supabase.co';
+export const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_ilF2IG_BAK5wNaSDIaovCA_AGPX10wS';
 export const SESSION_STORAGE_KEY = 'skillcheck-supabase-session-v1';
 
 const EXPIRY_BUFFER_MS = 60_000;
