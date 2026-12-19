@@ -4440,15 +4440,6 @@ function initDelegatedBindings() {
         e.stopPropagation();
         return;
       }
-      if (!remoteBackShielded()) return;
-      if (state.route === 'remote-duell' && e.target.closest('#remote-duell-back')) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-      if (state.route === 'live-duell' && e.target.closest('#live-duell-back')) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
       if (state.route === 'live-duell-spiel') {
         if (e.target.closest('#live-spiel-continue')) {
           e.preventDefault();
@@ -4463,6 +4454,7 @@ function initDelegatedBindings() {
         if (e.target.closest('#live-spiel-leave-scrim')) {
           e.preventDefault();
           liveRun.closeLeaveSheet();
+          return;
         }
       }
       if (state.route === 'live-duell-ergebnis' && e.target.closest('#live-ergebnis-back')) {
@@ -4470,6 +4462,16 @@ function initDelegatedBindings() {
         armUiClickShield(400);
         state.liveDuel = null;
         navigate('live-duell');
+        return;
+      }
+      if (!remoteBackShielded()) return;
+      if (state.route === 'remote-duell' && e.target.closest('#remote-duell-back')) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      if (state.route === 'live-duell' && e.target.closest('#live-duell-back')) {
+        e.preventDefault();
+        e.stopPropagation();
       }
     },
     true
