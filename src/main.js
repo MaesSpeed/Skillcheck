@@ -50,6 +50,7 @@ import {
   updateNameSheetBusy,
   updateNameSheetError,
 } from './ui/nameSheet.js';
+import { createAccountFlow } from './ui/accountFlow.js';
 import {
   loadDuellSetup,
   saveDuellSetup,
@@ -203,6 +204,9 @@ const state = {
   liveIncomingInvite: null,
   livePresenceHandle: null,
   liveInviteSub: null,
+  accountAuth: { connected: false, email: null, isAnonymous: true, userId: null },
+  accountSheet: null,
+  accountProfileMmr: null,
 };
 
 function navigate(route, opts = {}) {
@@ -525,6 +529,7 @@ function renderSpielmodus() {
   const onlineDisabled = state.remoteOnlineBusy ? ' disabled aria-busy="true"' : '';
   return `
     <div class="screen spielmodus-screen" data-screen="spielmodus">
+      ${accountFlow.spielmodusAccountButtonHtml()}
       <h1 class="spielmodus-title">Spielmodus</h1>
       <div class="spielmodus-cards">
         <button type="button" class="mode-card mode-card--active" id="card-allgemein" data-testid="card-allgemein">
@@ -968,6 +973,24 @@ const liveRun = createLiveDuellRun({
   showAppToast,
   enterVersus: (json) => liveHub.enterVersus(json),
   detachHubSubscription: () => liveHub.detachDuelSubscription(),
+});
+
+const accountFlow = createAccountFlow({
+  state,
+  app,
+  supabase,
+  loadRemotePlayer,
+  saveRemotePlayer,
+  showAppToast,
+  normalizePlayerName,
+  NAME_LEN_MSG,
+  isRemoteConnError,
+  REMOTE_CONN_MSG,
+  REMOTE_FAIL_MSG,
+  remoteHub,
+  refreshRemoteMenuBadge,
+  ensureLiveBootServices,
+  render,
 });
 
 function pendingDuelIdForHub() {
@@ -4614,6 +4637,11 @@ function initDelegatedBindings() {
       }
 
       if (state.route === 'spielmodus') {
+        const accountBtn = e.target.closest('#account-fab');
+        if (accountBtn) {
+          void accountFlow.openSheet();
+          return;
+        }
         const allgemein = e.target.closest('#card-allgemein');
         if (allgemein) {
           ripple(allgemein, e);
@@ -4715,6 +4743,7 @@ window.__skillcheck = {
   DUELL_TIE_THRESHOLD_MS,
   startOnlineDuell,
   openNameSheet,
+  openAccountSheet: () => accountFlow.openSheet(),
   createRemoteDuellRun,
   onRemoteDuellPointerDown,
   beginRemoteDuellGo,
@@ -4780,5 +4809,6 @@ document.addEventListener('visibilitychange', () => {
 initDelegatedBindings();
 render();
   if (state.route === 'spielmodus') void refreshRemoteMenuBadge();
+  void accountFlow.refreshAccountAuth();
   void ensureLiveBootServices();
   if (!new URLSearchParams(location.search).has('screenshot')) registerSW();
