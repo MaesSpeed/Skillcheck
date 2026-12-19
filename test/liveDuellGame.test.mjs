@@ -20,7 +20,10 @@ import {
   reduceLiveGameState,
   shouldAutoTimeout,
   winnerHighlightSide,
+  buildLiveSpielRenderKey,
+  createLiveGameViewModel,
 } from '../src/lib/liveDuellGame.js';
+import { createLiveDuellRun } from '../src/games/liveDuellRun.js';
 import { resolveLiveRound, LIVE_DUEL_ROUNDS } from '../src/lib/liveDuellRules.js';
 import { prepareLiveRoundForDisplay } from '../src/lib/liveDuellClient.js';
 
@@ -144,5 +147,85 @@ record(
     roundsComplete: 0,
   }) === 'countdown'
 );
+
+const baseView = createLiveGameViewModel();
+record(
+  'render key stable when unchanged',
+  buildLiveSpielRenderKey(baseView) === buildLiveSpielRenderKey({ ...baseView })
+);
+record(
+  'render key changes on phase',
+  buildLiveSpielRenderKey(baseView) !== buildLiveSpielRenderKey({ ...baseView, phase: 'signal' })
+);
+
+const afterOwn = reduceLiveGameState(baseView, {
+  type: 'OWN_RESULT',
+  side: 'creator',
+  label: '312 ms',
+  card: { label: '312 ms', hidden: false, outcome: 'valid', ms: 312 },
+});
+record('OWN_RESULT locks center result ball', afterOwn.centerMode === 'result' && afterOwn.centerText === '312 ms');
+
+const afterFreeze = reduceLiveGameState(afterOwn, { type: 'FREEZE', winnerSide: 'creator' });
+record(
+  'FREEZE keeps result center',
+  afterFreeze.centerMode === 'result' && afterFreeze.signalActive === false
+);
+
+let renderCalls = 0;
+const tickState = { liveDuel: { run: null } };
+const tickRun = createLiveDuellRun({
+  state: tickState,
+  render: () => {
+    renderCalls += 1;
+  },
+  navigate: () => {},
+  loadRemotePlayer: () => 'Dom',
+  armUiClickShield: () => {},
+  showAppToast: () => {},
+  now: () => 1_700_000_000_000,
+  perfNow: () => 5000,
+});
+
+const stableView = {
+  ...createLiveGameViewModel(),
+  phase: 'wait',
+  roundNo: 2,
+  centerMode: 'wait',
+  centerText: 'Warte …',
+};
+tickState.liveDuel.run = {
+  mySide: 'creator',
+  roundNo: 2,
+  offsetMs: 0,
+  startedAtMs: 1_699_000_000_000,
+  signalAtServerMs: 1_700_100_000_000,
+  freezeUntilServerMs: null,
+  dustUntilServerMs: null,
+  countdownStartedAtServerMs: null,
+  freezeScheduled: false,
+  ownSubmitted: false,
+  falseStartLocal: false,
+  waits: [800, 800, 800, 800, 800],
+  roundsByNo: new Map(),
+  pendingFinishJson: null,
+  view: stableView,
+  _timeouts: [],
+  lastRenderKey: '',
+  disconnect: null,
+};
+
+renderCalls = 0;
+tickRun._requestRender(tickState.liveDuel.run);
+const afterOne = renderCalls;
+tickRun._requestRender(tickState.liveDuel.run);
+record('requestRender skips duplicate DOM updates', afterOne === 1 && renderCalls === afterOne);
+
+renderCalls = 0;
+tickState.liveDuel.run.lastRenderKey = '';
+tickRun._tick();
+const ticksFirst = renderCalls;
+tickRun._tick();
+record('tick without view change skips second render', ticksFirst >= 1 && renderCalls === ticksFirst);
 
 console.log('liveDuellGame tests passed');

@@ -240,13 +240,21 @@ export function renderLiveDuellSpiel(view, opts = {}) {
 
   let centerCls = 'live-spiel-center';
   let centerInner = `<p class="live-spiel-center__wait">${escapeHtml(view.centerText || 'Warte …')}</p>`;
+  const showResultBall =
+    (view.centerMode === 'result' || view.phase === 'freeze' || view.phase === 'dust') &&
+    view.centerText &&
+    view.centerText !== 'Warte …';
+
   if (view.phase === 'countdown' && view.countdownLabel) {
     centerCls += ' live-spiel-center--countdown';
     centerInner = `<p class="live-spiel-center__count" data-testid="live-countdown">${escapeHtml(view.countdownLabel)}</p>`;
+  } else if (showResultBall) {
+    centerCls += ' live-spiel-center--signal live-spiel-center--locked';
+    centerInner = `<div class="live-spiel-signal live-spiel-signal--locked" data-testid="live-signal-result"><span class="live-spiel-signal__ms">${escapeHtml(view.centerText)}</span></div>`;
   } else if (view.signalActive || view.centerMode === 'signal') {
     centerCls += ' live-spiel-center--signal';
     centerInner = '<div class="live-spiel-signal" data-testid="live-signal"></div>';
-  } else if (view.centerMode === 'signal' || (view.centerText && /\d+\s*ms/.test(view.centerText))) {
+  } else if (view.centerText && view.centerText !== 'Warte …') {
     centerCls += ' live-spiel-center--time';
     centerInner = `<p class="live-spiel-center__ms">${escapeHtml(view.centerText)}</p>`;
   }
@@ -274,10 +282,11 @@ export function renderLiveDuellSpiel(view, opts = {}) {
 
   return `
     <div class="screen live-spiel-screen" data-screen="live-duell-spiel" data-testid="live-spiel-screen" style="touch-action:manipulation">
-      <header class="live-spiel-top">
+      <header class="live-spiel-head" data-testid="live-spiel-head">
         <button type="button" class="icon-btn live-spiel-close" id="close-game" data-testid="close-game" aria-label="Aufgeben">×</button>
+        <div class="live-spiel-pips" aria-hidden="true" data-testid="live-round-pips">${pipMarkup(view.pips, creatorColor, opponentColor)}</div>
+        <span class="live-spiel-head__balance" aria-hidden="true"></span>
       </header>
-      <div class="live-spiel-pips" aria-hidden="true" data-testid="live-round-pips">${pipMarkup(view.pips, creatorColor, opponentColor)}</div>
       <div class="live-spiel-scoreboard" data-testid="live-scoreboard">
         <div class="live-spiel-player live-spiel-player--creator" style="--player-color:${escapeAttr(creatorColor)}">
           <span class="live-spiel-player__avatar" aria-hidden="true">${escapeHtml(cInit)}</span>

@@ -30,6 +30,7 @@ import {
   toServerMs,
   winnerHighlightSide,
   buildLiveRoundPips,
+  buildLiveSpielRenderKey,
   dustKindForSide,
 } from '../lib/liveDuellGame.js';
 import { LIVE_DUEL_ROUNDS } from '../lib/liveDuellRules.js';
@@ -73,6 +74,36 @@ export function createLiveDuellRun(ctx) {
   function setRun(run) {
     if (!ctx.state.liveDuel) return;
     ctx.state.liveDuel.run = run;
+  }
+
+  function requestRender(run) {
+    if (!run) {
+      ctx.render();
+      return;
+    }
+    const key = buildLiveSpielRenderKey(run.view);
+    if (key === run.lastRenderKey) return;
+    run.lastRenderKey = key;
+    ctx.render();
+  }
+
+  function syncScoresFromDuelRow(row, run = getRun()) {
+    if (!run || !row) return;
+    if (row.creator_score != null) run.view.creatorScore = Number(row.creator_score) || 0;
+    if (row.opponent_score != null) run.view.opponentScore = Number(row.opponent_score) || 0;
+  }
+
+  function isTransitionBlockingFinish(run) {
+    if (!run) return false;
+    const r5 = run.roundNo >= LIVE_DUEL_ROUNDS || (run.pendingResolvedRound ?? 0) >= LIVE_DUEL_ROUNDS;
+    if (!r5) return false;
+    return (
+      run.freezeScheduled ||
+      run.view.phase === 'freeze' ||
+      run.view.phase === 'dust' ||
+      run.freezeUntilServerMs != null ||
+      run.dustUntilServerMs != null
+    );
   }
 
   function cleanup() {
@@ -132,7 +163,7 @@ export function createLiveDuellRun(ctx) {
     }
     mergeOpponentDisplay(disp);
     run.view.pips = buildLiveRoundPips([...run.roundsByNo.values()], run.roundNo);
-    ctx.render();
+    requestRender(run);
   }
 
   function mergeOpponentDisplay(roundRow) {
@@ -190,7 +221,12 @@ export function createLiveDuellRun(ctx) {
     }
     run.view.pips = buildLiveRoundPips(rounds, run.roundNo);
     if (json.duel.status === 'finished') {
-      finishToErgebnis(json);
+      const reason = json.duel.finish_reason;
+      if (reason === 'forfeit' || reason === 'disconnect' || !isTransitionBlockingFinish(run)) {
+        finishToErgebnis(json);
+      } else {
+        run.pendingFinishJson = json;
+      }
     }
   }
 
@@ -265,9 +301,13 @@ export function createLiveDuellRun(ctx) {
       pendingResolvedRound: null,
       opponentLeaveName,
       view,
+      lastRenderKey: '',
+      pendingFinishJson: null,
       _timeouts: [],
       _testFast: false,
     };
+
+    run.view.roundNo = 1;
 
     run.countdownStartedAtServerMs =
       startedAtMs + LIVE_VERSUS_HOLD_MS + (run._testFast ? 0 : 80);
@@ -279,15 +319,38 @@ export function createLiveDuellRun(ctx) {
     duelSub?.unsubscribe();
     duelSub = subscribeLiveDuel(ld.duelId, {
       onDuelChange: (row) => {
-        if (row.status === 'finished') {
-          void getLiveDuelState(ld.duelId).then(finishToErgebnis).catch(() => {});
-        }
+        const activeRun = getRun();
+        syncScoresFromDuelRow(row, activeRun);
         if (ctx.state.liveDuel?.stateJson?.duel) {
           ctx.state.liveDuel.stateJson.duel = { ...ctx.state.liveDuel.stateJson.duel, ...row };
         }
         const oppSeen =
-          view.mySide === 'creator' ? row.opponent_last_seen_at : row.creator_last_seen_at;
+          activeRun?.mySide === 'creator'
+            ? row.opponent_last_seen_at
+            : row.creator_last_seen_at;
         disconnect.setOpponentLastSeen(oppSeen);
+        if (row.status === 'finished') {
+          void getLiveDuelState(ld.duelId)
+            .then((json) => {
+              ctx.state.liveDuel.stateJson = json;
+              syncScoresFromDuelRow(json?.duel, getRun());
+              const reason = json?.duel?.finish_reason ?? row.finish_reason;
+              const r = getRun();
+              if (reason === 'forfeit' || reason === 'disconnect') {
+                finishToErgebnis(json);
+                return;
+              }
+              if (r && isTransitionBlockingFinish(r)) {
+                r.pendingFinishJson = json;
+                requestRender(r);
+                return;
+              }
+              finishToErgebnis(json);
+            })
+            .catch(() => {});
+        } else if (activeRun) {
+          requestRender(activeRun);
+        }
       },
       onRoundChange: (row) => applyRoundRow(row),
     });
@@ -370,8 +433,9 @@ export function createLiveDuellRun(ctx) {
       countdownStartedAtServerMs: run.countdownStartedAtServerMs,
       roundsComplete: run.roundsByNo.size,
     });
+    run.view.roundNo = run.roundNo;
 
-    ctx.render();
+    requestRender(run);
   }
 
   function scheduleSignalTimeout() {
@@ -440,10 +504,11 @@ export function createLiveDuellRun(ctx) {
     run.view = reduceLiveGameState(run.view, { type: 'FREEZE', winnerSide: row.winner_side });
     run.view.creatorScore = Number(ctx.state.liveDuel?.stateJson?.duel?.creator_score) || run.view.creatorScore;
     run.view.opponentScore = Number(ctx.state.liveDuel?.stateJson?.duel?.opponent_score) || run.view.opponentScore;
+    requestRender(run);
 
     schedule(run, () => {
       run.view = reduceLiveGameState(run.view, { type: 'DUST', winnerSide: row.winner_side });
-      ctx.render();
+      requestRender(run);
     }, run._testFast ? 1 : LIVE_ROUND_FREEZE_MS);
   }
 
@@ -460,9 +525,17 @@ export function createLiveDuellRun(ctx) {
     const resolvedAtMs = row?.resolved_at ? Date.parse(row.resolved_at) : toServerMs(now(), run.offsetMs);
 
     if (resolvedNo >= LIVE_DUEL_ROUNDS) {
+      const pending = run.pendingFinishJson;
+      if (pending) {
+        finishToErgebnis(pending);
+        return;
+      }
       void syncState().then(() => {
-        if (ctx.state.liveDuel?.stateJson?.duel?.status === 'finished') {
-          finishToErgebnis(ctx.state.liveDuel.stateJson);
+        const json = ctx.state.liveDuel?.stateJson;
+        const r = getRun();
+        if (json?.duel?.status === 'finished') {
+          if (r) r.pendingFinishJson = json;
+          finishToErgebnis(json);
         }
       });
       return;
@@ -481,7 +554,7 @@ export function createLiveDuellRun(ctx) {
     run.view = reduceLiveGameState(run.view, { type: 'WAIT' });
     run.view.pips = buildLiveRoundPips([...run.roundsByNo.values()], run.roundNo);
     run.view.roundNo = run.roundNo;
-    ctx.render();
+    requestRender(run);
   }
 
   function onPointerDown() {
@@ -515,7 +588,7 @@ export function createLiveDuellRun(ctx) {
     const run = getRun();
     if (!run) return;
     run.view = reduceLiveGameState(run.view, { type: 'LEAVE_SHEET', open: true });
-    ctx.render();
+    requestRender(run);
   }
 
   function closeLeaveSheet() {
@@ -523,7 +596,7 @@ export function createLiveDuellRun(ctx) {
     if (!run) return;
     run.view = reduceLiveGameState(run.view, { type: 'LEAVE_SHEET', open: false });
     ctx.armUiClickShield(320);
-    ctx.render();
+    requestRender(run);
   }
 
   async function confirmForfeit() {
@@ -569,6 +642,10 @@ export function createLiveDuellRun(ctx) {
     syncState,
     /** @internal */
     _getRun: getRun,
+    /** @internal Tests: ein Tick ohne Render-Mock */
+    _tick: tick,
+    /** @internal */
+    _requestRender: requestRender,
   };
 }
 

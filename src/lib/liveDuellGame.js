@@ -206,7 +206,39 @@ export function createLiveGameViewModel() {
     leaveSheetOpen: false,
     signalActive: false,
     disconnectRemainingMs: null,
+    roundNo: 1,
   };
+}
+
+/** Kompakter Schlüssel für bedingtes Re-Rendering des Live-Spielscreens. */
+export function buildLiveSpielRenderKey(view) {
+  if (!view) return '';
+  const disconnectSec =
+    view.disconnectRemainingMs != null ? Math.ceil(view.disconnectRemainingMs / 1000) : '';
+  const pipKey = (view.pips || []).map((p) => p.state).join('');
+  const cr = view.creatorResult || {};
+  const or = view.opponentResult || {};
+  return [
+    view.phase,
+    view.roundNo ?? 0,
+    view.countdownLabel ?? '',
+    view.centerMode ?? '',
+    view.centerText ?? '',
+    view.signalActive ? 1 : 0,
+    view.creatorScore ?? 0,
+    view.opponentScore ?? 0,
+    view.leaveSheetOpen ? 1 : 0,
+    view.highlightSide ?? '',
+    view.winnerSide ?? '',
+    view.dust?.creator ?? '',
+    view.dust?.opponent ?? '',
+    cr.label ?? '',
+    cr.hidden ? 1 : 0,
+    or.label ?? '',
+    or.hidden ? 1 : 0,
+    pipKey,
+    disconnectSec,
+  ].join('|');
 }
 
 /**
@@ -243,7 +275,9 @@ export function reduceLiveGameState(state, action) {
       s.signalActive = true;
       return s;
     case 'OWN_RESULT':
+      s.centerMode = 'result';
       s.centerText = action.label;
+      s.signalActive = false;
       if (action.side === 'creator') s.creatorResult = { ...s.creatorResult, ...action.card };
       else s.opponentResult = { ...s.opponentResult, ...action.card };
       return s;
@@ -266,6 +300,9 @@ export function reduceLiveGameState(state, action) {
       s.winnerSide = action.winnerSide ?? null;
       s.highlightSide = winnerHighlightSide(action.winnerSide);
       s.signalActive = false;
+      if (s.centerMode === 'signal' || !s.centerText) {
+        s.centerMode = 'result';
+      }
       return s;
     case 'DUST':
       s.phase = 'dust';
