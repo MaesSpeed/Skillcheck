@@ -3,11 +3,16 @@ import {
   forfeitLiveDuel,
   getLiveDuelState,
   prepareLiveRoundForDisplay,
+  requestLiveRematch,
   submitLiveRound,
   subscribeLiveDuel,
   LiveDisconnectTracker,
   mapLiveDuellRpcError,
 } from '../lib/liveDuellClient.js';
+import {
+  buildLiveEndscreenView,
+  toggleLiveEndscreenRound,
+} from '../lib/liveDuellEndscreen.js';
 import {
   computeFirstSignalAtServerMs,
   computeNextSignalAtServerMs,
@@ -39,7 +44,7 @@ import {
   LIVE_VS_CREATOR_COLOR,
   LIVE_VS_OPPONENT_COLOR,
 } from '../lib/liveDuellDisplay.js';
-import { renderLiveDuellSpiel, renderLiveDuellErgebnisPlaceholder } from './liveDuellScreens.js';
+import { renderLiveDuellSpiel, renderLiveDuellErgebnis } from './liveDuellScreens.js';
 
 export const LIVE_LEAVE_SHEET_OPEN_GUARD_MS = 300;
 
@@ -57,6 +62,8 @@ export function leaveScrimCloseAllowed(openedAtMs, nowMs, guardMs = LIVE_LEAVE_S
  *   loadRemotePlayer: () => string | null,
  *   armUiClickShield: (ms?: number) => void,
  *   showAppToast: (msg: string, pos?: string) => void,
+ *   enterVersus?: (stateJson: Record<string, unknown>) => void,
+ *   detachHubSubscription?: () => void,
  *   now?: () => number,
  *   perfNow?: () => number,
  *   setTimeout?: typeof setTimeout,
@@ -73,6 +80,9 @@ export function createLiveDuellRun(ctx) {
   let tickTimer = null;
   /** @type {ReturnType<typeof subscribeLiveDuel> | null} */
   let duelSub = null;
+  /** @type {ReturnType<typeof subscribeLiveDuel> | null} */
+  let ergebnisSub = null;
+  let rematchBusy = false;
   const disconnect = new LiveDisconnectTracker({ now });
 
   function getRun() {
@@ -114,6 +124,16 @@ export function createLiveDuellRun(ctx) {
     );
   }
 
+  function cleanupErgebnis() {
+    ergebnisSub?.unsubscribe();
+    ergebnisSub = null;
+    rematchBusy = false;
+    if (ctx.state.liveDuel) {
+      ctx.state.liveDuel.endscreenSelectedRound = null;
+      ctx.state.liveDuel.rematchWait = null;
+    }
+  }
+
   function cleanup() {
     if (tickTimer) clearInterval(tickTimer);
     tickTimer = null;
@@ -152,9 +172,139 @@ export function createLiveDuellRun(ctx) {
     });
   }
 
-  function renderErgebnis() {
+  function endscreenView() {
     const json = ctx.state.liveDuel?.stateJson;
-    return renderLiveDuellErgebnisPlaceholder(json);
+    const selected = ctx.state.liveDuel?.endscreenSelectedRound ?? null;
+    return buildLiveEndscreenView(json, ctx.loadRemotePlayer() || 'Spieler', {
+      selectedRoundNo: selected,
+    });
+  }
+
+  function renderErgebnis() {
+    const view = endscreenView();
+    const wait = ctx.state.liveDuel?.rematchWait;
+    return renderLiveDuellErgebnis(view, {
+      rematchBusy,
+      rematchWaiting: Boolean(wait?.rematchDuelId),
+      rematchOpponentName: wait?.opponentName || view.opponentName,
+    });
+  }
+
+  function attachErgebnisSubscription(rematchDuelId) {
+    ergebnisSub?.unsubscribe();
+    if (!rematchDuelId) {
+      ergebnisSub = null;
+      return;
+    }
+    ergebnisSub = subscribeLiveDuel(rematchDuelId, {
+      onDuelChange: (row) => {
+        const status = String(row.status || '');
+        if (status === 'active' || status === 'versus') {
+          void getLiveDuelState(rematchDuelId)
+            .then((json) => activateRematchVersus(json))
+            .catch(() => {});
+        } else if (status === 'cancelled' || status === 'expired') {
+          if (ctx.state.liveDuel?.rematchWait?.rematchDuelId === rematchDuelId) {
+            ctx.state.liveDuel.rematchWait = null;
+            ctx.showAppToast('Revanche abgebrochen');
+            ctx.render();
+          }
+        }
+      },
+      onStatusChange: () => {},
+    });
+  }
+
+  function activateRematchVersus(json) {
+    if (!json?.duel?.id) return;
+    cleanupErgebnis();
+    ctx.armUiClickShield(360);
+    ctx.detachHubSubscription?.();
+    ctx.enterVersus?.(json);
+  }
+
+  async function beginRematchWait(rematchDuelId, opponentName) {
+    ctx.state.liveDuel.rematchWait = { rematchDuelId, opponentName };
+    attachErgebnisSubscription(rematchDuelId);
+    ctx.render();
+  }
+
+  async function requestRematch() {
+    const finishedId = ctx.state.liveDuel?.duelId;
+    if (!finishedId || rematchBusy || ctx.state.liveDuel?.rematchWait) return;
+    rematchBusy = true;
+    ctx.render();
+    try {
+      const row = await requestLiveRematch(finishedId);
+      if (!row?.id) throw new Error('Revanche fehlgeschlagen');
+      const status = String(row.status || '');
+      if (status === 'active' || status === 'versus') {
+        const json = await getLiveDuelState(row.id);
+        activateRematchVersus(json);
+        return;
+      }
+      const opp = endscreenView().opponentName || 'Gegner';
+      await beginRematchWait(row.id, opp);
+    } catch (e) {
+      ctx.showAppToast(mapLiveDuellRpcError(e));
+    } finally {
+      rematchBusy = false;
+      ctx.render();
+    }
+  }
+
+  async function cancelRematchWait() {
+    const wait = ctx.state.liveDuel?.rematchWait;
+    if (!wait?.rematchDuelId || rematchBusy) return;
+    rematchBusy = true;
+    ctx.render();
+    try {
+      await forfeitLiveDuel(wait.rematchDuelId);
+    } catch {
+      /* local cleanup anyway */
+    } finally {
+      cleanupErgebnis();
+      rematchBusy = false;
+      ctx.armUiClickShield(320);
+      ctx.render();
+    }
+  }
+
+  function leaveErgebnis() {
+    cleanupErgebnis();
+    ctx.state.liveDuel = null;
+    ctx.detachHubSubscription?.();
+    ctx.armUiClickShield(400);
+    ctx.navigate('live-duell');
+  }
+
+  function startErgebnis() {
+    const json = ctx.state.liveDuel?.stateJson;
+    const rematchId = json?.duel?.rematch_duel_id;
+    const wait = ctx.state.liveDuel?.rematchWait;
+    if (wait?.rematchDuelId) attachErgebnisSubscription(wait.rematchDuelId);
+    else if (rematchId) {
+      void getLiveDuelState(rematchId)
+        .then((rematchJson) => {
+          const st = rematchJson?.duel?.status;
+          if (st === 'active' || st === 'versus') activateRematchVersus(rematchJson);
+          else if (st === 'invited') {
+            const opp = endscreenView().opponentName || 'Gegner';
+            void beginRematchWait(rematchId, opp);
+          }
+        })
+        .catch(() => {});
+    }
+  }
+
+  function toggleEndscreenRound(roundNo) {
+    const next = toggleLiveEndscreenRound(
+      ctx.state.liveDuel?.endscreenSelectedRound ?? null,
+      roundNo
+    );
+    if (!ctx.state.liveDuel) return;
+    ctx.state.liveDuel.endscreenSelectedRound = next;
+    ctx.render();
   }
 
   function applyRoundRow(row) {
@@ -639,16 +789,26 @@ export function createLiveDuellRun(ctx) {
     root.querySelector('#live-spiel-continue')?.addEventListener('click', () => closeLeaveSheet());
     root.querySelector('#live-spiel-forfeit')?.addEventListener('click', () => void confirmForfeit());
     root.querySelector('#live-spiel-leave-scrim')?.addEventListener('click', () => closeLeaveSheet());
-    root.querySelector('#live-ergebnis-back')?.addEventListener('click', () => {
-      ctx.armUiClickShield(400);
-      ctx.state.liveDuel = null;
-      ctx.navigate('live-duell');
+  }
+
+  function bindErgebnis(root) {
+    root.querySelector('#live-ergebnis-back')?.addEventListener('click', () => leaveErgebnis());
+    root.querySelector('#live-ergebnis-close')?.addEventListener('click', () => leaveErgebnis());
+    root.querySelector('#live-ergebnis-rematch')?.addEventListener('click', () => void requestRematch());
+    root.querySelector('#live-rematch-cancel')?.addEventListener('click', () => void cancelRematchWait());
+    root.querySelectorAll('[data-live-round-bubble]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const no = Number(btn.getAttribute('data-live-round-bubble'));
+        toggleEndscreenRound(no);
+      });
     });
   }
 
   return {
     start,
+    startErgebnis,
     cleanup,
+    cleanupErgebnis,
     renderPlay,
     renderErgebnis,
     viewModel,
@@ -658,6 +818,9 @@ export function createLiveDuellRun(ctx) {
     closeLeaveSheetFromScrim,
     confirmForfeit,
     bind,
+    bindErgebnis,
+    leaveErgebnis,
+    requestRematch,
     syncState,
     /** @internal */
     _getRun: getRun,

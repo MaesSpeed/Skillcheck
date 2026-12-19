@@ -5,6 +5,7 @@ import {
   normalizeLiveCodeInput,
 } from '../lib/liveDuellDisplay.js';
 
+
 function escapeHtml(s) {
   return String(s)
     .replace(/&/g, '&amp;')
@@ -322,18 +323,128 @@ export function renderLiveDuellSpiel(view, opts = {}) {
     </div>`;
 }
 
-export function renderLiveDuellErgebnisPlaceholder(stateJson) {
-  const duel = stateJson?.duel;
-  const c = Number(duel?.creator_score) || 0;
-  const o = Number(duel?.opponent_score) || 0;
+function mmrLineHtml(mmr, color) {
+  const toneCls =
+    mmr.deltaTone === 'pos'
+      ? ' live-ergebnis-mmr__delta--pos'
+      : mmr.deltaTone === 'neg'
+        ? ' live-ergebnis-mmr__delta--neg'
+        : '';
+  return `<span class="live-ergebnis-mmr" style="color:${escapeHtml(color)}"><span class="live-ergebnis-mmr__value">${escapeHtml(mmr.mmrText)}</span> <span class="live-ergebnis-mmr__delta${toneCls}">${escapeHtml(mmr.deltaText)}</span></span>`;
+}
+
+function bubbleMarkup(bubbles, selectedNo) {
+  return bubbles
+    .map((b) => {
+      const tone = b.tone;
+      const selected = selectedNo === b.no ? ' live-ergebnis-bubble--selected' : '';
+      const aria = selectedNo === b.no ? 'true' : 'false';
+      return `<button type="button" class="live-ergebnis-bubble live-ergebnis-bubble--${tone}${selected}" data-live-round-bubble="${b.no}" data-testid="live-result-bubble-${b.no}" aria-pressed="${aria}" aria-label="Runde ${b.no}">${b.no}</button>`;
+    })
+    .join('');
+}
+
+function roundDetailHtml(detail) {
+  if (!detail) return '';
+  const pointCls =
+    detail.pointTone === 'creator'
+      ? 'live-ergebnis-detail__point--creator'
+      : detail.pointTone === 'opponent'
+        ? 'live-ergebnis-detail__point--opponent'
+        : '';
+  const cWin = detail.creatorWin ? ' live-ergebnis-detail__time--win' : '';
+  const oWin = detail.opponentWin ? ' live-ergebnis-detail__time--win-opp' : '';
+  const point = detail.pointLabel
+    ? `<span class="live-ergebnis-detail__point ${pointCls}">${escapeHtml(detail.pointLabel)}</span>`
+    : '';
+  const delta = detail.deltaLabel
+    ? `<span class="live-ergebnis-detail__delta">${escapeHtml(detail.deltaLabel)}</span>`
+    : '';
   return `
-    <div class="screen live-ergebnis-screen" data-screen="live-duell-ergebnis" data-testid="live-ergebnis-placeholder">
-      <header class="nav-header">
-        <button type="button" class="nav-back" id="live-ergebnis-back" data-testid="live-ergebnis-back">&lt; LIVE-DUELL</button>
+    <div class="live-ergebnis-detail" data-testid="live-result-round-detail">
+      <div class="live-ergebnis-detail__head">
+        <span class="live-ergebnis-detail__title">RUNDE ${detail.roundNo}</span>
+        ${point}
+      </div>
+      <div class="live-ergebnis-detail__times">
+        <span class="live-ergebnis-detail__time${cWin}">${escapeHtml(detail.creatorLabel)}</span>
+        ${delta}
+        <span class="live-ergebnis-detail__time${oWin}">${escapeHtml(detail.opponentLabel)}</span>
+      </div>
+      <div class="live-ergebnis-detail__names">
+        <span>${escapeHtml(detail.creatorName)}</span>
+        <span>${escapeHtml(detail.opponentName)}</span>
+      </div>
+    </div>`;
+}
+
+/**
+ * @param {ReturnType<typeof import('../lib/liveDuellEndscreen.js').buildLiveEndscreenView>} view
+ * @param {{ rematchBusy?: boolean, rematchWaiting?: boolean, rematchOpponentName?: string }} [opts]
+ */
+export function renderLiveDuellErgebnis(view, opts = {}) {
+  if (!view) {
+    return `<div class="screen live-ergebnis-screen" data-screen="live-duell-ergebnis" data-testid="live-ergebnis-screen"><p class="live-ergebnis-loading">Laden …</p></div>`;
+  }
+  const c = view.creator;
+  const o = view.opponent;
+  const sub = view.subtitle
+    ? `<p class="live-ergebnis-subtitle" data-testid="live-ergebnis-subtitle">${escapeHtml(view.subtitle)}</p>`
+    : '';
+
+  const waitBlock =
+    opts.rematchWaiting && opts.rematchOpponentName
+      ? `<div class="live-ergebnis-wait" data-testid="live-rematch-wait">
+          <p class="live-ergebnis-wait__text">Warte auf ${escapeHtml(opts.rematchOpponentName)} …</p>
+          <button type="button" class="btn-link" id="live-rematch-cancel" data-testid="live-rematch-cancel">Abbrechen</button>
+        </div>`
+      : '';
+
+  const rematchBusy = opts.rematchBusy ? ' disabled aria-busy="true"' : '';
+  const rematchDis = opts.rematchBusy || opts.rematchWaiting ? ' disabled' : '';
+
+  const statRow = (label, creatorVal, opponentVal) => `
+    <div class="live-ergebnis-stat-row" data-testid="live-ergebnis-stat-${label === 'Schnellste Zeit' ? 'fastest' : 'avg'}">
+      <span class="live-ergebnis-stat-row__v" style="color:${escapeHtml(c.color)}">${escapeHtml(creatorVal)}</span>
+      <span class="live-ergebnis-stat-row__label">${escapeHtml(label)}</span>
+      <span class="live-ergebnis-stat-row__v" style="color:${escapeHtml(o.color)}">${escapeHtml(opponentVal)}</span>
+    </div>`;
+
+  return `
+    <div class="screen live-ergebnis-screen" data-screen="live-duell-ergebnis" data-testid="live-ergebnis-screen">
+      <header class="live-ergebnis-top">
+        <button type="button" class="icon-btn live-ergebnis-close" id="live-ergebnis-close" data-testid="live-ergebnis-close" aria-label="Schließen">×</button>
       </header>
-      <h1 class="screen-title">Duell beendet</h1>
-      <p class="live-ergebnis-placeholder__score" data-testid="live-ergebnis-score">${c} : ${o}</p>
-      <p class="live-ergebnis-placeholder__sub">Endergebnis wird in Paket L4 ausgebaut.</p>
+      <div class="live-ergebnis-scroll">
+        <h1 class="live-ergebnis-title" data-testid="live-ergebnis-title">${escapeHtml(view.title)}</h1>
+        ${sub}
+        <div class="live-ergebnis-scoreboard" data-testid="live-ergebnis-scoreboard">
+          <div class="live-ergebnis-player">
+            <span class="live-ergebnis-player__avatar" style="--player-color:${escapeHtml(c.color)}" aria-hidden="true">${escapeHtml(c.initial)}</span>
+            <span class="live-ergebnis-player__name" style="color:${escapeHtml(c.color)}">${escapeHtml(c.name)}</span>
+            ${mmrLineHtml(c.mmr, c.color)}
+          </div>
+          <div class="live-ergebnis-score" aria-label="Endergebnis">
+            <span class="live-ergebnis-score__n" style="color:${escapeHtml(c.color)}">${c.score}</span>
+            <span class="live-ergebnis-score__sep">:</span>
+            <span class="live-ergebnis-score__n" style="color:${escapeHtml(o.color)}">${o.score}</span>
+          </div>
+          <div class="live-ergebnis-player live-ergebnis-player--opp">
+            <span class="live-ergebnis-player__avatar" style="--player-color:${escapeHtml(o.color)}" aria-hidden="true">${escapeHtml(o.initial)}</span>
+            <span class="live-ergebnis-player__name" style="color:${escapeHtml(o.color)}">${escapeHtml(o.name)}</span>
+            ${mmrLineHtml(o.mmr, o.color)}
+          </div>
+        </div>
+        <div class="live-ergebnis-bubbles" data-testid="live-ergebnis-bubbles">${bubbleMarkup(view.bubbles, view.selectedRoundNo)}</div>
+        ${roundDetailHtml(view.selectedRound)}
+        <div class="live-ergebnis-stats" data-testid="live-ergebnis-stats">
+          ${statRow('Schnellste Zeit', view.stats.fastest.creator, view.stats.fastest.opponent)}
+          ${statRow('Durchschnitt', view.stats.average.creator, view.stats.average.opponent)}
+        </div>
+        ${waitBlock}
+        <button type="button" class="btn-primary live-ergebnis-rematch" id="live-ergebnis-rematch" data-testid="live-ergebnis-rematch"${rematchDis}${rematchBusy}>Revanche</button>
+        <button type="button" class="btn-secondary live-ergebnis-back" id="live-ergebnis-back" data-testid="live-ergebnis-back">Zurück</button>
+      </div>
     </div>`;
 }
 

@@ -92,6 +92,10 @@ export function createLiveDuellHub(ctx) {
     }, VERSUS_HOLD_MS);
   }
 
+  function enterVersus(stateJson) {
+    goVersus(stateJson);
+  }
+
   function goVersus(stateJson) {
     if (!stateJson?.duel?.id) return;
     ensureLiveDuelSession({
@@ -173,14 +177,24 @@ export function createLiveDuellHub(ctx) {
             .catch(() => syncDuelState(duelId));
           return;
         }
-        if (status === 'cancelled' || status === 'expired' || status === 'finished') {
+        if (status === 'finished') {
+          if (
+            state.liveDuel?.duelId === duelId &&
+            (state.route === 'live-duell-spiel' || state.route === 'live-duell-ergebnis')
+          ) {
+            return;
+          }
           if (state.liveDuel?.duelId === duelId) {
-            const msg =
-              status === 'expired'
-                ? 'Einladung abgelaufen'
-                : status === 'finished'
-                  ? 'Duell beendet'
-                  : 'Duell abgebrochen';
+            showAppToast('Duell beendet');
+            clearLiveSession();
+            if (state.route.startsWith('live-duell')) navigate('live-duell');
+            else render();
+          }
+          return;
+        }
+        if (status === 'cancelled' || status === 'expired') {
+          if (state.liveDuel?.duelId === duelId) {
+            const msg = status === 'expired' ? 'Einladung abgelaufen' : 'Duell abgebrochen';
             showAppToast(msg);
             clearLiveSession();
             if (state.route.startsWith('live-duell')) navigate('live-duell');
@@ -513,6 +527,7 @@ export function createLiveDuellHub(ctx) {
     lobbyViewModel,
     bindLobby,
     bindInviteBanner,
+    enterVersus,
     isLobbyBusy: () => lobbyBusy,
   };
 }
