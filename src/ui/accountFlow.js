@@ -4,6 +4,7 @@ import {
   accountButtonHtml,
   mountAccountSheet,
   updateAccountSheet,
+  updateAccountResendButton,
   unmountAccountSheet,
 } from './accountSheet.js';
 
@@ -65,13 +66,19 @@ export function createAccountFlow(ctx) {
     resendTicker = null;
   }
 
+  function patchResendCooldownUi() {
+    if (!sheetRoot || state.accountSheet.phase !== 'otp') return;
+    updateAccountResendButton(sheetRoot, state.accountSheet.resendSec, state.accountSheet.busy);
+  }
+
   function startResendCooldown(sec = OTP_RESEND_COOLDOWN_SEC) {
     state.accountSheet.resendSec = sec;
     stopResendTicker();
+    patchResendCooldownUi();
     resendTicker = setInterval(() => {
       const next = Math.max(0, (state.accountSheet.resendSec || 0) - 1);
       state.accountSheet.resendSec = next;
-      paintSheet();
+      patchResendCooldownUi();
       if (next <= 0) stopResendTicker();
     }, 1000);
   }

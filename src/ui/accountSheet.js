@@ -42,6 +42,21 @@ function otpInputsHtml() {
   }).join('');
 }
 
+/** @param {number} sec */
+export function resendButtonLabel(sec) {
+  const n = Math.max(0, Number(sec) || 0);
+  return n > 0 ? `Erneut senden (${n}s)` : 'Erneut senden';
+}
+
+/** @param {HTMLElement | null | undefined} root @param {number} resendSec @param {boolean} busy */
+export function updateAccountResendButton(root, resendSec = 0, busy = false) {
+  const btn = root?.querySelector?.('[data-account-resend]');
+  if (!btn) return;
+  const sec = Math.max(0, Number(resendSec) || 0);
+  btn.disabled = busy || sec > 0;
+  btn.textContent = resendButtonLabel(sec);
+}
+
 function profileCardHtml({ playerName, mmrLabel, pill, pillClass }) {
   return `<div class="account-sheet__profile">
     <div class="account-sheet__avatar" aria-hidden="true">${esc(initialsFromName(playerName))}</div>
@@ -53,26 +68,25 @@ function profileCardHtml({ playerName, mmrLabel, pill, pillClass }) {
   </div>`;
 }
 
+const ACCOUNT_SHEET_HEAD_INNER = `<div class="sheet-grab" aria-hidden="true"></div>
+      <div class="account-sheet__head">
+        <p class="account-sheet__kicker" id="account-sheet-title">KONTO</p>
+        <button type="button" class="account-sheet__close" data-account-close aria-label="Schließen">×</button>
+      </div>`;
+
 /** @param {Record<string, unknown>} vm */
-export function renderAccountSheetMarkup(vm) {
+function accountSheetLayout(vm) {
   const phase = vm.phase || 'guest';
   const connected = !!vm.connected;
 
   if (phase === 'success') {
-    return `<div class="account-sheet-overlay" id="account-sheet" data-testid="account-sheet">
-      <div class="account-sheet-scrim" data-account-scrim></div>
-      <div class="modal-sheet account-sheet" role="dialog" aria-labelledby="account-sheet-title">
-        <div class="sheet-grab" aria-hidden="true"></div>
-        <div class="account-sheet__head">
-          <p class="account-sheet__kicker" id="account-sheet-title">KONTO</p>
-          <button type="button" class="account-sheet__close" data-account-close aria-label="Schließen">×</button>
-        </div>
-        <div class="account-sheet__body account-sheet__body--success" data-testid="account-success">
+    return {
+      sheetClass: 'modal-sheet account-sheet',
+      bodyHtml: `<div class="account-sheet__body account-sheet__body--success" data-testid="account-success">
           <p class="account-sheet__success-title">${esc(vm.successTitle || 'E-Mail verknüpft!')}</p>
           <p class="account-sheet__success-sub">${esc(vm.successSub || 'Dein Fortschritt ist gesichert.')}</p>
-        </div>
-      </div>
-    </div>`;
+        </div>`,
+    };
   }
 
   const guestBody = () => {
@@ -102,9 +116,9 @@ export function renderAccountSheetMarkup(vm) {
   };
 
   const otpBody = () => {
-    const resendDisabled = vm.busy || (vm.resendSec ?? 0) > 0;
-    const resendLabel =
-      (vm.resendSec ?? 0) > 0 ? `Erneut senden (${vm.resendSec}s)` : 'Erneut senden';
+    const resendSec = vm.resendSec ?? 0;
+    const resendDisabled = vm.busy || resendSec > 0;
+    const resendLabel = resendButtonLabel(resendSec);
     const status = vm.busy ? 'Wird geprüft …' : '6-stelliger Code';
     return `<div class="account-sheet__inset-card account-sheet__inset-card--otp-banner" data-testid="account-otp-banner"><p class="account-sheet__otp-banner">${MAIL_ICON}<span>Code an <strong>${esc(vm.otpEmail || '')}</strong> gesendet · <button type="button" class="account-sheet__link" data-account-back-email>Zurück</button></span></p></div>
     <div class="account-sheet__otp-row" data-testid="account-otp-row">${otpInputsHtml()}</div>
@@ -141,7 +155,7 @@ export function renderAccountSheetMarkup(vm) {
   };
 
   let body = '';
-  let sheetMod = 'account-sheet';
+  let sheetMod = 'modal-sheet account-sheet';
   if (connected) body = connectedBody();
   else if (phase === 'otp') body = otpBody();
   else {
@@ -149,15 +163,30 @@ export function renderAccountSheetMarkup(vm) {
     sheetMod += ' account-sheet--guest-fit';
   }
 
+  return {
+    sheetClass: sheetMod,
+    bodyHtml: `<div class="account-sheet__body">${body}</div>`,
+  };
+}
+
+/** @param {Record<string, unknown>} vm */
+export function modalSheetClassName(vm) {
+  return accountSheetLayout(vm).sheetClass;
+}
+
+/** @param {Record<string, unknown>} vm */
+export function renderModalSheetInner(vm) {
+  const { bodyHtml } = accountSheetLayout(vm);
+  return `${ACCOUNT_SHEET_HEAD_INNER}${bodyHtml}`;
+}
+
+/** @param {Record<string, unknown>} vm */
+export function renderAccountSheetMarkup(vm) {
+  const { sheetClass } = accountSheetLayout(vm);
   return `<div class="account-sheet-overlay" id="account-sheet" data-testid="account-sheet">
     <div class="account-sheet-scrim" data-account-scrim></div>
-    <div class="modal-sheet ${sheetMod}" role="dialog" aria-labelledby="account-sheet-title">
-      <div class="sheet-grab" aria-hidden="true"></div>
-      <div class="account-sheet__head">
-        <p class="account-sheet__kicker" id="account-sheet-title">KONTO</p>
-        <button type="button" class="account-sheet__close" data-account-close aria-label="Schließen">×</button>
-      </div>
-      <div class="account-sheet__body">${body}</div>
+    <div class="${sheetClass}" role="dialog" aria-labelledby="account-sheet-title">
+      ${renderModalSheetInner(vm)}
     </div>
   </div>`;
 }
@@ -183,8 +212,18 @@ export function updateAccountSheet(root, vm, handlers) {
     ? Number(document.activeElement.dataset.otpIdx)
     : -1;
 
-  root.innerHTML = renderAccountSheetMarkup(vm);
-  bindAccountSheet(root, vm, handlers);
+  const overlay = root.querySelector('#account-sheet');
+  const sheet = root.querySelector('.modal-sheet');
+  const mounted = !!(overlay && sheet);
+
+  if (mounted) {
+    sheet.className = modalSheetClassName(vm);
+    sheet.innerHTML = renderModalSheetInner(vm);
+    bindAccountSheet(root, vm, handlers, { skipOverlay: true });
+  } else {
+    root.innerHTML = renderAccountSheetMarkup(vm);
+    bindAccountSheet(root, vm, handlers);
+  }
 
   if (vm.phase === 'otp' && otpFocus >= 0) {
     const cell = root.querySelector(`[data-otp-idx="${otpFocus}"]`);
@@ -202,16 +241,19 @@ export function updateAccountSheet(root, vm, handlers) {
   }
 }
 
-function bindAccountSheet(root, vm, handlers) {
-  let scrimPointer = false;
+/** @param {Record<string, unknown>} vm @param {{ skipOverlay?: boolean }} [opts] */
+function bindAccountSheet(root, vm, handlers, opts = {}) {
+  if (!opts.skipOverlay) {
+    let scrimPointer = false;
 
-  root.querySelector('[data-account-scrim]')?.addEventListener('pointerdown', (e) => {
-    scrimPointer = e.target === e.currentTarget;
-  });
-  root.querySelector('[data-account-scrim]')?.addEventListener('click', (e) => {
-    if (e.target === e.currentTarget && scrimPointer) handlers.onDismiss?.();
-    scrimPointer = false;
-  });
+    root.querySelector('[data-account-scrim]')?.addEventListener('pointerdown', (e) => {
+      scrimPointer = e.target === e.currentTarget;
+    });
+    root.querySelector('[data-account-scrim]')?.addEventListener('click', (e) => {
+      if (e.target === e.currentTarget && scrimPointer) handlers.onDismiss?.();
+      scrimPointer = false;
+    });
+  }
 
   root.querySelector('[data-account-close]')?.addEventListener('click', () => handlers.onDismiss?.());
 
