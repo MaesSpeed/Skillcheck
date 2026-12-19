@@ -123,7 +123,8 @@ import {
 import { createLiveDuellHub } from './games/liveDuellHub.js';
 import { createLiveDuellRun } from './games/liveDuellRun.js';
 import { createGroupRoomHub } from './games/groupRoomHub.js';
-import { renderGroupLivePlayPlaceholder, renderLiveEntrySegment } from './ui/groupLobby.js';
+import { createGroupRoomRun } from './games/groupRoomRun.js';
+import { renderLiveEntrySegment } from './ui/groupLobby.js';
 import { liveDuelIsWaiting } from './lib/liveDuellDisplay.js';
 
 if (new URLSearchParams(location.search).has('screenshot')) {
@@ -246,15 +247,23 @@ function navigate(route, opts = {}) {
     liveRun.cleanupErgebnis();
   }
   if (prevRoute === 'group-live-spiel' && route !== 'group-live-spiel') {
-    groupHub.detachRoomSubscription();
+    groupRun.cleanup();
+  }
+  if (prevRoute === 'group-live-ergebnis' && route !== 'group-live-ergebnis') {
+    groupRun.cleanupErgebnis();
   }
   if (
-    (prevRoute.startsWith('live-duell') || prevRoute === 'group-live-spiel') &&
+    (prevRoute.startsWith('live-duell') ||
+      prevRoute === 'group-live-spiel' ||
+      prevRoute === 'group-live-ergebnis') &&
     !route.startsWith('live-duell') &&
-    route !== 'group-live-spiel'
+    route !== 'group-live-spiel' &&
+    route !== 'group-live-ergebnis'
   ) {
     liveRun.cleanup();
     liveRun.cleanupErgebnis();
+    groupRun.cleanup();
+    groupRun.cleanupErgebnis();
     liveHub.clearLiveSession();
     groupHub.clearGroupSession();
   }
@@ -285,10 +294,16 @@ function navigate(route, opts = {}) {
   }
   if (route === 'group-live-spiel' && prevRoute !== 'group-live-spiel') {
     const groupRoomId = state.groupRoom?.roomId;
+    void groupRun.start();
     if (groupRoomId) {
       groupHub.attachRoomSubscription(groupRoomId);
       void groupHub.syncRoomState(groupRoomId);
     }
+  }
+  if (route === 'group-live-ergebnis' && prevRoute !== 'group-live-ergebnis') {
+    groupRun.startErgebnis();
+    const groupRoomId = state.groupRoom?.roomId;
+    if (groupRoomId) groupHub.attachRoomSubscription(groupRoomId);
   }
   if (route === 'live-duell-spiel' && prevRoute !== 'live-duell-spiel') {
     liveHub.detachDuelSubscription();
@@ -1006,7 +1021,22 @@ const liveRun = createLiveDuellRun({
   detachHubSubscription: () => liveHub.detachDuelSubscription(),
 });
 
-const groupHub = createGroupRoomHub({
+/** @type {ReturnType<typeof createGroupRoomHub>} */
+let groupHub;
+
+const groupRun = createGroupRoomRun({
+  state,
+  render,
+  navigate,
+  supabase,
+  showAppToast,
+  armUiClickShield,
+  get groupHub() {
+    return groupHub;
+  },
+});
+
+groupHub = createGroupRoomHub({
   state,
   supabase,
   render,
@@ -1017,8 +1047,13 @@ const groupHub = createGroupRoomHub({
   armRemoteBackShield,
   armUiClickShield,
   remoteBackShielded,
-  onRoomStarted: (_roomState) => {
-    /* M2: Live-Gruppenspielscreen einhängen */
+  onRoomStarted: () => {},
+  onGameStateSync: (json) => {
+    const run = groupRun.getRun();
+    if (run) groupRun.onStatePushed(json);
+    else if (state.route === 'group-live-ergebnis' && json?.room?.status === 'finished') {
+      state.groupRoom.stateJson = json;
+    }
   },
 });
 
@@ -4375,7 +4410,10 @@ function render() {
       }
       break;
     case 'group-live-spiel':
-      html = renderGroupLivePlayPlaceholder({ roomState: state.groupRoom?.stateJson ?? null });
+      html = groupRun.renderPlay();
+      break;
+    case 'group-live-ergebnis':
+      html = groupRun.renderErgebnis();
       break;
     case 'live-duell-versus':
       html = renderLiveDuellVersus(state.liveDuel?.stateJson, loadRemotePlayer() || 'Spieler');
@@ -4501,7 +4539,10 @@ function render() {
       }
       break;
     case 'group-live-spiel':
-      groupHub.bindPlayPlaceholder(app);
+      groupRun.bind(app);
+      break;
+    case 'group-live-ergebnis':
+      groupRun.bindErgebnis(app);
       break;
     case 'live-duell-spiel':
       liveRun.bind(app);
@@ -4529,7 +4570,9 @@ function initDelegatedBindings() {
     'pointerup',
     (e) => {
       if (
-        (state.route === 'remote-duell-spiel' || state.route === 'live-duell-spiel') &&
+        (state.route === 'remote-duell-spiel' ||
+          state.route === 'live-duell-spiel' ||
+          state.route === 'group-live-spiel') &&
         e.target.closest('#close-game')
       ) {
         e.preventDefault();
@@ -4545,6 +4588,28 @@ function initDelegatedBindings() {
         e.preventDefault();
         e.stopPropagation();
         return;
+      }
+      if (state.route === 'group-live-spiel') {
+        if (e.target.closest('#close-game')) {
+          e.preventDefault();
+          groupRun.openLeaveSheet();
+          return;
+        }
+        if (e.target.closest('#group-spiel-continue')) {
+          e.preventDefault();
+          groupRun.closeLeaveSheet();
+          return;
+        }
+        if (e.target.closest('#group-spiel-leave')) {
+          e.preventDefault();
+          void groupRun.confirmLeave();
+          return;
+        }
+        if (e.target.closest('#group-spiel-leave-scrim')) {
+          e.preventDefault();
+          groupRun.closeLeaveSheetFromScrim();
+          return;
+        }
       }
       if (state.route === 'live-duell-spiel') {
         if (e.target.closest('#close-game')) {
@@ -4585,7 +4650,7 @@ function initDelegatedBindings() {
     'pointerdown',
     (e) => {
       if (e.target.closest('#close-game')) {
-        if (state.route === 'live-duell-spiel') {
+        if (state.route === 'live-duell-spiel' || state.route === 'group-live-spiel') {
           e.stopPropagation();
           return;
         }
@@ -4697,6 +4762,13 @@ function initDelegatedBindings() {
         if (e.target.closest('#close-game')) return;
         e.preventDefault();
         onRemoteDuellPointerDown(state.remoteDuel.run, 1, remoteOnUpdate, remoteRunFinished);
+        return;
+      }
+
+      if (state.route === 'group-live-spiel') {
+        if (e.target.closest('#close-game, .live-leave-sheet, .live-leave-scrim, button')) return;
+        e.preventDefault();
+        groupRun.onPointerDown();
         return;
       }
 
