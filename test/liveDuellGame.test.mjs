@@ -23,7 +23,11 @@ import {
   buildLiveSpielRenderKey,
   createLiveGameViewModel,
 } from '../src/lib/liveDuellGame.js';
-import { createLiveDuellRun } from '../src/games/liveDuellRun.js';
+import {
+  createLiveDuellRun,
+  leaveScrimCloseAllowed,
+  LIVE_LEAVE_SHEET_OPEN_GUARD_MS,
+} from '../src/games/liveDuellRun.js';
 import { resolveLiveRound, LIVE_DUEL_ROUNDS } from '../src/lib/liveDuellRules.js';
 import { prepareLiveRoundForDisplay } from '../src/lib/liveDuellClient.js';
 
@@ -227,5 +231,14 @@ tickRun._tick();
 const ticksFirst = renderCalls;
 tickRun._tick();
 record('tick without view change skips second render', ticksFirst >= 1 && renderCalls === ticksFirst);
+
+record(
+  'leave scrim guard blocks ghost click',
+  leaveScrimCloseAllowed(1000, 1000 + LIVE_LEAVE_SHEET_OPEN_GUARD_MS - 1) === false
+);
+record(
+  'leave scrim guard allows after window',
+  leaveScrimCloseAllowed(1000, 1000 + LIVE_LEAVE_SHEET_OPEN_GUARD_MS) === true
+);
 
 console.log('liveDuellGame tests passed');

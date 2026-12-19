@@ -4441,6 +4441,11 @@ function initDelegatedBindings() {
         return;
       }
       if (state.route === 'live-duell-spiel') {
+        if (e.target.closest('#close-game')) {
+          e.preventDefault();
+          liveRun.openLeaveSheet();
+          return;
+        }
         if (e.target.closest('#live-spiel-continue')) {
           e.preventDefault();
           liveRun.closeLeaveSheet();
@@ -4453,7 +4458,7 @@ function initDelegatedBindings() {
         }
         if (e.target.closest('#live-spiel-leave-scrim')) {
           e.preventDefault();
-          liveRun.closeLeaveSheet();
+          liveRun.closeLeaveSheetFromScrim();
           return;
         }
       }
@@ -4481,11 +4486,11 @@ function initDelegatedBindings() {
     'pointerdown',
     (e) => {
       if (e.target.closest('#close-game')) {
-        e.preventDefault();
         if (state.route === 'live-duell-spiel') {
-          liveRun.openLeaveSheet();
+          e.stopPropagation();
           return;
         }
+        e.preventDefault();
         if (state.route === 'remote-duell-spiel' && state.remoteDuel?.run) {
           const run = state.remoteDuel.run;
           if (run.phase === 'go' || run.phase === 'finished') return;

@@ -41,6 +41,14 @@ import {
 } from '../lib/liveDuellDisplay.js';
 import { renderLiveDuellSpiel, renderLiveDuellErgebnisPlaceholder } from './liveDuellScreens.js';
 
+export const LIVE_LEAVE_SHEET_OPEN_GUARD_MS = 300;
+
+/** @param {number | null | undefined} openedAtMs @param {number} nowMs */
+export function leaveScrimCloseAllowed(openedAtMs, nowMs, guardMs = LIVE_LEAVE_SHEET_OPEN_GUARD_MS) {
+  if (openedAtMs == null || !Number.isFinite(openedAtMs)) return true;
+  return nowMs - openedAtMs >= guardMs;
+}
+
 /**
  * @param {{
  *   state: Record<string, unknown>,
@@ -303,6 +311,7 @@ export function createLiveDuellRun(ctx) {
       view,
       lastRenderKey: '',
       pendingFinishJson: null,
+      leaveSheetOpenedAt: null,
       _timeouts: [],
       _testFast: false,
     };
@@ -587,6 +596,7 @@ export function createLiveDuellRun(ctx) {
   function openLeaveSheet() {
     const run = getRun();
     if (!run) return;
+    run.leaveSheetOpenedAt = now();
     run.view = reduceLiveGameState(run.view, { type: 'LEAVE_SHEET', open: true });
     requestRender(run);
   }
@@ -594,9 +604,17 @@ export function createLiveDuellRun(ctx) {
   function closeLeaveSheet() {
     const run = getRun();
     if (!run) return;
+    run.leaveSheetOpenedAt = null;
     run.view = reduceLiveGameState(run.view, { type: 'LEAVE_SHEET', open: false });
     ctx.armUiClickShield(320);
     requestRender(run);
+  }
+
+  function closeLeaveSheetFromScrim() {
+    const run = getRun();
+    if (!run) return;
+    if (!leaveScrimCloseAllowed(run.leaveSheetOpenedAt, now())) return;
+    closeLeaveSheet();
   }
 
   async function confirmForfeit() {
@@ -637,6 +655,7 @@ export function createLiveDuellRun(ctx) {
     onPointerDown,
     openLeaveSheet,
     closeLeaveSheet,
+    closeLeaveSheetFromScrim,
     confirmForfeit,
     bind,
     syncState,
