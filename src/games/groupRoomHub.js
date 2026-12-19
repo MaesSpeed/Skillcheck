@@ -54,6 +54,7 @@ export function createGroupRoomHub(ctx) {
     armUiClickShield,
     remoteBackShielded,
     onRoomStarted,
+    onGameStateSync,
   } = ctx;
 
   let lobbyBusy = false;
@@ -104,6 +105,9 @@ export function createGroupRoomHub(ctx) {
       const session = applySessionFromJson(json);
       if (!session) return;
       handleRoomStatus(session);
+      if (state.route === 'group-live-spiel' || state.route === 'group-live-ergebnis') {
+        onGameStateSync?.(session.stateJson);
+      }
       render();
     } catch {
       /* optional */
@@ -120,14 +124,22 @@ export function createGroupRoomHub(ctx) {
       onRoomStarted?.(session.stateJson);
       return;
     }
-    if (status === 'finished' || status === 'cancelled') {
-      showAppToast(status === 'cancelled' ? 'Gruppe aufgelöst' : 'Spiel beendet');
+    if (status === 'cancelled') {
+      showAppToast('Gruppe aufgelöst');
       clearGroupSession();
-      if (state.route === 'group-live-spiel' || state.liveEntryMode === 'group') {
+      if (state.route === 'group-live-spiel' || state.route === 'group-live-ergebnis') {
         navigate('live-duell');
       } else {
         render();
       }
+      return;
+    }
+    if (status === 'finished') {
+      if (state.route !== 'group-live-ergebnis') {
+        armUiClickShield?.(320);
+        navigate('group-live-ergebnis');
+      }
+      onGameStateSync?.(session.stateJson);
     }
   }
 
@@ -394,17 +406,10 @@ export function createGroupRoomHub(ctx) {
     root.querySelector('#group-leave-room')?.addEventListener('click', () => void leaveRoom());
   }
 
-  function bindPlayPlaceholder(root) {
-    root.querySelector('#group-play-back')?.addEventListener('click', () => {
-      void leaveRoom();
-    });
-  }
-
   return {
     lobbyHtml,
     bindGroupLobby,
     bindLiveEntrySegment,
-    bindPlayPlaceholder,
     clearGroupSession,
     detachRoomSubscription,
     attachRoomSubscription,

@@ -185,22 +185,3 @@ export function renderGroupLiveLobbyScreen({
       ${bodyHtml}
     </div>`;
 }
-
-/** Platzhalter bis M2 den Live-Spielscreen einhängt. */
-export function renderGroupLivePlayPlaceholder({ roomState = null } = {}) {
-  const round =
-    roomState?.room?.current_round != null ? String(roomState.room.current_round) : '1';
-  const mode = groupModeLabel(roomState?.room?.mode);
-  return `
-    <div class="screen group-live-play-screen slide-in" data-screen="group-live-spiel">
-      <header class="nav-header">
-        <button type="button" class="nav-back" id="group-play-back" data-testid="group-play-back">&lt; GRUPPE</button>
-      </header>
-      <h1 class="screen-title">Live-Gruppenspiel</h1>
-      <p class="group-play-placeholder__kicker" data-testid="group-play-kicker">${escapeHtml(mode)} · Runde ${escapeHtml(round)}</p>
-      <div class="group-play-placeholder" data-testid="group-play-placeholder">
-        <p class="group-play-placeholder__lead">Das Live-Spiel startet gleich.</p>
-        <p class="group-play-placeholder__sub">Der Spielscreen wird in M2 angebunden (<code>onRoomStarted</code>).</p>
-      </div>
-    </div>`;
-}

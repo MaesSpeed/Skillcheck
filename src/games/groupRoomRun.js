@@ -1,0 +1,744 @@
+import {
+  advanceGroupRoundTimeout,
+  getGroupRoomState,
+  mapGroupRoomRpcError,
+  rematchGroupRoom,
+  submitGroupRoundResult,
+} from '../lib/groupRoomClient.js';
+import {
+  buildGroupEndscreenView,
+  toggleGroupEndscreenRound,
+} from '../lib/groupRoomEndscreen.js';
+import {
+  GROUP_COUNTDOWN_TOTAL_MS,
+  GROUP_DUST_MS,
+  GROUP_ROUND_FREEZE_MS,
+  buildGroupSpielRenderKey,
+  computeGroupSignalAtServerMs,
+  computeServerOffsetMs,
+  countLmsRemaining,
+  createGroupGameViewModel,
+  fastestUserIdFromResults,
+  formatGroupResultLabel,
+  formatLmsStatusPill,
+  groupCountdownFinished,
+  groupCountdownLabelAt,
+  localGroupReactionFromTap,
+  parseGroupRoundSubmissions,
+  shouldScheduleRoundTimeout,
+  sortPlayersForTopBar,
+  toServerMs,
+} from '../lib/groupRoomGame.js';
+import { groupPlayerColorHex } from '../lib/groupRoomDisplay.js';
+import { leaveScrimCloseAllowed } from './liveDuellRun.js';
+import { renderGroupLiveErgebnis, renderGroupLiveSpiel } from '../ui/groupGameScreen.js';
+
+const LEAVE_SHEET_GUARD_MS = 300;
+
+/**
+ * @param {{
+ *   state: Record<string, unknown>,
+ *   render: () => void,
+ *   navigate: (r: string) => void,
+ *   supabase: { getAuthUserId: () => string | null },
+ *   showAppToast: (msg: string, pos?: string) => void,
+ *   armUiClickShield: (ms?: number) => void,
+ *   groupHub: { leaveRoom: (o?: { navigateAfter?: boolean }) => Promise<void>, syncRoomState: (id: string) => Promise<void>, attachRoomSubscription: (id: string) => void, applySessionFromJson?: (j: Record<string, unknown>) => unknown },
+ *   now?: () => number,
+ *   perfNow?: () => number,
+ *   setTimeout?: typeof setTimeout,
+ *   clearTimeout?: typeof clearTimeout,
+ * }} ctx
+ */
+export function createGroupRoomRun(ctx) {
+  const now = ctx.now ?? (() => Date.now());
+  const perfNow = ctx.perfNow ?? (() => performance.now());
+  const setTimeoutImpl = ctx.setTimeout ?? setTimeout;
+  const clearTimeoutImpl = ctx.clearTimeout ?? clearTimeout;
+
+  /** @type {ReturnType<typeof setInterval> | null} */
+  let tickTimer = null;
+  let rematchBusy = false;
+
+  function myUserId() {
+    return String(ctx.supabase.getAuthUserId() || '');
+  }
+
+  function getRun() {
+    return ctx.state.groupRoom?.run ?? null;
+  }
+
+  function setRun(run) {
+    if (!ctx.state.groupRoom) return;
+    ctx.state.groupRoom.run = run;
+  }
+
+  function requestRender(run) {
+    if (!run) {
+      ctx.render();
+      return;
+    }
+    const key = buildGroupSpielRenderKey(run.view);
+    if (key === run.lastRenderKey) return;
+    run.lastRenderKey = key;
+    ctx.render();
+  }
+
+  function cleanup() {
+    if (tickTimer) clearInterval(tickTimer);
+    tickTimer = null;
+    const run = getRun();
+    if (run?._timeouts) {
+      run._timeouts.forEach(clearTimeoutImpl);
+      run._timeouts = [];
+    }
+    setRun(null);
+    rematchBusy = false;
+  }
+
+  function cleanupErgebnis() {
+    rematchBusy = false;
+    if (ctx.state.groupRoom) ctx.state.groupRoom.endscreenSelectedRound = null;
+  }
+
+  function schedule(run, fn, ms) {
+    const id = setTimeoutImpl(() => {
+      run._timeouts = run._timeouts.filter((x) => x !== id);
+      fn();
+    }, ms);
+    run._timeouts.push(id);
+    return id;
+  }
+
+  function isSpectator(run, json) {
+    const mode = json?.room?.mode === 'lms' ? 'lms' : 'points';
+    if (mode !== 'lms') return false;
+    const me = myUserId();
+    const player = (json?.players || []).find((p) => String(p.user_id) === me);
+    return player?.eliminated_round != null;
+  }
+
+  function isActiveThisRound(run, json) {
+    const me = myUserId();
+    const rs = json?.room?.round_state || {};
+    const active = (rs.active_player_ids || []).map(String);
+    if (!active.includes(me)) return false;
+    return !isSpectator(run, json);
+  }
+
+  function antiSpoilerHides(run, json) {
+    if (isSpectator(run, json)) return false;
+    if (!isActiveThisRound(run, json)) return false;
+    return !run.ownSubmitted;
+  }
+
+  function rebuildViewFromJson(run, json) {
+    const room = json?.room || {};
+    const mode = room.mode === 'lms' ? 'lms' : 'points';
+    const rs = room.round_state || {};
+    const roundNo = Number(rs.round_number) || Number(room.current_round) || 1;
+    const players = (json?.players || []).filter((p) => !p.left_at);
+    const submissions = parseGroupRoundSubmissions(rs.submissions);
+    const activeIds = (rs.active_player_ids || []).map(String);
+    const hideOthers = antiSpoilerHides(run, json);
+
+    const history = /** @type {Array<Record<string, unknown>>} */ (room.rounds_history || []);
+    const freezeHistory =
+      run.view.phase === 'freeze' || run.view.phase === 'dust'
+        ? history.find((h) => Number(h.round) === run.freezeRoundNo) ?? history[history.length - 1]
+        : null;
+    const freezeResults = freezeHistory?.results ?? null;
+
+    const bottomSource =
+      mode === 'lms'
+        ? players.filter((p) => activeIds.includes(String(p.user_id)) && p.eliminated_round == null)
+        : players;
+
+    const fastestId =
+      freezeResults != null ? fastestUserIdFromResults(freezeResults) : null;
+
+    const bottomPlayers = bottomSource.map((p) => {
+      const uid = String(p.user_id);
+      const name = String(p.display_name || 'Spieler').trim() || 'Spieler';
+      const color = groupPlayerColorHex(p.color_index);
+      let sub = submissions[uid];
+      let pointBadge = null;
+      let dust = null;
+      let crown = false;
+      if (freezeResults) {
+        const fr = freezeResults.find((r) => String(r.user_id) === uid);
+        if (fr) {
+          sub = {
+            ms: fr.ms != null ? Number(fr.ms) : null,
+            falseStart: Boolean(fr.false_start),
+            timedOut: fr.ms == null && !fr.false_start,
+          };
+          if (mode === 'points' && fr.points_awarded != null) {
+            pointBadge = `+${Number(fr.points_awarded)}`;
+          }
+          if (mode === 'lms' && fr.eliminated === true) {
+            dust = run.view.phase === 'dust' ? 'elim' : null;
+          }
+          if (uid === fastestId && !sub.falseStart && sub.ms != null) crown = true;
+        }
+      } else if (mode === 'points' && run.view.phase === 'freeze' && run.pointBadges?.[uid]) {
+        pointBadge = run.pointBadges[uid];
+      }
+
+      const hidden = hideOthers && uid !== myUserId();
+      return {
+        userId: uid,
+        name,
+        color,
+        label: formatGroupResultLabel(sub, { hidden }),
+        hidden,
+        crown,
+        dust,
+        pointBadge,
+      };
+    });
+
+    const topPlayers = sortPlayersForTopBar(players, mode).map((p) => {
+      const uid = String(p.user_id);
+      const elim =
+        p.eliminated_round != null &&
+        (mode === 'lms' || p.eliminated_round <= roundNo);
+      return {
+        userId: uid,
+        name: String(p.display_name || 'Spieler').trim() || 'Spieler',
+        color: groupPlayerColorHex(p.color_index),
+        score: Number(p.score) || 0,
+        eliminatedX: mode === 'lms' && elim,
+      };
+    });
+
+    const remaining = countLmsRemaining(players, activeIds, mode);
+    run.view.mode = mode;
+    run.view.roundNo = roundNo;
+    const total = Number(room.total_rounds) || 5;
+    run.view.totalRounds = total;
+    if (mode === 'points') {
+      const done = history.length;
+      run.view.pointsSegments = Array.from({ length: total }, (_, i) => {
+        const no = i + 1;
+        if (no <= done) return { state: 'done' };
+        if (no === roundNo && !rs.resolved_at) return { state: 'active' };
+        return { state: 'pending' };
+      });
+    }
+    run.view.lmsStatusPill = formatLmsStatusPill(roundNo, remaining);
+    run.view.topPlayers = topPlayers;
+    run.view.bottomPlayers = bottomPlayers;
+    run.view.myUserId = myUserId();
+    run.view.canTap =
+      isActiveThisRound(run, json) &&
+      !run.view.leaveSheetOpen &&
+      run.view.phase !== 'freeze' &&
+      run.view.phase !== 'dust' &&
+      run.view.phase !== 'countdown' &&
+      !run.ownSubmitted;
+  }
+
+  function ingestStateJson(json) {
+    const run = getRun();
+    if (!run || !json?.room) return;
+
+    ctx.state.groupRoom.stateJson = json;
+    const room = json.room;
+    const rs = room.round_state || {};
+    const roundNo = Number(rs.round_number) || 1;
+    const resolvedAt = rs.resolved_at;
+
+    if (
+      resolvedAt &&
+      !run.freezeScheduled &&
+      run.lastFreezeRound !== roundNo &&
+      !run.resolvingRound
+    ) {
+      const history = room.rounds_history || [];
+      const entry =
+        history.find((h) => Number(h.round) === roundNo) ?? history[history.length - 1];
+      if (entry) beginFreezeFromResolved(entry, json);
+    }
+
+    if (room.status === 'finished') {
+      if (isTransitionBlockingFinish(run)) run.pendingFinishJson = json;
+      else finishToErgebnis(json);
+    }
+
+    if (!run.freezeScheduled && !resolvedAt) {
+      syncRoundTiming(run, json);
+    }
+
+    rebuildViewFromJson(run, json);
+    run.view.roundNo = roundNo;
+    requestRender(run);
+  }
+
+  function syncRoundTiming(run, json) {
+    const rs = json.room.round_state || {};
+    const startedMs = rs.started_at ? Date.parse(String(rs.started_at)) : null;
+    const delay = Number(rs.signal_delay_ms) || 0;
+    if (startedMs == null || !Number.isFinite(startedMs)) return;
+    run.roundStartedAtMs = startedMs;
+    run.signalAtServerMs = computeGroupSignalAtServerMs(
+      startedMs,
+      delay,
+      !run.gameCountdownDone && run.roundNo <= 1 && run.view.phase !== 'ended',
+    );
+    if (!run.timeoutScheduled) {
+      run.timeoutScheduled = true;
+      const serverNow = toServerMs(now(), run.offsetMs);
+      const wait = Math.max(0, startedMs + 12_000 - serverNow);
+      schedule(run, () => void tryAdvanceTimeout(), run._testFast ? 5 : wait);
+    }
+  }
+
+  async function tryAdvanceTimeout() {
+    const run = getRun();
+    const roomId = ctx.state.groupRoom?.roomId;
+    if (!run || !roomId) return;
+    const json = ctx.state.groupRoom?.stateJson;
+    const rs = json?.room?.round_state || {};
+    if (rs.resolved_at) return;
+    const roundNo = Number(rs.round_number) || run.roundNo;
+    const startedMs = run.roundStartedAtMs;
+    const serverNow = toServerMs(now(), run.offsetMs);
+    if (startedMs == null || !shouldScheduleRoundTimeout(startedMs, serverNow)) return;
+    try {
+      run.resolvingRound = true;
+      const next = await advanceGroupRoundTimeout(roomId, roundNo);
+      ingestStateJson(next);
+    } catch {
+      /* ignore */
+    } finally {
+      run.resolvingRound = false;
+    }
+  }
+
+  function beginFreezeFromResolved(entry, json) {
+    const run = getRun();
+    if (!run || run.freezeScheduled) return;
+    run.freezeScheduled = true;
+    run.lastFreezeRound = Number(entry.round) || run.roundNo;
+    run.freezeRoundNo = run.lastFreezeRound;
+
+    const mode = json?.room?.mode === 'lms' ? 'lms' : 'points';
+    const results = entry.results || [];
+    if (mode === 'points') {
+      /** @type {Record<string, string>} */
+      run.pointBadges = {};
+      for (const r of results) {
+        if (r.points_awarded != null) {
+          run.pointBadges[String(r.user_id)] = `+${Number(r.points_awarded)}`;
+        }
+      }
+    }
+
+    const serverMs = toServerMs(now(), run.offsetMs);
+    run.freezeUntilServerMs = serverMs + GROUP_ROUND_FREEZE_MS;
+    run.dustUntilServerMs = run.freezeUntilServerMs + GROUP_DUST_MS;
+
+    run.view.phase = 'freeze';
+    run.view.centerMode = 'wait';
+    run.view.signalActive = false;
+    if (run.ownSubmitted && run.ownResultLabel) {
+      run.view.showOwnBallResult = true;
+      run.view.centerBallText = run.ownResultLabel;
+    }
+    rebuildViewFromJson(run, json);
+    requestRender(run);
+
+    schedule(
+      run,
+      () => {
+        run.view.phase = 'dust';
+        rebuildViewFromJson(run, json);
+        requestRender(run);
+      },
+      run._testFast ? 1 : GROUP_ROUND_FREEZE_MS,
+    );
+  }
+
+  function advanceAfterDust() {
+    const run = getRun();
+    if (!run) return;
+    run.dustUntilServerMs = null;
+    run.freezeUntilServerMs = null;
+    run.freezeScheduled = false;
+    run.timeoutScheduled = false;
+    run.lastFreezeRound = run.freezeRoundNo;
+    run.view.phase = 'wait';
+    run.view.centerMode = 'wait';
+    run.view.signalActive = false;
+    run.view.showOwnBallResult = false;
+    run.view.centerBallText = '';
+    run.ownSubmitted = false;
+    run.falseStartLocal = false;
+    run.signalPerfAt = null;
+    run.ownResultLabel = '';
+    run.pointBadges = null;
+
+    const pending = run.pendingFinishJson;
+    if (pending?.room?.status === 'finished') {
+      finishToErgebnis(pending);
+      return;
+    }
+
+    void getGroupRoomState(ctx.state.groupRoom.roomId)
+      .then((json) => {
+        const r = getRun();
+        if (!r || !json?.room) return;
+        ctx.state.groupRoom.stateJson = json;
+        if (json.room.status === 'finished') {
+          finishToErgebnis(json);
+          return;
+        }
+        const rs = json.room.round_state || {};
+        r.roundNo = Number(rs.round_number) || r.roundNo + 1;
+        r.resolvingRound = false;
+        syncRoundTiming(r, json);
+        rebuildViewFromJson(r, json);
+        requestRender(r);
+      })
+      .catch(() => {});
+  }
+
+  function isTransitionBlockingFinish(run) {
+    if (!run) return false;
+    return (
+      run.freezeScheduled ||
+      run.view.phase === 'freeze' ||
+      run.view.phase === 'dust' ||
+      run.freezeUntilServerMs != null ||
+      run.dustUntilServerMs != null
+    );
+  }
+
+  function finishToErgebnis(json) {
+    cleanupTimersOnly();
+    ctx.state.groupRoom.stateJson = json ?? ctx.state.groupRoom.stateJson;
+    ctx.state.groupRoom.status = 'finished';
+    ctx.navigate('group-live-ergebnis');
+  }
+
+  function cleanupTimersOnly() {
+    const run = getRun();
+    if (run?._timeouts) {
+      run._timeouts.forEach(clearTimeoutImpl);
+      run._timeouts = [];
+    }
+    if (tickTimer) clearInterval(tickTimer);
+    tickTimer = null;
+  }
+
+  function tick() {
+    const run = getRun();
+    if (!run) return;
+    const localMs = now();
+    const serverMs = toServerMs(localMs, run.offsetMs);
+    const json = ctx.state.groupRoom?.stateJson;
+
+    if (run.freezeUntilServerMs != null && serverMs < run.freezeUntilServerMs) {
+      run.view.phase = 'freeze';
+    } else if (run.dustUntilServerMs != null && serverMs < run.dustUntilServerMs) {
+      run.view.phase = 'dust';
+    } else if (run.dustUntilServerMs != null && serverMs >= run.dustUntilServerMs) {
+      run.dustUntilServerMs = null;
+      run.freezeUntilServerMs = null;
+      advanceAfterDust();
+      return;
+    } else if (!run.gameCountdownDone && run.roundNo === 1 && run.countdownStartedAtServerMs != null) {
+      const cdElapsed = serverMs - run.countdownStartedAtServerMs;
+      if (!groupCountdownFinished(cdElapsed)) {
+        run.view.phase = 'countdown';
+        run.view.countdownLabel = groupCountdownLabelAt(cdElapsed);
+        run.view.centerMode = 'countdown';
+      } else {
+        run.gameCountdownDone = true;
+        run.view.countdownLabel = null;
+        if (serverMs < (run.signalAtServerMs ?? Infinity)) {
+          run.view.phase = 'wait';
+          run.view.centerMode = 'wait';
+          run.view.signalActive = false;
+        }
+      }
+    }
+
+  if (
+    run.gameCountdownDone &&
+    run.signalAtServerMs != null &&
+    run.view.phase !== 'freeze' &&
+    run.view.phase !== 'dust'
+  ) {
+      if (serverMs < run.signalAtServerMs) {
+        run.view.phase = 'wait';
+        run.view.centerMode = 'wait';
+        run.view.signalActive = false;
+      } else if (!run.ownSubmitted && !run.falseStartLocal && isActiveThisRound(run, json)) {
+        if (run.signalPerfAt == null) {
+          run.signalPerfAt = perfNow();
+        }
+        run.view.phase = 'signal';
+        run.view.centerMode = 'signal';
+        run.view.signalActive = true;
+      }
+    }
+
+    if (run.ownSubmitted && run.ownResultLabel && run.view.phase !== 'countdown') {
+      run.view.showOwnBallResult = true;
+      run.view.centerBallText = run.ownResultLabel;
+    }
+
+    rebuildViewFromJson(run, json);
+    requestRender(run);
+  }
+
+  async function submitOwn({ falseStart, ms }) {
+    const run = getRun();
+    const roomId = ctx.state.groupRoom?.roomId;
+    if (!run || !roomId || run.ownSubmitted) return;
+    run.ownSubmitted = true;
+    try {
+      const json = await submitGroupRoundResult(roomId, run.roundNo, {
+        falseStart,
+        ms: falseStart ? null : ms,
+      });
+      const label = formatGroupResultLabel(
+        falseStart
+          ? { ms: null, falseStart: true, timedOut: false }
+          : ms != null
+            ? { ms, falseStart: false, timedOut: false }
+            : { ms: null, falseStart: false, timedOut: true },
+      );
+      run.ownResultLabel = label;
+      run.view.showOwnBallResult = true;
+      run.view.centerBallText = label;
+      ingestStateJson(json);
+    } catch (e) {
+      run.ownSubmitted = false;
+      ctx.showAppToast(mapGroupRoomRpcError(e), 'bottom');
+    }
+  }
+
+  function start() {
+    if (getRun()) return;
+    const session = ctx.state.groupRoom;
+    if (!session?.roomId || !session.stateJson) return;
+
+    const json = session.stateJson;
+    const offsetMs = computeServerOffsetMs(json.server_time, now());
+    const room = json.room;
+    const rs = room.round_state || {};
+
+    const run = {
+      roomId: session.roomId,
+      offsetMs,
+      roundNo: Number(rs.round_number) || 1,
+      roundStartedAtMs: rs.started_at ? Date.parse(String(rs.started_at)) : null,
+      signalAtServerMs: null,
+      signalPerfAt: null,
+      countdownStartedAtServerMs: toServerMs(now(), offsetMs) + 40,
+      gameCountdownDone: false,
+      freezeUntilServerMs: null,
+      dustUntilServerMs: null,
+      freezeScheduled: false,
+      freezeRoundNo: null,
+      lastFreezeRound: null,
+      ownSubmitted: false,
+      falseStartLocal: false,
+      ownResultLabel: '',
+      timeoutScheduled: false,
+      resolvingRound: false,
+      pendingFinishJson: null,
+      leaveSheetOpenedAt: null,
+      pointBadges: null,
+      view: createGroupGameViewModel(),
+      lastRenderKey: '',
+      _timeouts: [],
+      _testFast: false,
+    };
+
+    run.view.phase = 'countdown';
+    setRun(run);
+    syncRoundTiming(run, json);
+    rebuildViewFromJson(run, json);
+    requestRender(run);
+
+    tickTimer = setInterval(tick, run._testFast ? 16 : 50);
+    tick();
+  }
+
+  function startErgebnis() {
+    cleanup();
+  }
+
+  function renderPlay() {
+    const run = getRun();
+    if (!run) return renderGroupLiveSpiel(createGroupGameViewModel());
+    return renderGroupLiveSpiel(run.view);
+  }
+
+  function endscreenView() {
+    const json = ctx.state.groupRoom?.stateJson;
+    const selected = ctx.state.groupRoom?.endscreenSelectedRound ?? null;
+    return buildGroupEndscreenView(json, myUserId(), { selectedRoundNo: selected });
+  }
+
+  function renderErgebnis() {
+    return renderGroupLiveErgebnis(endscreenView(), { rematchBusy });
+  }
+
+  function onPointerDown() {
+    const run = getRun();
+    const json = ctx.state.groupRoom?.stateJson;
+    if (!run || run.view.leaveSheetOpen) return;
+    if (!isActiveThisRound(run, json)) return;
+
+    const phase = run.view.phase;
+    const ts = perfNow();
+
+    if (phase === 'countdown' || phase === 'freeze' || phase === 'dust') return;
+
+    if (phase === 'wait') {
+      if (run.falseStartLocal || run.ownSubmitted) return;
+      run.falseStartLocal = true;
+      void submitOwn({ falseStart: true, ms: null });
+      return;
+    }
+
+    if (phase === 'signal' && run.signalPerfAt != null && !run.ownSubmitted) {
+      const sub = localGroupReactionFromTap(run.signalPerfAt, ts);
+      if (sub.falseStart) {
+        run.falseStartLocal = true;
+        void submitOwn({ falseStart: true, ms: null });
+        return;
+      }
+      if (sub.ms != null) void submitOwn({ falseStart: false, ms: sub.ms });
+      else void submitOwn({ falseStart: false, ms: null });
+    }
+  }
+
+  function openLeaveSheet() {
+    const run = getRun();
+    if (!run) return;
+    run.leaveSheetOpenedAt = now();
+    run.view.leaveSheetOpen = true;
+    requestRender(run);
+  }
+
+  function closeLeaveSheet() {
+    const run = getRun();
+    if (!run) return;
+    run.leaveSheetOpenedAt = null;
+    run.view.leaveSheetOpen = false;
+    ctx.armUiClickShield(320);
+    requestRender(run);
+  }
+
+  function closeLeaveSheetFromScrim() {
+    const run = getRun();
+    if (!run) return;
+    if (!leaveScrimCloseAllowed(run.leaveSheetOpenedAt, now(), LEAVE_SHEET_GUARD_MS)) return;
+    closeLeaveSheet();
+  }
+
+  async function confirmLeave() {
+    closeLeaveSheet();
+    cleanup();
+    ctx.armUiClickShield(450);
+    await ctx.groupHub.leaveRoom({ navigateAfter: true });
+  }
+
+  function leaveErgebnis() {
+    cleanupErgebnis();
+    ctx.armUiClickShield(300);
+    ctx.navigate('live-duell');
+  }
+
+  async function requestRematch() {
+    const roomId = ctx.state.groupRoom?.roomId;
+    if (!roomId || rematchBusy) return;
+    rematchBusy = true;
+    ctx.render();
+    try {
+      const json = await rematchGroupRoom(roomId);
+      const newId = json?.room?.id;
+      if (!newId) throw new Error('Rematch fehlgeschlagen');
+      ctx.state.groupRoom = {
+        roomId: String(newId),
+        code: String(json.room.code || ''),
+        codeExpiresAt: json.room.expires_at != null ? String(json.room.expires_at) : null,
+        mode: json.room.mode === 'lms' ? 'lms' : 'points',
+        status: String(json.room.status || 'lobby'),
+        hostId: String(json.room.host_id || ''),
+        stateJson: json,
+        myUserId: myUserId(),
+      };
+      ctx.state.liveEntryMode = 'group';
+      cleanupErgebnis();
+      ctx.groupHub.attachRoomSubscription(String(newId));
+      ctx.armUiClickShield(360);
+      ctx.navigate('live-duell');
+      ctx.render();
+    } catch (e) {
+      ctx.showAppToast(mapGroupRoomRpcError(e));
+    } finally {
+      rematchBusy = false;
+      ctx.render();
+    }
+  }
+
+  function onStatePushed(json) {
+    ingestStateJson(json);
+  }
+
+  function bind(root) {
+    root.querySelector('#group-spiel-continue')?.addEventListener('click', () => closeLeaveSheet());
+    root.querySelector('#group-spiel-leave')?.addEventListener('click', () => void confirmLeave());
+    root.querySelector('#group-spiel-leave-scrim')?.addEventListener('click', () =>
+      closeLeaveSheetFromScrim(),
+    );
+  }
+
+  function bindErgebnis(root) {
+    root.querySelector('#group-ergebnis-back')?.addEventListener('click', () => leaveErgebnis());
+    root.querySelector('#group-ergebnis-close')?.addEventListener('click', () => leaveErgebnis());
+    root.querySelector('#group-ergebnis-rematch')?.addEventListener('click', () => void requestRematch());
+    root.querySelectorAll('[data-group-round-bubble]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const no = Number(btn.getAttribute('data-group-round-bubble'));
+        const prev = ctx.state.groupRoom?.endscreenSelectedRound ?? null;
+        ctx.state.groupRoom.endscreenSelectedRound = toggleGroupEndscreenRound(prev, no);
+        ctx.render();
+      });
+    });
+  }
+
+  return {
+    start,
+    startErgebnis,
+    cleanup,
+    cleanupErgebnis,
+    renderPlay,
+    renderErgebnis,
+    bind,
+    bindErgebnis,
+    onPointerDown,
+    openLeaveSheet,
+    closeLeaveSheet,
+    closeLeaveSheetFromScrim,
+    confirmLeave,
+    onStatePushed,
+    ingestStateJson,
+    rebuildViewFromJson,
+    requestRender,
+    getRun,
+    setRun,
+    finishToErgebnis,
+    beginFreezeFromResolved,
+    tick,
+    submitOwn,
+    endscreenView,
+  };
+}
