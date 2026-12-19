@@ -41,6 +41,74 @@ export function mergeGroupRoomSession(prev, session) {
   };
 }
 
+const GROUP_LOBBY_POLL_MS = 2500;
+
+/**
+ * Fallback polling + visibility/online resync while the group lobby is open.
+ * @param {{
+ *   getRoomId: () => string | null | undefined,
+ *   isLobbyOpen: () => boolean,
+ *   resync: () => void | Promise<void>,
+ *   intervalMs?: number,
+ *   setInterval?: typeof setInterval,
+ *   clearInterval?: typeof clearInterval,
+ *   document?: Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'> | null,
+ *   window?: Pick<Window, 'addEventListener' | 'removeEventListener'> | null,
+ * }} opts
+ */
+export function createGroupLobbyResilience(opts) {
+  const intervalMs = opts.intervalMs ?? GROUP_LOBBY_POLL_MS;
+  const setIntervalFn = opts.setInterval ?? setInterval;
+  const clearIntervalFn = opts.clearInterval ?? clearInterval;
+  const doc = opts.document ?? (typeof document !== 'undefined' ? document : null);
+  const win = opts.window ?? (typeof window !== 'undefined' ? window : null);
+
+  /** @type {ReturnType<typeof setInterval> | null} */
+  let pollTimer = null;
+  let pollInFlight = false;
+
+  function triggerResync() {
+    const roomId = opts.getRoomId();
+    if (!roomId) return;
+    void Promise.resolve(opts.resync()).catch(() => {});
+  }
+
+  function onVisibilityChange() {
+    if (doc?.visibilityState === 'visible') triggerResync();
+  }
+
+  function onOnline() {
+    triggerResync();
+  }
+
+  function pollTick() {
+    if (!opts.isLobbyOpen()) return;
+    if (doc && doc.visibilityState !== 'visible') return;
+    if (pollInFlight) return;
+    pollInFlight = true;
+    void Promise.resolve(opts.resync()).finally(() => {
+      pollInFlight = false;
+    });
+  }
+
+  function start() {
+    stop();
+    pollTimer = setIntervalFn(pollTick, intervalMs);
+    doc?.addEventListener('visibilitychange', onVisibilityChange);
+    win?.addEventListener('online', onOnline);
+  }
+
+  function stop() {
+    if (pollTimer != null) clearIntervalFn(pollTimer);
+    pollTimer = null;
+    pollInFlight = false;
+    doc?.removeEventListener('visibilitychange', onVisibilityChange);
+    win?.removeEventListener('online', onOnline);
+  }
+
+  return { start, stop, pollTick };
+}
+
 export function parseGroupRoomSession(json, userId) {
   if (!json?.room) return null;
   const room = /** @type {Record<string, unknown>} */ (json.room);
@@ -78,6 +146,30 @@ export function createGroupRoomHub(ctx) {
   /** @type {{ unsubscribe: () => void, refreshState?: () => void } | null} */
   let roomSub = null;
   let resyncInFlight = false;
+  /** @type {ReturnType<typeof createGroupLobbyResilience> | null} */
+  let lobbyResilience = null;
+
+  function stopLobbyResilience() {
+    lobbyResilience?.stop();
+    lobbyResilience = null;
+  }
+
+  function startLobbyResilience(roomId) {
+    stopLobbyResilience();
+    if (!roomId) return;
+    lobbyResilience = createGroupLobbyResilience({
+      getRoomId: () => state.groupRoom?.roomId,
+      isLobbyOpen: () => state.groupRoom?.roomId === roomId && state.groupRoom?.status === 'lobby',
+      resync: () => {
+        if (resyncInFlight) return;
+        resyncInFlight = true;
+        return syncRoomState(roomId).finally(() => {
+          resyncInFlight = false;
+        });
+      },
+    });
+    lobbyResilience.start();
+  }
 
   function setBusy(v) {
     lobbyBusy = v;
@@ -85,6 +177,7 @@ export function createGroupRoomHub(ctx) {
   }
 
   function detachRoomSubscription() {
+    stopLobbyResilience();
     roomSub?.unsubscribe();
     roomSub = null;
   }
@@ -134,6 +227,7 @@ export function createGroupRoomHub(ctx) {
   function handleRoomStatus(session) {
     const status = session.status;
     if (status === 'playing') {
+      stopLobbyResilience();
       if (state.route !== 'group-live-spiel') {
         armUiClickShield?.(320);
         navigate('group-live-spiel');
@@ -152,6 +246,7 @@ export function createGroupRoomHub(ctx) {
       return;
     }
     if (status === 'finished') {
+      stopLobbyResilience();
       if (state.route !== 'group-live-ergebnis') {
         armUiClickShield?.(320);
         navigate('group-live-ergebnis');
@@ -178,6 +273,7 @@ export function createGroupRoomHub(ctx) {
         });
       },
     });
+    startLobbyResilience(roomId);
   }
 
   function displayName() {

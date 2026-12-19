@@ -50,6 +50,19 @@ export function groupCountdownFinished(elapsedMs) {
 }
 
 /**
+ * Beim Fortsetzen eines laufenden Gruppenmatches: kein erneutes 3-2-1 ab Runde 2
+ * oder wenn Runde 1 bereits über den Spiele-Countdown hinaus ist.
+ * @param {number} roundNo
+ * @param {number | null} roundStartedAtMs
+ * @param {number} serverNowMs
+ */
+export function initialGroupGameCountdownDone(roundNo, roundStartedAtMs, serverNowMs) {
+  if (roundNo >= 2) return true;
+  if (roundStartedAtMs == null || !Number.isFinite(roundStartedAtMs)) return false;
+  return serverNowMs >= roundStartedAtMs + GROUP_POST_START_BUFFER_MS + GROUP_COUNTDOWN_TOTAL_MS;
+}
+
+/**
  * @param {{ ms: number | null, falseStart?: boolean, timedOut?: boolean }} sub
  * @param {{ hidden?: boolean }} [opts]
  */

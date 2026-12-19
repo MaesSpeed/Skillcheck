@@ -181,6 +181,52 @@ assert.equal(groupRoomSessionShouldPersist('cancelled'), false);
   assert.ok(leave);
 }
 
+// playersSub reconnected -> onResync
+{
+  const resyncs = [];
+  const sockets = [];
+  class FakeWS {
+    static OPEN = 1;
+    constructor() {
+      this.readyState = 0;
+      sockets.push(this);
+      queueMicrotask(() => {
+        this.readyState = FakeWS.OPEN;
+        this.onopen?.({});
+      });
+    }
+    send() {}
+    close() {
+      this.readyState = 3;
+      queueMicrotask(() => this.onclose?.({}));
+    }
+  }
+
+  const sb = mockSupabase(() => ({}));
+  const client = createGroupRoomClient(sb, { WebSocket: FakeWS, reconnectDelaysMs: [0] });
+
+  const sub = client.subscribeGroupRoom('uuid-room-2', {
+    onResync: () => resyncs.push(true),
+  });
+
+  await new Promise((r) => queueMicrotask(r));
+  const playersSocket = sockets[1];
+  assert.ok(playersSocket, 'players websocket exists');
+
+  playersSocket.close();
+  await new Promise((r) => setTimeout(r, 20));
+  const playersSocketAfter = sockets.filter((s, i) => i >= 2).pop() ?? sockets[sockets.length - 1];
+  playersSocketAfter.onmessage?.({
+    data: JSON.stringify({
+      event: 'phx_reply',
+      topic: 'realtime:public:group_room_players',
+      payload: { status: 'ok' },
+    }),
+  });
+  assert.ok(resyncs.length >= 1, 'players channel reconnect triggers onResync');
+  sub.unsubscribe();
+}
+
 // Unsubscribe-Race während ensureSession
 {
   let finishSession;
