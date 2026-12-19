@@ -228,8 +228,12 @@ function navigate(route, opts = {}) {
   if (prevRoute === 'live-duell-spiel' && route !== 'live-duell-spiel') {
     liveRun.cleanup();
   }
+  if (prevRoute === 'live-duell-ergebnis' && route !== 'live-duell-ergebnis') {
+    liveRun.cleanupErgebnis();
+  }
   if (prevRoute.startsWith('live-duell') && !route.startsWith('live-duell')) {
     liveRun.cleanup();
+    liveRun.cleanupErgebnis();
     liveHub.clearLiveSession();
   }
   state.route = route;
@@ -254,6 +258,9 @@ function navigate(route, opts = {}) {
   if (route === 'live-duell-spiel' && prevRoute !== 'live-duell-spiel') {
     liveHub.detachDuelSubscription();
     void liveRun.start();
+  }
+  if (route === 'live-duell-ergebnis' && prevRoute !== 'live-duell-ergebnis') {
+    liveRun.startErgebnis();
   }
   if (route === 'spielmodus') void refreshRemoteMenuBadge();
 }
@@ -959,6 +966,8 @@ const liveRun = createLiveDuellRun({
   loadRemotePlayer,
   armUiClickShield,
   showAppToast,
+  enterVersus: (json) => liveHub.enterVersus(json),
+  detachHubSubscription: () => liveHub.detachDuelSubscription(),
 });
 
 function pendingDuelIdForHub() {
@@ -4401,7 +4410,10 @@ function render() {
       liveHub.bindLobby(app);
       break;
     case 'live-duell-spiel':
+      liveRun.bind(app);
+      break;
     case 'live-duell-ergebnis':
+      liveRun.bindErgebnis(app);
       break;
   }
   if (showLiveBanner) liveHub.bindInviteBanner(app);
@@ -4461,13 +4473,6 @@ function initDelegatedBindings() {
           liveRun.closeLeaveSheetFromScrim();
           return;
         }
-      }
-      if (state.route === 'live-duell-ergebnis' && e.target.closest('#live-ergebnis-back')) {
-        e.preventDefault();
-        armUiClickShield(400);
-        state.liveDuel = null;
-        navigate('live-duell');
-        return;
       }
       if (!remoteBackShielded()) return;
       if (state.route === 'remote-duell' && e.target.closest('#remote-duell-back')) {
