@@ -21,6 +21,7 @@ import {
   fastestUserIdFromResults,
   formatGroupResultLabel,
   formatLmsStatusPill,
+  findPendingFreezeHistoryEntry,
   groupCountdownFinished,
   groupCountdownLabelAt,
   localGroupReactionFromTap,
@@ -149,10 +150,27 @@ export function createGroupRoomRun(ctx) {
         : null;
     const freezeResults = freezeHistory?.results ?? null;
 
-    const bottomSource =
-      mode === 'lms'
-        ? players.filter((p) => activeIds.includes(String(p.user_id)) && p.eliminated_round == null)
-        : players;
+    const inFreezeDust = run.view.phase === 'freeze' || run.view.phase === 'dust';
+    let bottomSource;
+    if (inFreezeDust && freezeResults?.length) {
+      bottomSource = freezeResults.map((fr) => {
+        const uid = String(fr.user_id);
+        const p = players.find((pl) => String(pl.user_id) === uid);
+        return (
+          p ?? {
+            user_id: uid,
+            display_name: 'Spieler',
+            color_index: 0,
+          }
+        );
+      });
+    } else if (mode === 'lms') {
+      bottomSource = players.filter(
+        (p) => activeIds.includes(String(p.user_id)) && p.eliminated_round == null,
+      );
+    } else {
+      bottomSource = players;
+    }
 
     const fastestId =
       freezeResults != null ? fastestUserIdFromResults(freezeResults) : null;
@@ -178,6 +196,12 @@ export function createGroupRoomRun(ctx) {
           }
           if (mode === 'lms' && fr.eliminated === true) {
             dust = run.view.phase === 'dust' ? 'elim' : null;
+          }
+          if (mode === 'points' && inFreezeDust) {
+            if (run.view.phase === 'dust') {
+              if (uid === fastestId && !sub.falseStart && sub.ms != null) dust = 'g2';
+              else dust = 'v2';
+            }
           }
           if (uid === fastestId && !sub.falseStart && sub.ms != null) crown = true;
         }
@@ -247,26 +271,22 @@ export function createGroupRoomRun(ctx) {
     const room = json.room;
     const rs = room.round_state || {};
     const roundNo = Number(rs.round_number) || 1;
-    const resolvedAt = rs.resolved_at;
+    const history = /** @type {Array<Record<string, unknown>>} */ (room.rounds_history || []);
+    const pendingFreeze = findPendingFreezeHistoryEntry(history, run.lastFreezeRound);
 
-    if (
-      resolvedAt &&
-      !run.freezeScheduled &&
-      run.lastFreezeRound !== roundNo &&
-      !run.resolvingRound
-    ) {
-      const history = room.rounds_history || [];
-      const entry =
-        history.find((h) => Number(h.round) === roundNo) ?? history[history.length - 1];
-      if (entry) beginFreezeFromResolved(entry, json);
+    if (pendingFreeze && !run.freezeScheduled && !run.resolvingRound) {
+      beginFreezeFromResolved(pendingFreeze, json);
     }
 
     if (room.status === 'finished') {
-      if (isTransitionBlockingFinish(run)) run.pendingFinishJson = json;
-      else finishToErgebnis(json);
+      run.pendingFinishJson = json;
+      if (!isTransitionBlockingFinish(run) && !pendingFreeze) {
+        finishToErgebnis(json);
+      }
     }
 
-    if (!run.freezeScheduled && !resolvedAt) {
+    if (!run.freezeScheduled && run.view.phase !== 'freeze' && run.view.phase !== 'dust') {
+      run.roundNo = roundNo;
       syncRoundTiming(run, json);
     }
 
@@ -277,6 +297,11 @@ export function createGroupRoomRun(ctx) {
 
   function syncRoundTiming(run, json) {
     const rs = json.room.round_state || {};
+    const timingRound = Number(rs.round_number) || run.roundNo || 1;
+    if (run.scheduledTimeoutRound !== timingRound) {
+      run.timeoutScheduled = false;
+      run.scheduledTimeoutRound = timingRound;
+    }
     const startedMs = rs.started_at ? Date.parse(String(rs.started_at)) : null;
     const delay = Number(rs.signal_delay_ms) || 0;
     if (startedMs == null || !Number.isFinite(startedMs)) return;
@@ -465,23 +490,29 @@ export function createGroupRoomRun(ctx) {
       }
     }
 
-  if (
-    run.gameCountdownDone &&
-    run.signalAtServerMs != null &&
-    run.view.phase !== 'freeze' &&
-    run.view.phase !== 'dust'
-  ) {
+    if (
+      run.gameCountdownDone &&
+      run.signalAtServerMs != null &&
+      run.view.phase !== 'freeze' &&
+      run.view.phase !== 'dust'
+    ) {
+      const activeTap = isActiveThisRound(run, json);
+      const spectator = isSpectator(run, json);
       if (serverMs < run.signalAtServerMs) {
         run.view.phase = 'wait';
         run.view.centerMode = 'wait';
         run.view.signalActive = false;
-      } else if (!run.ownSubmitted && !run.falseStartLocal && isActiveThisRound(run, json)) {
-        if (run.signalPerfAt == null) {
-          run.signalPerfAt = perfNow();
-        }
+      } else if (activeTap && !run.ownSubmitted && !run.falseStartLocal) {
+        if (run.signalPerfAt == null) run.signalPerfAt = perfNow();
         run.view.phase = 'signal';
         run.view.centerMode = 'signal';
         run.view.signalActive = true;
+      } else if (spectator || (!activeTap && !run.ownSubmitted && !run.showOwnBallResult)) {
+        run.view.phase = 'signal';
+        run.view.centerMode = 'signal';
+        run.view.signalActive = true;
+        run.view.showOwnBallResult = false;
+        run.view.centerBallText = '';
       }
     }
 
@@ -549,6 +580,7 @@ export function createGroupRoomRun(ctx) {
       falseStartLocal: false,
       ownResultLabel: '',
       timeoutScheduled: false,
+      scheduledTimeoutRound: null,
       resolvingRound: false,
       pendingFinishJson: null,
       leaveSheetOpenedAt: null,
@@ -693,12 +725,8 @@ export function createGroupRoomRun(ctx) {
     ingestStateJson(json);
   }
 
-  function bind(root) {
-    root.querySelector('#group-spiel-continue')?.addEventListener('click', () => closeLeaveSheet());
-    root.querySelector('#group-spiel-leave')?.addEventListener('click', () => void confirmLeave());
-    root.querySelector('#group-spiel-leave-scrim')?.addEventListener('click', () =>
-      closeLeaveSheetFromScrim(),
-    );
+  function bind(_root) {
+    /* Leave-Sheet: nur delegiert in main.js */
   }
 
   function bindErgebnis(root) {

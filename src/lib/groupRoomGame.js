@@ -216,4 +216,20 @@ export function shouldScheduleRoundTimeout(roundStartedServerMs, nowServerMs) {
   return nowServerMs - roundStartedServerMs >= GROUP_ROUND_TIMEOUT_MS;
 }
 
+/**
+ * Nächste in rounds_history, für die noch kein Freeze lief (Server setzt resolved_at oft schon null).
+ * @param {Array<{ round?: number }>} history
+ * @param {number | null | undefined} lastFreezeRound
+ */
+export function findPendingFreezeHistoryEntry(history, lastFreezeRound) {
+  const last = Number(lastFreezeRound) || 0;
+  let best = null;
+  for (const h of history || []) {
+    const r = Number(h.round) || 0;
+    if (r <= last) continue;
+    if (!best || r < Number(best.round)) best = h;
+  }
+  return best;
+}
+
 export { computeServerOffsetMs, toServerMs, GROUP_ROUND_TIMEOUT_MS };

@@ -89,6 +89,26 @@ export function buildGroupEndscreenView(stateJson, myUserId, opts = {}) {
   };
 }
 
+/**
+ * @param {Array<{ msLabel: string, msVal: number | null, pointsAwarded: number | null }>} rows
+ * @param {'points' | 'lms'} mode
+ */
+export function sortGroupRoundDetailRows(rows, mode) {
+  const tailRank = (r) => {
+    if (r.msLabel === 'zu früh') return 1_000_000;
+    if (r.msLabel === '– ms') return 1_000_001;
+    return r.msVal != null ? r.msVal : 1_000_002;
+  };
+  return [...rows].sort((a, b) => {
+    if (mode === 'points') {
+      const pa = a.pointsAwarded ?? -1;
+      const pb = b.pointsAwarded ?? -1;
+      if (pa !== pb) return pb - pa;
+    }
+    return tailRank(a) - tailRank(b);
+  });
+}
+
 export function toggleGroupEndscreenRound(selectedRoundNo, tappedNo) {
   if (tappedNo == null || !Number.isFinite(Number(tappedNo))) return null;
   const no = Number(tappedNo);
@@ -107,25 +127,24 @@ export function buildGroupRoundDetail(roundNo, history, players, mode) {
   if (!entry) return null;
   const byId = new Map(players.map((p) => [String(p.user_id), p]));
   const results = /** @type {Array<Record<string, unknown>>} */ (entry.results || []);
-  const rows = results
-    .map((r) => {
+  const rows = sortGroupRoundDetailRows(
+    results.map((r) => {
       const uid = String(r.user_id);
       const p = byId.get(uid);
       const name = String(p?.display_name || 'Spieler').trim() || 'Spieler';
+      const falseStart = r.false_start === true;
+      const msVal =
+        !falseStart && r.ms != null && Number(r.ms) < 9999 ? Math.round(Number(r.ms)) : null;
       const msLabel =
-        r.false_start === true
-          ? 'zu früh'
-          : r.ms == null || Number(r.ms) >= 9999
-            ? '– ms'
-            : `${Math.round(Number(r.ms))} ms`;
-      const pts =
-        mode === 'points' && r.points_awarded != null
-          ? `+${Number(r.points_awarded)}`
-          : null;
+        falseStart ? 'zu früh' : msVal != null ? `${msVal} ms` : '– ms';
+      const pointsAwarded =
+        mode === 'points' && r.points_awarded != null ? Number(r.points_awarded) : null;
+      const pts = pointsAwarded != null ? `+${pointsAwarded}` : null;
       const elim = mode === 'lms' && r.eliminated === true;
-      return { uid, name, msLabel, pts, elim };
-    })
-    .sort((a, b) => a.msLabel.localeCompare(b.msLabel, 'de'));
+      return { uid, name, msLabel, pts, elim, msVal, pointsAwarded };
+    }),
+    mode,
+  );
 
   const elimName =
     mode === 'lms' && entry.eliminated_id

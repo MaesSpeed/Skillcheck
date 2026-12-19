@@ -294,11 +294,11 @@ function navigate(route, opts = {}) {
   }
   if (route === 'group-live-spiel' && prevRoute !== 'group-live-spiel') {
     const groupRoomId = state.groupRoom?.roomId;
+    void groupRun.start();
     if (groupRoomId) {
       groupHub.attachRoomSubscription(groupRoomId);
       void groupHub.syncRoomState(groupRoomId);
     }
-    void groupRun.start();
   }
   if (route === 'group-live-ergebnis' && prevRoute !== 'group-live-ergebnis') {
     groupRun.startErgebnis();

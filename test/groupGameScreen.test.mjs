@@ -4,13 +4,19 @@ import {
   buildGroupSpielRenderKey,
   computeGroupSignalAtServerMs,
   createGroupGameViewModel,
+  findPendingFreezeHistoryEntry,
   formatGroupResultLabel,
   formatLmsStatusPill,
   groupCountdownLabelAt,
   groupCountdownFinished,
   parseGroupRoundSubmissions,
 } from '../src/lib/groupRoomGame.js';
-import { buildGroupEndscreenView, buildGroupRoundDetail } from '../src/lib/groupRoomEndscreen.js';
+import {
+  buildGroupEndscreenView,
+  buildGroupRoundDetail,
+  sortGroupRoundDetailRows,
+} from '../src/lib/groupRoomEndscreen.js';
+import { mergeGroupRoomSession, parseGroupRoomSession } from '../src/games/groupRoomHub.js';
 import { renderGroupLiveSpiel } from '../src/ui/groupGameScreen.js';
 import { createGroupRoomRun } from '../src/games/groupRoomRun.js';
 
@@ -106,8 +112,9 @@ const roundDetail = buildGroupRoundDetail(1, stateJson.room.rounds_history, stat
 record('runden-detail punkte', roundDetail?.rows?.some((r) => r.pts === '+3'));
 
 let renders = 0;
+const harnessState = { groupRoom: { roomId: 'r1', stateJson: stateJson, run: null } };
 const runCtl = createGroupRoomRun({
-  state: { groupRoom: { roomId: 'r1', stateJson: stateJson } },
+  state: harnessState,
   render: () => {
     renders += 1;
   },
@@ -164,5 +171,95 @@ record('nach eigener abgabe sichtbar', run.view.bottomPlayers.find((p) => p.user
 const keyA = buildGroupSpielRenderKey(run.view);
 const keyB = buildGroupSpielRenderKey(run.view);
 record('render key stabil', keyA === keyB);
+
+const hist = [{ round: 1 }, { round: 2 }];
+record(
+  'freeze aus history ohne resolved_at',
+  findPendingFreezeHistoryEntry(hist, 0)?.round === 1 &&
+    findPendingFreezeHistoryEntry(hist, 1)?.round === 2,
+);
+record('kein freeze wenn aufgeholt', findPendingFreezeHistoryEntry(hist, 2) == null);
+
+const sorted = sortGroupRoundDetailRows(
+  [
+    { msLabel: '1050 ms', msVal: 1050, pointsAwarded: 0 },
+    { msLabel: '190 ms', msVal: 190, pointsAwarded: 3 },
+  ],
+  'points',
+);
+record('runden-detail numerisch', sorted[0].msVal === 190);
+
+const base = parseGroupRoomSession(stateJson, 'u1');
+const prev = { ...base, run: { roundNo: 2 }, endscreenSelectedRound: 3 };
+const merged = mergeGroupRoomSession(prev, base);
+record('merge behaelt run', merged.run?.roundNo === 2);
+record('merge behaelt bubble', merged.endscreenSelectedRound === 3);
+
+run.view.phase = 'freeze';
+run.freezeRoundNo = 1;
+runCtl.rebuildViewFromJson(run, {
+  ...stateJson,
+  room: {
+    ...stateJson.room,
+    mode: 'lms',
+    round_state: { round_number: 2, active_player_ids: ['u1', 'u2'], submissions: {} },
+    rounds_history: [
+      {
+        round: 1,
+        results: [
+          { user_id: 'u1', ms: 200, false_start: false, eliminated: false },
+          { user_id: 'u2', ms: 210, false_start: false, eliminated: false },
+          { user_id: 'u3', ms: 400, false_start: false, eliminated: true },
+        ],
+      },
+    ],
+  },
+  players: [
+    { user_id: 'u1', display_name: 'A', seat_order: 0 },
+    { user_id: 'u2', display_name: 'B', seat_order: 1 },
+    { user_id: 'u3', display_name: 'C', seat_order: 2, eliminated_round: 1 },
+  ],
+});
+record(
+  'lms freeze zeigt ausgeschiedenen unten',
+  run.view.bottomPlayers.some((p) => p.userId === 'u3' && p.label.includes('400')),
+);
+
+const pending = findPendingFreezeHistoryEntry(
+  [{ round: 2, results: [] }],
+  1,
+);
+record('ingest freeze kandidat runde 2', pending?.round === 2);
+run.lastFreezeRound = 1;
+run.freezeScheduled = false;
+run.freezeUntilServerMs = null;
+run.dustUntilServerMs = null;
+run.view.phase = 'wait';
+run._timeouts = run._timeouts || [];
+runCtl.setRun(run);
+runCtl.ingestStateJson({
+  server_time: new Date().toISOString(),
+  room: {
+    id: 'r1',
+    mode: 'points',
+    status: 'playing',
+    current_round: 3,
+    total_rounds: 5,
+    rounds_history: [
+      { round: 1, results: [{ user_id: 'u1', ms: 100, false_start: false, points_awarded: 2 }] },
+      { round: 2, results: [{ user_id: 'u1', ms: 110, false_start: false, points_awarded: 2 }] },
+    ],
+    round_state: {
+      round_number: 3,
+      active_player_ids: ['u1', 'u2'],
+      submissions: {},
+      started_at: new Date().toISOString(),
+      signal_delay_ms: 2000,
+      resolved_at: null,
+    },
+  },
+  players: stateJson.players,
+});
+record('ingest startet freeze aus history', run.freezeScheduled === true && run.ownSubmitted !== undefined);
 
 console.log('groupGameScreen.test.mjs: all passed');

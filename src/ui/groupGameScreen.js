@@ -50,9 +50,11 @@ function topChip(player, mode) {
   return `
     <div class="group-top-chip${dim}" data-testid="group-top-chip" data-user-id="${escapeAttr(player.userId)}" style="--player-color:${color}">
       ${x}
-      <span class="group-top-chip__dot" aria-hidden="true"></span>
-      <span class="group-top-chip__name">${name}</span>
-      ${score}
+      <span class="group-top-chip__inner">
+        <span class="group-top-chip__dot" aria-hidden="true"></span>
+        <span class="group-top-chip__name">${name}</span>
+        ${score}
+      </span>
     </div>`;
 }
 
@@ -76,10 +78,12 @@ function bottomCard(player) {
   return `
     <div class="group-player-result${hidden}${win}${dust}" data-testid="group-player-result" data-user-id="${escapeAttr(player.userId)}" style="--player-color:${color}">
       ${crown}
-      ${badge}
       <span class="group-player-result__dot" aria-hidden="true"></span>
       <span class="group-player-result__name">${name}</span>
-      <span class="group-player-result__ms">${escapeHtml(player.label || '– ms')}</span>
+      <span class="group-player-result__ms-row">
+        <span class="group-player-result__ms">${escapeHtml(player.label || '– ms')}</span>
+        ${badge}
+      </span>
     </div>`;
 }
 
@@ -93,6 +97,9 @@ export function renderGroupLiveSpiel(view) {
       ? `<div class="group-round-seg" data-testid="group-round-segments" aria-hidden="true">${pointsSegmentMarkup(view.pointsSegments)}</div>`
       : `<p class="group-lms-pill" data-testid="group-lms-pill">${escapeHtml(view.lmsStatusPill || '')}</p>`;
 
+  const topCount = (view.topPlayers || []).length;
+  const topBarCountCls =
+    topCount >= 4 && topCount <= 6 ? ` group-top-bar--n${topCount}` : topCount === 2 ? ' group-top-bar--n2' : '';
   const topChips = (view.topPlayers || []).map((p) => topChip(p, mode)).join('');
   const gridCount = (view.bottomPlayers || []).length;
   const gridCls =
@@ -137,7 +144,7 @@ export function renderGroupLiveSpiel(view) {
         <div class="group-spiel-head__meta">${topBar}</div>
         <span class="live-spiel-head__balance" aria-hidden="true"></span>
       </header>
-      <div class="group-top-bar" data-testid="group-top-bar">${topChips}</div>
+      <div class="group-top-bar${topBarCountCls}" data-testid="group-top-bar">${topChips}</div>
       <div class="${centerCls}" data-testid="group-spiel-center">${centerInner}</div>
       <div class="${gridCls}" data-testid="group-player-results">
         ${(view.bottomPlayers || []).map((p) => bottomCard(p)).join('')}
@@ -271,11 +278,6 @@ export function renderGroupLiveErgebnis(view, opts = {}) {
         <span class="group-ergebnis-stat__value" data-testid="group-stat-avg">${escapeHtml(view.stats.average)}</span>
       </div>
     </div>`;
-  const subtitle =
-    view.mode === 'lms' && view.lmsSubtitle
-      ? `<p class="group-ergebnis-sub" data-testid="group-ergebnis-sub">${escapeHtml(view.lmsSubtitle)}</p>`
-      : '';
-
   return `
     <div class="screen group-ergebnis-screen" data-screen="group-live-ergebnis" data-testid="group-ergebnis-screen">
       <header class="live-ergebnis-top">
@@ -283,7 +285,6 @@ export function renderGroupLiveErgebnis(view, opts = {}) {
       </header>
       <div class="group-ergebnis-scroll">
         <h1 class="group-ergebnis-title" data-testid="group-ergebnis-title">${escapeHtml(view.title)}</h1>
-        ${subtitle}
         ${podiumBlock(view)}
         ${lmsWinnerBlock(view)}
         ${lmsRankList(view)}

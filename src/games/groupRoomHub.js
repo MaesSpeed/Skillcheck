@@ -24,6 +24,23 @@ import {
  * @param {Record<string, unknown> | null} json
  * @param {string | null} userId
  */
+/**
+ * Session-Metadaten mit erhaltenem Laufzeit-State (run, Endscreen-Auswahl).
+ * @param {Record<string, unknown> | null | undefined} prev
+ * @param {ReturnType<typeof parseGroupRoomSession>} session
+ */
+export function mergeGroupRoomSession(prev, session) {
+  if (!session) return null;
+  if (!prev || String(prev.roomId) !== String(session.roomId)) {
+    return { ...session };
+  }
+  return {
+    ...session,
+    run: prev.run,
+    endscreenSelectedRound: prev.endscreenSelectedRound,
+  };
+}
+
 export function parseGroupRoomSession(json, userId) {
   if (!json?.room) return null;
   const room = /** @type {Record<string, unknown>} */ (json.room);
@@ -80,7 +97,7 @@ export function createGroupRoomHub(ctx) {
       clearGroupRoomPersistence();
       return null;
     }
-    state.groupRoom = session;
+    state.groupRoom = mergeGroupRoomSession(state.groupRoom, session);
     if (uid && groupRoomSessionShouldPersist(session.status)) {
       saveGroupRoomPersistence({ roomId: session.roomId, userId: uid });
     } else {
