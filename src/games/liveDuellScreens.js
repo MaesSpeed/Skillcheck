@@ -60,6 +60,7 @@ export function renderLiveDuellLobby({
   opponents = [],
   challengeBusyId = null,
   blockActions = false,
+  entrySegment = '',
 }) {
   const norm = normalizeLiveCodeInput(joinCode);
   const validity = code ? liveCodeValidityLabel(codeExpiresAt) : null;
@@ -101,6 +102,7 @@ export function renderLiveDuellLobby({
       <header class="nav-header">
         <button type="button" class="nav-back" id="live-duell-back" data-testid="live-duell-back">&lt; SPIELMODUS</button>
       </header>
+      ${entrySegment}
       <h1 class="screen-title">Gegner einladen</h1>
       <p class="live-lobby-kicker" data-testid="live-lobby-game">Signal · Best of 5</p>
       ${lobbyErr}

@@ -122,6 +122,9 @@ import {
 } from './games/liveDuellScreens.js';
 import { createLiveDuellHub } from './games/liveDuellHub.js';
 import { createLiveDuellRun } from './games/liveDuellRun.js';
+import { createGroupRoomHub } from './games/groupRoomHub.js';
+import { renderGroupLivePlayPlaceholder, renderLiveEntrySegment } from './ui/groupLobby.js';
+import { liveDuelIsWaiting } from './lib/liveDuellDisplay.js';
 
 if (new URLSearchParams(location.search).has('screenshot')) {
   document.documentElement.classList.add('no-anim');
@@ -204,6 +207,13 @@ const state = {
   liveIncomingInvite: null,
   livePresenceHandle: null,
   liveInviteSub: null,
+  liveEntryMode: 'duel',
+  groupRoom: null,
+  groupModePref: 'points',
+  groupJoinCode: '',
+  groupJoinError: '',
+  groupLobbyError: '',
+  groupLobbyBusy: false,
   accountAuth: { connected: false, email: null, isAnonymous: true, userId: null },
   accountSheet: null,
   accountProfileMmr: null,
@@ -235,10 +245,18 @@ function navigate(route, opts = {}) {
   if (prevRoute === 'live-duell-ergebnis' && route !== 'live-duell-ergebnis') {
     liveRun.cleanupErgebnis();
   }
-  if (prevRoute.startsWith('live-duell') && !route.startsWith('live-duell')) {
+  if (prevRoute === 'group-live-spiel' && route !== 'group-live-spiel') {
+    groupHub.detachRoomSubscription();
+  }
+  if (
+    (prevRoute.startsWith('live-duell') || prevRoute === 'group-live-spiel') &&
+    !route.startsWith('live-duell') &&
+    route !== 'group-live-spiel'
+  ) {
     liveRun.cleanup();
     liveRun.cleanupErgebnis();
     liveHub.clearLiveSession();
+    groupHub.clearGroupSession();
   }
   state.route = route;
   Object.assign(state, opts);
@@ -253,10 +271,23 @@ function navigate(route, opts = {}) {
   }
   if (route === 'live-duell' && prevRoute !== 'live-duell') {
     void liveHub.refreshOpponents();
+    void groupHub.tryRestorePersistedRoom();
     const duelId = state.liveDuel?.duelId;
     if (duelId) {
       liveHub.attachDuelSubscription(duelId);
       void liveHub.syncDuelState(duelId);
+    }
+    const groupRoomId = state.groupRoom?.roomId;
+    if (groupRoomId && state.groupRoom?.status === 'lobby') {
+      groupHub.attachRoomSubscription(groupRoomId);
+      void groupHub.syncRoomState(groupRoomId);
+    }
+  }
+  if (route === 'group-live-spiel' && prevRoute !== 'group-live-spiel') {
+    const groupRoomId = state.groupRoom?.roomId;
+    if (groupRoomId) {
+      groupHub.attachRoomSubscription(groupRoomId);
+      void groupHub.syncRoomState(groupRoomId);
     }
   }
   if (route === 'live-duell-spiel' && prevRoute !== 'live-duell-spiel') {
@@ -974,6 +1005,29 @@ const liveRun = createLiveDuellRun({
   enterVersus: (json) => liveHub.enterVersus(json),
   detachHubSubscription: () => liveHub.detachDuelSubscription(),
 });
+
+const groupHub = createGroupRoomHub({
+  state,
+  supabase,
+  render,
+  navigate,
+  loadRemotePlayer,
+  isRemoteConnError,
+  showAppToast,
+  armRemoteBackShield,
+  armUiClickShield,
+  remoteBackShielded,
+  onRoomStarted: (_roomState) => {
+    /* M2: Live-Gruppenspielscreen einhängen */
+  },
+});
+
+function liveEntrySegmentLocked() {
+  const groupLocked = Boolean(state.groupRoom?.roomId && state.groupRoom?.status === 'lobby');
+  const duel = state.liveDuel;
+  const duelWaiting = Boolean(duel?.duelId && liveDuelIsWaiting(duel.status ?? ''));
+  return groupLocked || duelWaiting;
+}
 
 const accountFlow = createAccountFlow({
   state,
@@ -4311,7 +4365,17 @@ function render() {
       }
       break;
     case 'live-duell':
-      html = renderLiveDuellLobby(liveHub.lobbyViewModel());
+      if (state.liveEntryMode === 'group') {
+        html = groupHub.lobbyHtml();
+      } else {
+        html = renderLiveDuellLobby({
+          ...liveHub.lobbyViewModel(),
+          entrySegment: renderLiveEntrySegment('duel', { locked: liveEntrySegmentLocked() }),
+        });
+      }
+      break;
+    case 'group-live-spiel':
+      html = renderGroupLivePlayPlaceholder({ roomState: state.groupRoom?.stateJson ?? null });
       break;
     case 'live-duell-versus':
       html = renderLiveDuellVersus(state.liveDuel?.stateJson, loadRemotePlayer() || 'Spieler');
@@ -4430,7 +4494,14 @@ function render() {
       bindRemoteDuellErgebnis(app);
       break;
     case 'live-duell':
-      liveHub.bindLobby(app);
+      if (state.liveEntryMode === 'group') groupHub.bindGroupLobby(app);
+      else {
+        liveHub.bindLobby(app);
+        groupHub.bindLiveEntrySegment(app, { locked: liveEntrySegmentLocked() });
+      }
+      break;
+    case 'group-live-spiel':
+      groupHub.bindPlayPlaceholder(app);
       break;
     case 'live-duell-spiel':
       liveRun.bind(app);
