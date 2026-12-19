@@ -159,15 +159,201 @@ export function renderLiveDuellVersus(stateJson, myNameFallback) {
     </div>`;
 }
 
-export function renderLiveDuellSpielPlaceholder() {
+/** Krone E – schräge goldene 3-Zacken-Krone (Variante E). */
+export function renderLiveCrownE() {
+  return `<svg class="live-result-crown" width="52" height="44" viewBox="0 0 100 88" aria-hidden="true" data-testid="live-winner-crown">
+    <defs>
+      <linearGradient id="live-crown-gold" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FEF08A"/>
+        <stop offset=".55" stop-color="#FACC15"/>
+        <stop offset="1" stop-color="#F59E0B"/>
+      </linearGradient>
+      <linearGradient id="live-crown-band" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#D97706"/>
+        <stop offset=".5" stop-color="#FDE68A"/>
+        <stop offset="1" stop-color="#D97706"/>
+      </linearGradient>
+    </defs>
+    <g transform="translate(0,4) rotate(-10 50 44)">
+      <path d="M8,62 C6,48 5,34 6,20 C14,30 22,38 30,42 C38,30 45,16 50,4 C55,16 62,30 70,42 C78,38 86,30 94,20 C95,34 94,48 92,62 Z" fill="url(#live-crown-gold)" stroke="#FEF3C7" stroke-width="1.4" stroke-linejoin="round"/>
+      <path d="M6,60 Q50,52 94,60 L94,74 Q50,66 6,74 Z" fill="url(#live-crown-band)"/>
+      <circle cx="50" cy="4" r="4.5" fill="#FEF9C3"/>
+      <circle cx="6" cy="20" r="3.5" fill="#FEF9C3"/>
+      <circle cx="94" cy="20" r="3.5" fill="#FEF9C3"/>
+    </g>
+  </svg>`;
+}
+
+function escapeAttr(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+}
+
+function pipMarkup(pips, creatorColor, opponentColor) {
+  return (pips || [])
+    .map((p) => {
+      let cls = 'live-spiel-pip';
+      if (p.state === 'creator') cls += ' live-spiel-pip--creator';
+      else if (p.state === 'opponent') cls += ' live-spiel-pip--opponent';
+      else if (p.state === 'tie') cls += ' live-spiel-pip--tie';
+      else if (p.state === 'active') cls += ' live-spiel-pip--active';
+      const style =
+        p.state === 'creator'
+          ? ` style="--pip-fill:${escapeAttr(creatorColor)}"`
+          : p.state === 'opponent'
+            ? ` style="--pip-fill:${escapeAttr(opponentColor)}"`
+            : '';
+      return `<span class="${cls}"${style}></span>`;
+    })
+    .join('');
+}
+
+function resultCard(side, name, card, { highlight, crown, dust, color }) {
+  const hidden = card.hidden ? ' live-result-card--hidden' : '';
+  const win = highlight ? ' live-result-card--winner' : '';
+  const dustCls = dust === 'g2' ? ' live-result-card--dust-g2' : dust === 'v2' ? ' live-result-card--dust-v2' : '';
+  const crownBlock = highlight && crown ? `<div class="live-result-card__crown">${renderLiveCrownE()}</div>` : '';
+  const nameUp = escapeHtml(String(name || '').toUpperCase());
+  const label = escapeHtml(card.label || '– ms');
   return `
-    <div class="screen live-spiel-screen" data-screen="live-duell-spiel" data-testid="live-spiel-placeholder">
-      <header class="live-spiel-top">
-        <button type="button" class="icon-btn live-spiel-close" id="close-game" data-testid="close-game" aria-label="Live-Duell schließen">×</button>
-      </header>
-      <div class="live-spiel-placeholder">
-        <p class="live-spiel-placeholder__title">Live-Duell</p>
-        <p class="live-spiel-placeholder__sub">Spielstart folgt im nächsten Paket.</p>
+    <div class="live-result-card live-result-card--${side}${win}${hidden}${dustCls}" data-testid="live-result-${side}" style="--player-color:${escapeAttr(color)}">
+      ${crownBlock}
+      <div class="live-result-card__inner">
+        <span class="live-result-card__name">${nameUp}</span>
+        <span class="live-result-card__ms">${label}</span>
       </div>
     </div>`;
+}
+
+/**
+ * @param {ReturnType<import('../lib/liveDuellGame.js').createLiveGameViewModel>} view
+ * @param {{ creatorColor?: string, opponentColor?: string, opponentNameForLeave?: string }} [opts]
+ */
+export function renderLiveDuellSpiel(view, opts = {}) {
+  const creatorColor = opts.creatorColor || '#2ed3c6';
+  const opponentColor = opts.opponentColor || '#a78bfa';
+  const creatorScore = escapeHtml(String(view.creatorScore ?? 0));
+  const opponentScore = escapeHtml(String(view.opponentScore ?? 0));
+  const creatorName = escapeHtml(view.creatorName || 'Spieler 1');
+  const opponentName = escapeHtml(view.opponentName || 'Spieler 2');
+  const cInit = creatorName.charAt(0).toUpperCase() || 'S';
+  const oInit = opponentName.charAt(0).toUpperCase() || 'G';
+
+  let centerCls = 'live-spiel-center';
+  let centerInner = `<p class="live-spiel-center__wait">${escapeHtml(view.centerText || 'Warte …')}</p>`;
+  const showResultBall =
+    (view.centerMode === 'result' || view.phase === 'freeze' || view.phase === 'dust') &&
+    view.centerText &&
+    view.centerText !== 'Warte …';
+
+  if (view.phase === 'countdown' && view.countdownLabel) {
+    centerCls += ' live-spiel-center--countdown';
+    centerInner = `<p class="live-spiel-center__count" data-testid="live-countdown">${escapeHtml(view.countdownLabel)}</p>`;
+  } else if (showResultBall) {
+    centerCls += ' live-spiel-center--signal live-spiel-center--locked';
+    centerInner = `<div class="live-spiel-signal live-spiel-signal--locked" data-testid="live-signal-result"><span class="live-spiel-signal__ms">${escapeHtml(view.centerText)}</span></div>`;
+  } else if (view.signalActive || view.centerMode === 'signal') {
+    centerCls += ' live-spiel-center--signal';
+    centerInner = '<div class="live-spiel-signal" data-testid="live-signal"></div>';
+  } else if (view.centerText && view.centerText !== 'Warte …') {
+    centerCls += ' live-spiel-center--time';
+    centerInner = `<p class="live-spiel-center__ms">${escapeHtml(view.centerText)}</p>`;
+  }
+
+  const highlight = view.highlightSide;
+  const showCrown = view.phase === 'freeze' || view.phase === 'dust';
+
+  const leaveName = escapeHtml(opts.opponentNameForLeave || opponentName);
+
+  const leaveSheet = view.leaveSheetOpen
+    ? `<div class="live-leave-scrim" id="live-spiel-leave-scrim" data-testid="live-leave-scrim"></div>
+    <div class="live-leave-sheet modal-sheet" role="dialog" aria-labelledby="live-leave-title" data-testid="live-leave-sheet">
+      <div class="live-leave-sheet__handle" aria-hidden="true"></div>
+      <h2 class="live-leave-sheet__title" id="live-leave-title">Duell verlassen?</h2>
+      <p class="live-leave-sheet__sub">Dann gewinnt ${leaveName} das Duell.</p>
+      <button type="button" class="btn-primary live-leave-sheet__primary" id="live-spiel-continue" data-testid="live-spiel-continue">Weiterspielen</button>
+      <button type="button" class="btn-secondary live-leave-sheet__forfeit" id="live-spiel-forfeit" data-testid="live-spiel-forfeit">Aufgeben</button>
+    </div>`
+    : '';
+
+  const disc =
+    view.disconnectRemainingMs != null
+      ? `<p class="live-spiel-disc" data-testid="live-disconnect-grace">Gegner offline · ${Math.ceil(view.disconnectRemainingMs / 1000)} s</p>`
+      : '';
+
+  return `
+    <div class="screen live-spiel-screen" data-screen="live-duell-spiel" data-testid="live-spiel-screen" style="touch-action:manipulation">
+      <header class="live-spiel-head" data-testid="live-spiel-head">
+        <button type="button" class="icon-btn live-spiel-close" id="close-game" data-testid="close-game" aria-label="Aufgeben">×</button>
+        <div class="live-spiel-pips" aria-hidden="true" data-testid="live-round-pips">${pipMarkup(view.pips, creatorColor, opponentColor)}</div>
+        <span class="live-spiel-head__balance" aria-hidden="true"></span>
+      </header>
+      <div class="live-spiel-scoreboard" data-testid="live-scoreboard">
+        <div class="live-spiel-player live-spiel-player--creator" style="--player-color:${escapeAttr(creatorColor)}">
+          <span class="live-spiel-player__avatar" aria-hidden="true">${escapeHtml(cInit)}</span>
+          <span class="live-spiel-player__name">${creatorName}</span>
+        </div>
+        <div class="live-spiel-score" aria-label="Stand">
+          <span class="live-spiel-score__n" style="color:${escapeAttr(creatorColor)}">${creatorScore}</span>
+          <span class="live-spiel-score__sep">:</span>
+          <span class="live-spiel-score__n" style="color:${escapeAttr(opponentColor)}">${opponentScore}</span>
+        </div>
+        <div class="live-spiel-player live-spiel-player--opponent" style="--player-color:${escapeAttr(opponentColor)}">
+          <span class="live-spiel-player__name">${opponentName}</span>
+          <span class="live-spiel-player__avatar" aria-hidden="true">${escapeHtml(oInit)}</span>
+        </div>
+      </div>
+      ${disc}
+      <div class="${centerCls}" data-testid="live-spiel-center">${centerInner}</div>
+      <div class="live-spiel-results" data-testid="live-spiel-results">
+        ${resultCard('creator', view.creatorName, view.creatorResult, {
+          highlight: highlight === 'creator',
+          crown: showCrown,
+          dust: view.dust?.creator,
+          color: creatorColor,
+        })}
+        ${resultCard('opponent', view.opponentName, view.opponentResult, {
+          highlight: highlight === 'opponent',
+          crown: showCrown,
+          dust: view.dust?.opponent,
+          color: opponentColor,
+        })}
+      </div>
+      ${leaveSheet}
+    </div>`;
+}
+
+export function renderLiveDuellErgebnisPlaceholder(stateJson) {
+  const duel = stateJson?.duel;
+  const c = Number(duel?.creator_score) || 0;
+  const o = Number(duel?.opponent_score) || 0;
+  return `
+    <div class="screen live-ergebnis-screen" data-screen="live-duell-ergebnis" data-testid="live-ergebnis-placeholder">
+      <header class="nav-header">
+        <button type="button" class="nav-back" id="live-ergebnis-back" data-testid="live-ergebnis-back">&lt; LIVE-DUELL</button>
+      </header>
+      <h1 class="screen-title">Duell beendet</h1>
+      <p class="live-ergebnis-placeholder__score" data-testid="live-ergebnis-score">${c} : ${o}</p>
+      <p class="live-ergebnis-placeholder__sub">Endergebnis wird in Paket L4 ausgebaut.</p>
+    </div>`;
+}
+
+/** @deprecated Nur noch Tests — nutze renderLiveDuellSpiel */
+export function renderLiveDuellSpielPlaceholder() {
+  return renderLiveDuellSpiel(
+    {
+      phase: 'wait',
+      centerMode: 'wait',
+      centerText: 'Platzhalter',
+      creatorName: 'Spieler',
+      opponentName: 'Gegner',
+      creatorScore: 0,
+      opponentScore: 0,
+      creatorResult: { label: '– ms', hidden: false },
+      opponentResult: { label: '– ms', hidden: false },
+      pips: [],
+      leaveSheetOpen: false,
+      signalActive: false,
+    },
+    {}
+  );
 }

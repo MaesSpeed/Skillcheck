@@ -507,6 +507,7 @@ export function createLiveDuellHub(ctx) {
     onIncomingInvite,
     syncDuelState,
     attachDuelSubscription,
+    detachDuelSubscription,
     clearLiveSession,
     leaveLiveSpielPlaceholder,
     lobbyViewModel,
