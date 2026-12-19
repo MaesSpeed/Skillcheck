@@ -117,7 +117,7 @@ export function createAccountFlow(ctx) {
       dot.className = 'account-fab__dot account-fab__dot--connected';
       dot.textContent = '✓';
     } else {
-      dot.className = 'account-fab__dot';
+      dot.className = 'account-fab__dot account-fab__dot--guest';
       dot.textContent = '';
     }
   }

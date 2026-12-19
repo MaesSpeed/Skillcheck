@@ -5369,16 +5369,19 @@ html.no-anim .board-frame {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.28);
   font-size: 0.5rem;
   line-height: 9px;
   text-align: center;
-  color: #0a1412;
   font-weight: 700;
 }
 
+.account-fab__dot--guest {
+  background: #f59e0b;
+}
+
 .account-fab__dot--connected {
-  background: #2ed3c6;
+  background: #34d399;
+  color: #052018;
   width: 10px;
   height: 10px;
   line-height: 10px;
@@ -5416,21 +5419,33 @@ html.no-anim .board-frame {
   max-height: min(88dvh, 640px);
 }
 
+.account-sheet--guest-fit.modal-sheet {
+  max-height: none;
+}
+
 .account-sheet__head {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 8px 18px 4px;
+  justify-content: center;
+  padding: 4px 44px 2px;
+  min-height: 40px;
 }
 
 .account-sheet__kicker {
   margin: 0;
   font-size: 0.72rem;
   letter-spacing: 0.14em;
-  color: var(--text-muted);
+  color: #2ed3c6;
+  text-align: center;
+  font-weight: 600;
 }
 
 .account-sheet__close {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
   border: none;
   background: transparent;
   color: #fff;
@@ -5459,14 +5474,16 @@ html.no-anim .board-frame {
 }
 
 .account-sheet__avatar {
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
   display: grid;
   place-items: center;
   font-weight: 600;
-  font-size: 0.95rem;
-  background: linear-gradient(145deg, rgba(46, 211, 198, 0.35), rgba(167, 139, 250, 0.35));
+  font-size: 1rem;
+  color: #2ed3c6;
+  background: rgba(46, 211, 198, 0.16);
+  border: 1px solid rgba(46, 211, 198, 0.42);
 }
 
 .account-sheet__name {
@@ -5484,19 +5501,44 @@ html.no-anim .board-frame {
 }
 
 .account-sheet__pill--guest {
-  color: var(--text-muted);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.12);
 }
 
 .account-sheet__pill--connected {
-  border-color: rgba(46, 211, 198, 0.45);
-  color: #2ed3c6;
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #34d399;
+  background: rgba(46, 211, 198, 0.08);
 }
 
 .account-sheet__mmr {
   font-size: 0.75rem;
-  color: #a78bfa;
+  color: #2ed3c6;
   text-align: right;
   white-space: nowrap;
+}
+
+.account-sheet__inset-card {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+}
+
+.account-sheet__inset-card--meta {
+  margin-bottom: 14px;
+}
+
+.account-sheet__inset-card .account-sheet__hint,
+.account-sheet__inset-card .account-sheet__info,
+.account-sheet__inset-card .account-sheet__otp-banner {
+  margin: 0;
+}
+
+.account-sheet__inset-card .account-sheet__meta {
+  margin: 0;
 }
 
 .account-sheet__hint,
@@ -5589,7 +5631,7 @@ html.no-anim .board-frame {
   align-items: flex-start;
   font-size: 0.84rem;
   color: var(--text-muted);
-  margin: 0 0 14px;
+  margin: 0;
 }
 
 .account-sheet__otp-banner svg {
@@ -5644,7 +5686,7 @@ html.no-anim .board-frame {
 }
 
 .account-sheet__meta {
-  margin: 0 0 16px;
+  margin: 0;
   font-size: 0.84rem;
 }
 
@@ -5666,8 +5708,8 @@ html.no-anim .board-frame {
 }
 
 .account-sheet__actions {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
 
@@ -5708,4 +5750,67 @@ html.no-anim .board-frame {
   .account-sheet__otp-row {
     gap: 5px;
   }
+}
+
+.account-sheet--guest-fit .sheet-grab {
+  margin: 6px auto 0;
+}
+
+.account-sheet--guest-fit .account-sheet__body {
+  padding: 0 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  overflow-y: visible;
+}
+
+.account-sheet--guest-fit .account-sheet__profile {
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  gap: 10px;
+}
+
+.account-sheet--guest-fit .account-sheet__inset-card--hint {
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+
+.account-sheet--guest-fit .account-sheet__inset-card--hint .account-sheet__hint {
+  font-size: 0.78rem;
+  line-height: 1.38;
+}
+
+.account-sheet--guest-fit .account-sheet__tabs {
+  margin-bottom: 8px;
+  gap: 6px;
+}
+
+.account-sheet--guest-fit .account-sheet__tab {
+  min-height: 36px;
+  padding: 7px 4px;
+  font-size: 0.66rem;
+}
+
+.account-sheet--guest-fit .account-sheet__label {
+  margin-bottom: 4px;
+  font-size: 0.72rem;
+}
+
+.account-sheet--guest-fit .account-sheet__input {
+  min-height: 42px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  font-size: 0.95rem;
+}
+
+.account-sheet--guest-fit .account-sheet__primary {
+  min-height: 44px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.account-sheet--guest-fit .account-sheet__fine {
+  margin-top: 6px;
+  font-size: 0.68rem;
+}
+
+.account-sheet--guest-fit .account-sheet__error {
+  margin-top: 6px;
 }

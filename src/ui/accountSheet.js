@@ -17,7 +17,7 @@ const escAttr = (s) => esc(s).replace(/"/g, '&quot;');
 export function accountButtonHtml(auth) {
   const dotCls = auth?.connected
     ? 'account-fab__dot account-fab__dot--connected'
-    : 'account-fab__dot';
+    : 'account-fab__dot account-fab__dot--guest';
   const dotLabel = auth?.connected ? 'Konto verbunden' : 'Gast-Konto';
   return `<button type="button" class="account-fab" id="account-fab" data-testid="account-fab" aria-label="Konto">
     <span class="${dotCls}" data-testid="account-fab-dot" aria-hidden="true">${auth?.connected ? '✓' : ''}</span>
@@ -80,10 +80,11 @@ export function renderAccountSheetMarkup(vm) {
     const email = escAttr(vm.emailInput || '');
     const canSend = isPlausibleEmail(vm.emailInput);
     const sendDisabled = vm.busy || !canSend ? ' disabled' : '';
-    const hint =
+    const hintInner =
       vm.infoHint != null
         ? `<p class="account-sheet__info account-sheet__info--highlight" data-testid="account-info-hint">${esc(vm.infoHint)}</p>`
         : '<p class="account-sheet__hint">E-Mail verknüpfen — MMR, Gegnerliste und Highscores bleiben erhalten und sind auf jedem Gerät synchron.</p>';
+    const hint = `<div class="account-sheet__inset-card account-sheet__inset-card--hint">${hintInner}</div>`;
     return `${profileCardHtml({
       playerName: vm.playerName || 'Spieler',
       mmrLabel: vm.mmrLabel || '1.000 MMR',
@@ -105,7 +106,7 @@ export function renderAccountSheetMarkup(vm) {
     const resendLabel =
       (vm.resendSec ?? 0) > 0 ? `Erneut senden (${vm.resendSec}s)` : 'Erneut senden';
     const status = vm.busy ? 'Wird geprüft …' : '6-stelliger Code';
-    return `<p class="account-sheet__otp-banner" data-testid="account-otp-banner">${MAIL_ICON}<span>Code an <strong>${esc(vm.otpEmail || '')}</strong> gesendet · <button type="button" class="account-sheet__link" data-account-back-email>Zurück</button></span></p>
+    return `<div class="account-sheet__inset-card account-sheet__inset-card--otp-banner" data-testid="account-otp-banner"><p class="account-sheet__otp-banner">${MAIL_ICON}<span>Code an <strong>${esc(vm.otpEmail || '')}</strong> gesendet · <button type="button" class="account-sheet__link" data-account-back-email>Zurück</button></span></p></div>
     <div class="account-sheet__otp-row" data-testid="account-otp-row">${otpInputsHtml()}</div>
     <div class="account-sheet__otp-meta">
       <span data-testid="account-otp-status">${esc(status)}</span>
@@ -122,10 +123,12 @@ export function renderAccountSheetMarkup(vm) {
       pill: '✓ Verbunden',
       pillClass: 'account-sheet__pill--connected',
     })}
-    <dl class="account-sheet__meta">
-      <div><dt>E-Mail</dt><dd data-testid="account-email-display">${esc(vm.email || '')}</dd></div>
-      <div><dt>Status</dt><dd data-testid="account-status-line">${esc(mmrShort)} MMR · Daten synchron</dd></div>
-    </dl>
+    <div class="account-sheet__inset-card account-sheet__inset-card--meta">
+      <dl class="account-sheet__meta">
+        <div><dt>E-Mail</dt><dd data-testid="account-email-display">${esc(vm.email || '')}</dd></div>
+        <div><dt>Status</dt><dd data-testid="account-status-line">${esc(mmrShort)} MMR · Daten synchron</dd></div>
+      </dl>
+    </div>
     <div class="account-sheet__rename" data-testid="account-rename-wrap" ${vm.renaming ? '' : 'hidden'}>
       <input type="text" class="account-sheet__input" id="account-rename-input" data-testid="account-rename-input" maxlength="12" autocomplete="nickname" value="${escAttr(vm.renameValue || vm.playerName || '')}" />
       <button type="button" class="btn-primary account-sheet__primary" data-account-rename-save data-testid="account-rename-save">Speichern</button>
@@ -138,13 +141,17 @@ export function renderAccountSheetMarkup(vm) {
   };
 
   let body = '';
+  let sheetMod = 'account-sheet';
   if (connected) body = connectedBody();
   else if (phase === 'otp') body = otpBody();
-  else body = guestBody();
+  else {
+    body = guestBody();
+    sheetMod += ' account-sheet--guest-fit';
+  }
 
   return `<div class="account-sheet-overlay" id="account-sheet" data-testid="account-sheet">
     <div class="account-sheet-scrim" data-account-scrim></div>
-    <div class="modal-sheet account-sheet" role="dialog" aria-labelledby="account-sheet-title">
+    <div class="modal-sheet ${sheetMod}" role="dialog" aria-labelledby="account-sheet-title">
       <div class="sheet-grab" aria-hidden="true"></div>
       <div class="account-sheet__head">
         <p class="account-sheet__kicker" id="account-sheet-title">KONTO</p>

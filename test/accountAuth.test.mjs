@@ -10,6 +10,7 @@ import {
   mapOtpError,
   parseOtpPaste,
   otpCodeFromCells,
+  initialsFromName,
 } from '../src/lib/accountAuth.js';
 import { createSupabaseClient, SESSION_STORAGE_KEY } from '../src/lib/supabaseClient.js';
 
@@ -50,6 +51,7 @@ record(
 );
 record('parseOtpPaste 6 Ziffern', parseOtpPaste('12 3456')?.join('') === '123456');
 record('otpCodeFromCells', otpCodeFromCells(['1', '2', '3', '4', '5', '6']) === '123456');
+record('initialsFromName ein Buchstabe', initialsFromName('Dominik') === 'D');
 record(
   'mapOtpError ungültig',
   mapOtpError({ code: 'otp', message: 'Invalid token' }).includes('ungültig')
@@ -305,6 +307,21 @@ try {
     record(`${width}x${height}: Sheet sichtbar`, await sheet.isVisible());
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
     record(`${width}x${height}: kein horizontales Overflow`, overflow);
+    if (width === 375 && height === 667) {
+      const sendVisible = await page.evaluate(() => {
+        const btn = document.querySelector('[data-testid="account-send-code"]');
+        const sheet = document.querySelector('.account-sheet--guest-fit');
+        if (!btn || !sheet) return false;
+        const br = btn.getBoundingClientRect();
+        const sr = sheet.getBoundingClientRect();
+        return br.bottom <= window.innerHeight + 1 && br.top >= sr.top - 1 && br.height > 0;
+      });
+      record('375x667: Code senden ohne Scroll sichtbar', sendVisible);
+      const guestDot = await page.evaluate(() =>
+        document.querySelector('[data-testid="account-fab-dot"]')?.classList.contains('account-fab__dot--guest')
+      );
+      record('Gast-Punkt Klasse amber', guestDot);
+    }
     await page.close();
   }
 } finally {
