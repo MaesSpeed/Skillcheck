@@ -24,6 +24,8 @@ import {
   findPendingFreezeHistoryEntry,
   groupCountdownFinished,
   groupCountdownLabelAt,
+  initialGroupGameCountdownDone,
+  GROUP_POST_START_BUFFER_MS,
   localGroupReactionFromTap,
   parseGroupRoundSubmissions,
   shouldScheduleRoundTimeout,
@@ -561,16 +563,24 @@ export function createGroupRoomRun(ctx) {
     const offsetMs = computeServerOffsetMs(json.server_time, now());
     const room = json.room;
     const rs = room.round_state || {};
+    const roundNo = Number(rs.round_number) || 1;
+    const roundStartedAtMs = rs.started_at ? Date.parse(String(rs.started_at)) : null;
+    const serverNowMs = toServerMs(now(), offsetMs);
+    const gameCountdownDone = initialGroupGameCountdownDone(roundNo, roundStartedAtMs, serverNowMs);
+    const countdownStartedAtServerMs =
+      roundStartedAtMs != null && Number.isFinite(roundStartedAtMs)
+        ? roundStartedAtMs + GROUP_POST_START_BUFFER_MS
+        : serverNowMs + 40;
 
     const run = {
       roomId: session.roomId,
       offsetMs,
-      roundNo: Number(rs.round_number) || 1,
-      roundStartedAtMs: rs.started_at ? Date.parse(String(rs.started_at)) : null,
+      roundNo,
+      roundStartedAtMs,
       signalAtServerMs: null,
       signalPerfAt: null,
-      countdownStartedAtServerMs: toServerMs(now(), offsetMs) + 40,
-      gameCountdownDone: false,
+      countdownStartedAtServerMs,
+      gameCountdownDone,
       freezeUntilServerMs: null,
       dustUntilServerMs: null,
       freezeScheduled: false,

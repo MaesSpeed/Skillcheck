@@ -452,10 +452,20 @@ export function createGroupRoomClient(sb, opts = {}) {
       },
     );
 
-    const playersSub = subscribePostgresChanges('group_room_players', filterPlayers, ({ record }) => {
-      if (!record) return;
-      onPlayerChange?.(record);
-    });
+    const playersSub = subscribePostgresChanges(
+      'group_room_players',
+      filterPlayers,
+      ({ record }) => {
+        if (!record) return;
+        onPlayerChange?.(record);
+      },
+      {
+        onConnectionStatus: (status, detail) => {
+          onConnectionStatus?.(status, detail);
+          if (status === 'reconnected') onResync?.();
+        },
+      },
+    );
 
     return {
       refreshState: () => onResync?.(),
