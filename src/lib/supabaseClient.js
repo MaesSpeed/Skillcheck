@@ -11,10 +11,36 @@ function rpcRow(body) {
   return body;
 }
 
-function err(code, message) {
+function err(code, message, extra = {}) {
   const e = new Error(message);
   e.code = code;
+  Object.assign(e, extra);
   return e;
+}
+
+function decodeJwtPayload(accessToken) {
+  if (!accessToken) return null;
+  const part = accessToken.split('.')[1];
+  if (!part) return null;
+  try {
+    return JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/')));
+  } catch {
+    return null;
+  }
+}
+
+function userFromAuthPayload(payload, prev = {}) {
+  const u = payload?.user;
+  const email = (u?.email || payload?.email || prev.email || '').trim() || null;
+  const isAnonymous =
+    u?.is_anonymous === true ||
+    payload?.is_anonymous === true ||
+    prev.is_anonymous === true ||
+    (!email && u?.is_anonymous !== false);
+  return {
+    email,
+    is_anonymous: email ? false : isAnonymous,
+  };
 }
 
 export function createSupabaseClient(options = {}) {
@@ -48,11 +74,16 @@ export function createSupabaseClient(options = {}) {
       return null;
     }
   }
-  const sessionFromPayload = (payload) => ({
-    access_token: payload.access_token,
-    refresh_token: payload.refresh_token,
-    expires_at: Date.now() + (payload.expires_in ?? 3600) * 1000,
-  });
+  const sessionFromPayload = (payload, prev = null) => {
+    const meta = userFromAuthPayload(payload, prev ?? loadSession() ?? {});
+    return {
+      access_token: payload.access_token,
+      refresh_token: payload.refresh_token,
+      expires_at: Date.now() + (payload.expires_in ?? 3600) * 1000,
+      email: meta.email,
+      is_anonymous: meta.is_anonymous,
+    };
+  };
   const isExpired = (session) => !session?.expires_at || Date.now() >= session.expires_at - EXPIRY_BUFFER_MS;
 
   async function request(path, init = {}) {
@@ -110,6 +141,182 @@ export function createSupabaseClient(options = {}) {
 
   async function ensureSession() {
     return getSession();
+  }
+
+  async function authRequest(path, init = {}, authRetry = true) {
+    const session = await getSession();
+    const res = await request(path, {
+      ...init,
+      headers: {
+        ...AUTH_HEADERS,
+        Authorization: `Bearer ${session.access_token}`,
+        ...(init.headers || {}),
+      },
+    });
+    if (res.status === 401 && authRetry) {
+      try {
+        await refreshSession(session.refresh_token);
+      } catch {
+        await signUpAnonymous();
+      }
+      return authRequest(path, init, false);
+    }
+    const body = await res.json().catch(() => ({}));
+    return { res, body };
+  }
+
+  async function fetchAuthUser() {
+    const { res, body } = await authRequest('/auth/v1/user', { method: 'GET', headers: { Accept: 'application/json' } });
+    if (!res.ok) throw err('auth', body?.msg || body?.message || 'Nutzerdaten nicht geladen');
+    return body;
+  }
+
+  async function getAuthState() {
+    await getSession();
+    let session = loadSession();
+    let user = null;
+    try {
+      user = await fetchAuthUser();
+      if (user && session) {
+        session = {
+          ...session,
+          email: user.email || session.email || null,
+          is_anonymous: user.is_anonymous === true && !user.email,
+        };
+        saveSession(session);
+      }
+    } catch {
+      const jwt = decodeJwtPayload(session?.access_token);
+      if (jwt && session) {
+        session = {
+          ...session,
+          email: session.email ?? jwt.email ?? null,
+          is_anonymous: jwt.is_anonymous === true && !jwt.email,
+        };
+      }
+    }
+    const jwt = decodeJwtPayload(session?.access_token);
+    const email = (user?.email || session?.email || jwt?.email || '').trim() || null;
+    const isAnonymous =
+      user != null ? Boolean(user.is_anonymous) && !email : session?.is_anonymous !== false && !email;
+    return {
+      userId: jwt?.sub ?? null,
+      email,
+      isAnonymous,
+      connected: Boolean(email),
+      session,
+    };
+  }
+
+  async function requestEmailLink(email) {
+    const trimmed = String(email || '').trim();
+    const { res, body } = await authRequest('/auth/v1/user', {
+      method: 'PUT',
+      body: JSON.stringify({ email: trimmed }),
+    });
+    if (res.status === 429) throw err('rate', 'Zu viele Anfragen');
+    if (res.status === 422 || res.status === 400) {
+      const msg = body?.msg || body?.message || body?.error_description || '';
+      const code = String(body?.error_code || body?.code || '').toLowerCase();
+      const exists =
+        code === 'email_exists' ||
+        String(msg).toLowerCase().includes('already been registered') ||
+        String(msg).toLowerCase().includes('already registered');
+      if (exists) {
+        throw err('email_exists', msg || 'E-Mail bereits registriert', {
+          error_code: code,
+          status: res.status,
+        });
+      }
+      throw err('auth', msg || 'Anfrage fehlgeschlagen');
+    }
+    if (!res.ok) throw err('auth', body?.msg || body?.message || 'Code konnte nicht gesendet werden');
+    return { verifyType: 'email_change', email: trimmed };
+  }
+
+  async function requestEmailSignIn(email, { createUser = false } = {}) {
+    const trimmed = String(email || '').trim();
+    const res = await request('/auth/v1/otp', {
+      method: 'POST',
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({ email: trimmed, create_user: !!createUser }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 429) throw err('rate', 'Zu viele Anfragen');
+    if (!res.ok) throw err('auth', body.msg || body.error_description || body.message || 'Code konnte nicht gesendet werden');
+    return { verifyType: 'email', email: trimmed };
+  }
+
+  async function requestEmailLinkOrSignIn(email) {
+    try {
+      return { ...(await requestEmailLink(email)), authMode: 'upgrade', usedFallback: false };
+    } catch (e) {
+      if (e.code !== 'email_exists') throw e;
+      await requestEmailSignIn(email, { createUser: false });
+      return { verifyType: 'email', email: String(email).trim(), authMode: 'signin', usedFallback: true };
+    }
+  }
+
+  async function verifyEmailOtp(email, token, type) {
+    const res = await request('/auth/v1/verify', {
+      method: 'POST',
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({ email: String(email).trim(), token: String(token).trim(), type }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 429) throw err('rate', 'Zu viele Anfragen');
+    if (!res.ok) {
+      const msg = body.msg || body.error_description || body.message || 'Verifizierung fehlgeschlagen';
+      throw err('otp', msg);
+    }
+    const prev = loadSession();
+    const session = sessionFromPayload(body, prev);
+    saveSession(session);
+    return { session, user: body.user ?? null };
+  }
+
+  async function signOut() {
+    const session = loadSession();
+    try {
+      if (session?.access_token) {
+        await request('/auth/v1/logout', {
+          method: 'POST',
+          headers: {
+            ...AUTH_HEADERS,
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({ refresh_token: session.refresh_token }),
+        });
+      }
+    } catch {
+      /* weiter mit neuem Gast */
+    }
+    clearSession();
+    return signUpAnonymous();
+  }
+
+  async function fetchPlayerProfile(userId) {
+    const uid = userId || getAuthUserId();
+    if (!uid) return { name: null, mmr: null };
+    const qPlayer = `id=eq.${encodeURIComponent(uid)}&select=name,color`;
+    const qStats = `player_id=eq.${encodeURIComponent(uid)}&select=mmr`;
+    let name = null;
+    let mmr = null;
+    try {
+      const players = await authGet(`/rest/v1/players?${qPlayer}`);
+      const row = Array.isArray(players) ? players[0] : players;
+      if (row?.name) name = String(row.name);
+    } catch {
+      /* optional */
+    }
+    try {
+      const stats = await authGet(`/rest/v1/live_player_stats?${qStats}`);
+      const row = Array.isArray(stats) ? stats[0] : stats;
+      if (row?.mmr != null) mmr = Number(row.mmr);
+    } catch {
+      /* optional */
+    }
+    return { name, mmr };
   }
 
   async function authGet(path, authRetry = true) {
@@ -187,6 +394,14 @@ export function createSupabaseClient(options = {}) {
     rpc,
     hasStoredSession,
     getAuthUserId,
+    getAuthState,
+    requestEmailLink,
+    requestEmailSignIn,
+    requestEmailLinkOrSignIn,
+    verifyEmailOtp,
+    signOut,
+    fetchPlayerProfile,
+    fetchAuthUser,
     fetchDuelSeed,
     fetchDuelOpenMeta,
     fetchDuelResults,
