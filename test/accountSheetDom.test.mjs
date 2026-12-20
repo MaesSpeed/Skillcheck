@@ -2,9 +2,14 @@ import assert from 'node:assert/strict';
 import { parseHTML } from 'linkedom';
 import {
   mountAccountSheet,
+  renderAccountSheetMarkup,
   updateAccountSheet,
   updateAccountResendButton,
 } from '../src/ui/accountSheet.js';
+
+const REMOVED_GUEST_HINT =
+  'E-Mail verknüpfen — MMR, Gegnerliste und Highscores bleiben erhalten und sind auf jedem Gerät synchron.';
+const REMOVED_FINE = 'Ohne Passwort · Code kommt per E-Mail';
 
 const { document } = parseHTML('<!doctype html><html><body></body></html>');
 globalThis.document = document;
@@ -39,6 +44,53 @@ const baseOtpVm = {
   busy: false,
   error: '',
 };
+
+const baseGuestVm = {
+  phase: 'guest',
+  connected: false,
+  playerName: 'Test',
+  mmrLabel: '1.000 MMR',
+  emailInput: '',
+  authMode: 'upgrade',
+  busy: false,
+  error: '',
+  infoHint: null,
+};
+
+{
+  const html = renderAccountSheetMarkup(baseGuestVm);
+  record('Gast: kein Standard-Hinweistext', !html.includes(REMOVED_GUEST_HINT));
+  record('Gast: kein Hinweis-Inset ohne infoHint', !html.includes('account-sheet__inset-card--hint'));
+  record('Gast: kein Fine-Print', !html.includes(REMOVED_FINE));
+  record('Gast: kein account-sheet__fine', !html.includes('account-sheet__fine'));
+
+  const withHint = renderAccountSheetMarkup({
+    ...baseGuestVm,
+    infoHint: 'Test-Hinweis für Anmeldung',
+  });
+  record('Gast: infoHint rendert Inset', withHint.includes('account-sheet__inset-card--hint'));
+  record('Gast: infoHint sichtbar', withHint.includes('data-testid="account-info-hint"'));
+  record(
+    'Gast: infoHint Inhalt',
+    withHint.includes('Test-Hinweis für Anmeldung') && withHint.includes('account-sheet__info--highlight')
+  );
+}
+
+{
+  const connectedHtml = renderAccountSheetMarkup({
+    phase: 'guest',
+    connected: true,
+    playerName: 'Verbunden',
+    mmrLabel: '1.234 MMR',
+    email: 'user@beispiel.de',
+    renaming: false,
+    error: '',
+  });
+  record('Verbunden: E-Mail-Zeile', connectedHtml.includes('data-testid="account-email-display"'));
+  record('Verbunden: kein Status-Testid', !connectedHtml.includes('data-testid="account-status-line"'));
+  record('Verbunden: kein Status-Dt', !/<dt>Status<\/dt>/.test(connectedHtml));
+  record('Verbunden: kein Daten synchron', !connectedHtml.includes('Daten synchron'));
+}
 
 {
   const app = document.createElement('div');
