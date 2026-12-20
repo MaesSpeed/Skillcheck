@@ -2260,21 +2260,16 @@ html.no-anim .board-frame {
   border-right: 1px solid rgba(255, 255, 255, 0.12);
 }
 .duell-split--triple .duell-split__half {
-  min-height: 76px;
-  padding: 10px 4px;
+  min-height: 68px;
+  padding: 12px 4px;
+  gap: 0;
+}
+.duell-split--triple .duell-split__dot {
+  margin-bottom: 6px;
 }
 .duell-split--triple .duell-split__title {
-  font-size: clamp(0.72rem, 3.1vw, 0.88rem);
-}
-.duell-split--triple .duell-split__sub {
-  font-size: clamp(0.58rem, 2.6vw, 0.64rem);
-  text-align: center;
-  line-height: 1.15;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 0 2px;
+  font-size: clamp(0.78rem, 3.4vw, 0.92rem);
+  line-height: 1.2;
 }
 .duell-split__dot--live {
   background: #ff6b5a;
@@ -2309,11 +2304,6 @@ html.no-anim .board-frame {
 .duell-split__title {
   font-size: 0.92rem;
   font-weight: 600;
-}
-.duell-split__sub {
-  font-size: 0.68rem;
-  color: var(--text-muted);
-  font-weight: 500;
 }
 .duell-split__badge {
   flex-shrink: 0;
