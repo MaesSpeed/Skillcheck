@@ -94,11 +94,10 @@ function accountSheetLayout(vm) {
     const email = escAttr(vm.emailInput || '');
     const canSend = isPlausibleEmail(vm.emailInput);
     const sendDisabled = vm.busy || !canSend ? ' disabled' : '';
-    const hintInner =
+    const hint =
       vm.infoHint != null
-        ? `<p class="account-sheet__info account-sheet__info--highlight" data-testid="account-info-hint">${esc(vm.infoHint)}</p>`
-        : '<p class="account-sheet__hint">E-Mail verknüpfen — MMR, Gegnerliste und Highscores bleiben erhalten und sind auf jedem Gerät synchron.</p>';
-    const hint = `<div class="account-sheet__inset-card account-sheet__inset-card--hint">${hintInner}</div>`;
+        ? `<div class="account-sheet__inset-card account-sheet__inset-card--hint"><p class="account-sheet__info account-sheet__info--highlight" data-testid="account-info-hint">${esc(vm.infoHint)}</p></div>`
+        : '';
     return `${profileCardHtml({
       playerName: vm.playerName || 'Spieler',
       mmrLabel: vm.mmrLabel || '1.000 MMR',
@@ -111,7 +110,6 @@ function accountSheetLayout(vm) {
     <input type="email" class="account-sheet__input" id="account-email-input" data-testid="account-email-input"
       autocomplete="email" inputmode="email" placeholder="name@beispiel.de" value="${email}" />
     <button type="button" class="btn-primary account-sheet__primary" data-account-send-code data-testid="account-send-code"${sendDisabled}>Code senden</button>
-    <p class="account-sheet__fine">Ohne Passwort · Code kommt per E-Mail</p>
     <p class="account-sheet__error" data-testid="account-error" ${vm.error ? '' : 'hidden'}>${esc(vm.error || '')}</p>`;
   };
 
@@ -130,7 +128,6 @@ function accountSheetLayout(vm) {
   };
 
   const connectedBody = () => {
-    const mmrShort = String(vm.mmrLabel || '1.000 MMR').replace(/\s*MMR\s*$/i, '');
     return `${profileCardHtml({
       playerName: vm.playerName || 'Spieler',
       mmrLabel: vm.mmrLabel || '1.000 MMR',
@@ -140,7 +137,6 @@ function accountSheetLayout(vm) {
     <div class="account-sheet__inset-card account-sheet__inset-card--meta">
       <dl class="account-sheet__meta">
         <div><dt>E-Mail</dt><dd data-testid="account-email-display">${esc(vm.email || '')}</dd></div>
-        <div><dt>Status</dt><dd data-testid="account-status-line">${esc(mmrShort)} MMR · Daten synchron</dd></div>
       </dl>
     </div>
     <div class="account-sheet__rename" data-testid="account-rename-wrap" ${vm.renaming ? '' : 'hidden'}>
