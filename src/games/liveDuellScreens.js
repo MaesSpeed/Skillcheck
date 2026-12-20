@@ -4,6 +4,7 @@ import {
   liveCodeValidityLabel,
   normalizeLiveCodeInput,
 } from '../lib/liveDuellDisplay.js';
+import { renderLiveCountdown } from '../lib/liveCountdown.js';
 
 
 function escapeHtml(s) {
@@ -250,7 +251,7 @@ export function renderLiveDuellSpiel(view, opts = {}) {
 
   if (view.phase === 'countdown' && view.countdownLabel) {
     centerCls += ' live-spiel-center--countdown';
-    centerInner = `<p class="live-spiel-center__count" data-testid="live-countdown">${escapeHtml(view.countdownLabel)}</p>`;
+    centerInner = renderLiveCountdown(view.countdownLabel, { testId: 'live-countdown' });
   } else if (showResultBall) {
     centerCls += ' live-spiel-center--signal live-spiel-center--locked';
     centerInner = `<div class="live-spiel-signal live-spiel-signal--locked" data-testid="live-signal-result"><span class="live-spiel-signal__ms">${escapeHtml(view.centerText)}</span></div>`;

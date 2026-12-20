@@ -71,6 +71,28 @@ html.no-anim .start-signal__ghost {
   opacity: 0 !important;
 }
 
+html.no-anim .live-countdown__label,
+html.no-anim .live-countdown__arc-path,
+html.no-anim .live-countdown__shockwave,
+html.no-anim .live-countdown__streak {
+  animation: none !important;
+}
+
+html.no-anim .live-countdown__label {
+  opacity: 1 !important;
+  transform: translate(-50%, -50%) scale(1) !important;
+  filter: none !important;
+}
+
+html.no-anim .live-countdown__arc-path {
+  stroke-dashoffset: 0 !important;
+}
+
+html.no-anim .live-countdown__shockwave,
+html.no-anim .live-countdown__streak {
+  opacity: 0 !important;
+}
+
 html.no-anim .gr-zeit-overlay,
 html.no-anim .gr-zeit-overlay__scrim,
 html.no-anim .gr-zeit-overlay__card {
@@ -2983,24 +3005,304 @@ html.no-anim .board-frame {
   justify-content: center;
   margin: 12px 0 20px;
 }
-.live-spiel-center--countdown::before {
-  content: '';
-  position: absolute;
-  width: 140px;
-  height: 140px;
-  border-radius: 50%;
-  border: 2px dashed rgba(255, 255, 255, 0.14);
-  pointer-events: none;
-}
 .live-spiel-center--countdown {
   position: relative;
 }
-.live-spiel-center__count {
+
+/* Live-Duell / Gruppen-Live — animated 3 · 2 · 1 · GO */
+.live-countdown {
+  position: relative;
+  width: min(58vw, 220px);
+  aspect-ratio: 1;
+  flex-shrink: 0;
+}
+
+.live-countdown__frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.live-countdown__ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.1);
+}
+
+.live-countdown__arc {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.live-countdown__arc-path {
+  --live-cd-circ: 672.484;
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+  stroke-dasharray: var(--live-cd-circ);
+  stroke-dashoffset: var(--live-cd-circ);
+  animation: liveCdArcSweep 0.75s ease-out both;
+}
+
+.live-countdown__label {
+  position: absolute;
+  left: 50%;
+  top: 50%;
   margin: 0;
-  font-size: 4.5rem;
-  font-weight: 700;
-  color: #fff;
-  line-height: 1;
+  font-family: 'Sora', var(--font-ui);
+  font-weight: 800;
+  font-size: clamp(96px, 28vw, 150px);
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  padding: 0 0.04em;
+  transform: translate(-50%, -50%) scale(0.35);
+  opacity: 0;
+  color: transparent;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-image:
+    linear-gradient(112deg, transparent 40%, rgba(255, 255, 255, 0.98) 50%, transparent 60%),
+    linear-gradient(180deg, #fff 0%, #e4f3ff 32%, #8ca4c4 50%, #ddf1ff 56%, #fff 100%);
+  background-size: 260% 100%, 100% 100%;
+  background-position: 130% 0, 0 0;
+  background-repeat: no-repeat;
+  will-change: transform, opacity, filter, background-position;
+  animation: liveCdDigitStep 0.75s cubic-bezier(0.33, 1, 0.68, 1) both;
+}
+
+.live-countdown--3 .live-countdown__label {
+  filter: blur(10px)
+    drop-shadow(0 0 1.2px rgba(139, 243, 255, 0.95))
+    drop-shadow(0 0 14px rgba(139, 243, 255, 0.35));
+}
+
+.live-countdown--2 .live-countdown__label {
+  filter: blur(10px)
+    drop-shadow(0 0 1.2px rgba(139, 243, 255, 0.95))
+    drop-shadow(0 0 18px rgba(139, 243, 255, 0.45));
+}
+
+.live-countdown--1 .live-countdown__label {
+  filter: blur(10px)
+    drop-shadow(0 0 1.2px rgba(139, 243, 255, 0.95))
+    drop-shadow(0 0 28px rgba(139, 243, 255, 0.55));
+}
+
+.live-countdown--go .live-countdown__ring {
+  opacity: 0;
+}
+
+.live-countdown--go .live-countdown__label {
+  background-image:
+    linear-gradient(112deg, transparent 40%, rgba(255, 255, 255, 0.98) 50%, transparent 60%),
+    linear-gradient(180deg, #eafffd 0%, #8bf3ff 35%, #2ed3c6 55%, #b9fff6 100%);
+  filter: blur(10px) drop-shadow(0 0 1.5px rgba(139, 243, 255, 1))
+    drop-shadow(0 0 30px rgba(46, 211, 198, 0.6));
+  animation: liveCdGoStep 0.75s cubic-bezier(0.33, 1, 0.68, 1) both;
+}
+
+.live-countdown__shockwave {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100%;
+  aspect-ratio: 1;
+  margin: 0;
+  border-radius: 50%;
+  border: 3px solid rgba(46, 211, 198, 0.9);
+  box-shadow: 0 0 30px rgba(46, 211, 198, 0.6);
+  transform: translate(-50%, -50%) scale(0.8);
+  opacity: 0;
+  pointer-events: none;
+  animation: liveCdShockwave 0.75s ease-out both;
+}
+
+.live-countdown__streak {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(139, 243, 255, 0.85),
+    rgba(255, 255, 255, 0.95),
+    rgba(139, 243, 255, 0.85),
+    transparent
+  );
+  box-shadow: 0 0 18px rgba(139, 243, 255, 0.5);
+  transform: scaleX(0.3);
+  opacity: 0;
+  pointer-events: none;
+  animation: liveCdStreak 0.75s ease-out both;
+}
+
+@keyframes liveCdArcSweep {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes liveCdDigitStep {
+  0% {
+    transform: translate(-50%, -50%) scale(0.35);
+    opacity: 0;
+    background-position: 130% 0, 0 0;
+  }
+  14% {
+    opacity: 1;
+  }
+  38% {
+    transform: translate(-50%, -50%) scale(1.06);
+    filter: blur(0) drop-shadow(0 0 1.2px rgba(139, 243, 255, 0.95))
+      drop-shadow(0 0 var(--live-cd-glow-size, 18px) rgba(139, 243, 255, var(--live-cd-glow-alpha, 0.45)));
+    background-position: 45% 0, 0 0;
+  }
+  52% {
+    transform: translate(-50%, -50%) scale(1);
+    filter: blur(0) drop-shadow(0 0 1.2px rgba(139, 243, 255, 0.95))
+      drop-shadow(0 0 var(--live-cd-glow-size, 18px) rgba(139, 243, 255, var(--live-cd-glow-alpha, 0.45)));
+  }
+  72% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+    filter: blur(0) drop-shadow(0 0 1.2px rgba(139, 243, 255, 0.95))
+      drop-shadow(0 0 var(--live-cd-glow-size, 18px) rgba(139, 243, 255, var(--live-cd-glow-alpha, 0.45)));
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.5);
+    opacity: 0;
+    filter: blur(8px) drop-shadow(0 0 1.2px rgba(139, 243, 255, 0.95))
+      drop-shadow(0 0 var(--live-cd-glow-size, 18px) rgba(139, 243, 255, var(--live-cd-glow-alpha, 0.45)));
+    background-position: -70% 0, 0 0;
+  }
+}
+
+.live-countdown--3 {
+  --live-cd-glow-size: 14px;
+  --live-cd-glow-alpha: 0.35;
+}
+.live-countdown--2 {
+  --live-cd-glow-size: 18px;
+  --live-cd-glow-alpha: 0.45;
+}
+.live-countdown--1 {
+  --live-cd-glow-size: 28px;
+  --live-cd-glow-alpha: 0.55;
+}
+
+@keyframes liveCdGoStep {
+  0% {
+    transform: translate(-50%, -50%) scale(0.35);
+    opacity: 0;
+    background-position: 130% 0, 0 0;
+    filter: blur(10px) drop-shadow(0 0 1.5px rgba(139, 243, 255, 1))
+      drop-shadow(0 0 30px rgba(46, 211, 198, 0.6));
+  }
+  14% {
+    opacity: 1;
+  }
+  38% {
+    transform: translate(-50%, -50%) scale(1.08);
+    filter: blur(0) drop-shadow(0 0 1.5px rgba(139, 243, 255, 1))
+      drop-shadow(0 0 30px rgba(46, 211, 198, 0.6));
+    background-position: 42% 0, 0 0;
+  }
+  55% {
+    transform: translate(-50%, -50%) scale(1);
+    filter: blur(0) drop-shadow(0 0 1.5px rgba(139, 243, 255, 1))
+      drop-shadow(0 0 30px rgba(46, 211, 198, 0.6));
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.4);
+    opacity: 0;
+    filter: blur(12px) drop-shadow(0 0 1.5px rgba(139, 243, 255, 1))
+      drop-shadow(0 0 30px rgba(46, 211, 198, 0.6));
+    background-position: -80% 0, 0 0;
+  }
+}
+
+@keyframes liveCdShockwave {
+  0%,
+  18% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.8);
+  }
+  32% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.2);
+  }
+}
+
+@keyframes liveCdStreak {
+  0%,
+  20% {
+    opacity: 0;
+    transform: scaleX(0.3);
+  }
+  38% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+  70% {
+    opacity: 0.9;
+    transform: scaleX(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1.05);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-countdown__label {
+    animation: liveCdReducedFade 0.4s ease both !important;
+  }
+
+  .live-countdown__arc-path,
+  .live-countdown__shockwave,
+  .live-countdown__streak {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+
+  .live-countdown--digit .live-countdown__arc-path {
+    opacity: 0.55;
+    stroke-dashoffset: 0 !important;
+  }
+
+  .live-countdown__label {
+    transform: translate(-50%, -50%) scale(1) !important;
+    filter: drop-shadow(0 0 1.2px rgba(139, 243, 255, 0.95)) !important;
+  }
+
+  .live-countdown--go .live-countdown__label {
+    filter: drop-shadow(0 0 1.5px rgba(139, 243, 255, 1))
+      drop-shadow(0 0 20px rgba(46, 211, 198, 0.45)) !important;
+  }
+}
+
+@keyframes liveCdReducedFade {
+  0% {
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 .live-spiel-center__wait {
   margin: 0;
