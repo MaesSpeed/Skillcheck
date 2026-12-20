@@ -589,8 +589,7 @@ function renderSpielmodus() {
           <div class="duell-split duell-split--triple" role="group" aria-label="Duell">
             <button type="button" class="duell-split__half" id="duell-local" data-testid="duell-local">
               <span class="duell-split__dot" aria-hidden="true"></span>
-              <span class="duell-split__title">Am Handy</span>
-              <span class="duell-split__sub">Zu zweit</span>
+              <span class="duell-split__title">Lokal</span>
             </button>
             <button type="button" class="duell-split__half duell-split__half--online" id="duell-online" data-testid="duell-online"${onlineDisabled}>
               <span class="duell-split__dot duell-split__dot--online" aria-hidden="true"></span>
@@ -598,17 +597,14 @@ function renderSpielmodus() {
                 <span class="duell-split__title">${onlineTitle}</span>
                 ${badge}
               </span>
-              <span class="duell-split__sub">Zeitversetzt</span>
             </button>
             <button type="button" class="duell-split__half duell-split__half--live" id="duell-live" data-testid="duell-live"${state.liveOnlineBusy ? ' disabled aria-busy="true"' : ''}>
               <span class="duell-split__dot duell-split__dot--live" aria-hidden="true"></span>
               <span class="duell-split__title">${state.liveOnlineBusy ? '…' : 'Live'}</span>
-              <span class="duell-split__sub">Gleichzeitig</span>
             </button>
           </div>
         </div>
       </div>
-      <p class="spielmodus-footer"><span class="footer-pill">Navigation vorläufig</span></p>
     </div>`;
 }
 
@@ -1554,7 +1550,6 @@ function renderAuswahl() {
       </div>
       <h1 class="screen-title">Auswahl</h1>
       ${body}
-      <p class="footer-hint">Navigation vorläufig</p>
     </div>`;
 }
 
