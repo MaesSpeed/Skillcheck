@@ -6,6 +6,7 @@ import {
   requestLiveRematch,
   submitLiveRound,
   subscribeLiveDuel,
+  startLivePresenceHeartbeat,
   LiveDisconnectTracker,
   mapLiveDuellRpcError,
 } from '../lib/liveDuellClient.js';
@@ -68,6 +69,9 @@ export function leaveScrimCloseAllowed(openedAtMs, nowMs, guardMs = LIVE_LEAVE_S
  *   perfNow?: () => number,
  *   setTimeout?: typeof setTimeout,
  *   clearTimeout?: typeof clearTimeout,
+ *   startLivePresenceHeartbeat?: typeof startLivePresenceHeartbeat,
+ *   subscribeLiveDuel?: typeof subscribeLiveDuel,
+ *   claimLiveDisconnectWin?: typeof claimLiveDisconnectWin,
  * }} ctx
  */
 export function createLiveDuellRun(ctx) {
@@ -75,6 +79,10 @@ export function createLiveDuellRun(ctx) {
   const perfNow = ctx.perfNow ?? (() => performance.now());
   const setTimeoutImpl = ctx.setTimeout ?? setTimeout;
   const clearTimeoutImpl = ctx.clearTimeout ?? clearTimeout;
+  const startLivePresenceHeartbeatImpl =
+    ctx.startLivePresenceHeartbeat ?? startLivePresenceHeartbeat;
+  const subscribeLiveDuelImpl = ctx.subscribeLiveDuel ?? subscribeLiveDuel;
+  const claimLiveDisconnectWinImpl = ctx.claimLiveDisconnectWin ?? claimLiveDisconnectWin;
 
   /** @type {ReturnType<typeof setInterval> | null} */
   let tickTimer = null;
@@ -83,7 +91,13 @@ export function createLiveDuellRun(ctx) {
   /** @type {ReturnType<typeof subscribeLiveDuel> | null} */
   let ergebnisSub = null;
   let rematchBusy = false;
-  const disconnect = new LiveDisconnectTracker({ now });
+  const disconnect = new LiveDisconnectTracker({
+    now: () => {
+      const run = getRun();
+      const local = now();
+      return run ? toServerMs(local, run.offsetMs) : local;
+    },
+  });
 
   function getRun() {
     return ctx.state.liveDuel?.run ?? null;
@@ -134,12 +148,18 @@ export function createLiveDuellRun(ctx) {
     }
   }
 
+  function stopDuelPresenceHeartbeat(run = getRun()) {
+    run?.presenceHb?.stop();
+    if (run) run.presenceHb = null;
+  }
+
   function cleanup() {
     if (tickTimer) clearInterval(tickTimer);
     tickTimer = null;
     duelSub?.unsubscribe();
     duelSub = null;
     const run = getRun();
+    stopDuelPresenceHeartbeat(run);
     if (run?._timeouts) {
       run._timeouts.forEach(clearTimeoutImpl);
       run._timeouts = [];
@@ -196,7 +216,7 @@ export function createLiveDuellRun(ctx) {
       ergebnisSub = null;
       return;
     }
-    ergebnisSub = subscribeLiveDuel(rematchDuelId, {
+    ergebnisSub = subscribeLiveDuelImpl(rematchDuelId, {
       onDuelChange: (row) => {
         const status = String(row.status || '');
         if (status === 'active' || status === 'versus') {
@@ -401,6 +421,7 @@ export function createLiveDuellRun(ctx) {
 
   function cleanupTimersOnly() {
     const run = getRun();
+    stopDuelPresenceHeartbeat(run);
     if (run?._timeouts) {
       run._timeouts.forEach(clearTimeoutImpl);
       run._timeouts = [];
@@ -462,6 +483,8 @@ export function createLiveDuellRun(ctx) {
       lastRenderKey: '',
       pendingFinishJson: null,
       leaveSheetOpenedAt: null,
+      presenceHb: null,
+      disconnectClaimSent: false,
       _timeouts: [],
       _testFast: false,
     };
@@ -475,8 +498,14 @@ export function createLiveDuellRun(ctx) {
     setRun(run);
     ingestStateJson(json);
 
+    run.presenceHb = startLivePresenceHeartbeatImpl({
+      duelId: ld.duelId,
+      intervalMs: 4_000,
+      onError: () => {},
+    });
+
     duelSub?.unsubscribe();
-    duelSub = subscribeLiveDuel(ld.duelId, {
+    duelSub = subscribeLiveDuelImpl(ld.duelId, {
       onDuelChange: (row) => {
         const activeRun = getRun();
         syncScoresFromDuelRow(row, activeRun);
@@ -530,9 +559,11 @@ export function createLiveDuellRun(ctx) {
     const serverMs = toServerMs(localMs, run.offsetMs);
 
     const disc = disconnect.evaluate();
-    if (disc.phase === 'claimable' && ctx.state.liveDuel?.duelId) {
-      void claimLiveDisconnectWin(ctx.state.liveDuel.duelId)
-        .then(() => getLiveDuelState(ctx.state.liveDuel.duelId))
+    if (disc.phase === 'claimable' && ctx.state.liveDuel?.duelId && !run.disconnectClaimSent) {
+      run.disconnectClaimSent = true;
+      const duelId = ctx.state.liveDuel.duelId;
+      void claimLiveDisconnectWinImpl(duelId)
+        .then(() => getLiveDuelState(duelId))
         .then(finishToErgebnis)
         .catch(() => {});
     }
