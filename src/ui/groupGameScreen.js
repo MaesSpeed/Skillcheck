@@ -1,4 +1,5 @@
 import { renderLiveCrownE } from '../games/liveDuellScreens.js';
+import { renderLiveCountdown } from '../lib/liveCountdown.js';
 import { groupPlayerColorHex } from '../lib/groupRoomDisplay.js';
 import {
   buildGroupRoundDetail,
@@ -114,7 +115,7 @@ export function renderGroupLiveSpiel(view) {
 
   if (view.phase === 'countdown' && view.countdownLabel) {
     centerCls += ' live-spiel-center--countdown';
-    centerInner = `<p class="live-spiel-center__count" data-testid="group-countdown">${escapeHtml(view.countdownLabel)}</p>`;
+    centerInner = renderLiveCountdown(view.countdownLabel, { testId: 'group-countdown' });
   } else if (view.showOwnBallResult && view.centerBallText) {
     centerCls += ' live-spiel-center--signal live-spiel-center--locked';
     centerInner = `<div class="live-spiel-signal live-spiel-signal--locked" data-testid="group-signal-result"><span class="live-spiel-signal__ms">${escapeHtml(view.centerBallText)}</span></div>`;
