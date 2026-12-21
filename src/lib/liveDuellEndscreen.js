@@ -231,18 +231,16 @@ export function buildLiveEndscreenView(stateJson, myNameFallback = 'Spieler', op
   });
 
   const rounds = /** @type {Array<Record<string, unknown>>} */ (stateJson?.rounds || []);
-  const stats = computeLiveDuelReactionStats(rounds);
+  const playedRounds = rounds
+    .filter((r) => r?.resolved_at)
+    .sort((a, b) => Number(a.round_no) - Number(b.round_no));
+  const stats = computeLiveDuelReactionStats(playedRounds);
 
   const byNo = new Map(rounds.map((r) => [Number(r.round_no), r]));
-  const bubbles = Array.from({ length: 5 }, (_, i) => {
-    const no = i + 1;
-    const row = byNo.get(no);
-    const resolved = Boolean(row?.resolved_at);
-    return {
-      no,
-      tone: liveEndscreenBubbleTone(row?.winner_side, resolved),
-    };
-  });
+  const bubbles = playedRounds.map((row) => ({
+    no: Number(row.round_no) || 0,
+    tone: liveEndscreenBubbleTone(row?.winner_side, true),
+  }));
 
   const selectedRoundNo = opts.selectedRoundNo ?? null;
   const selectedRound =

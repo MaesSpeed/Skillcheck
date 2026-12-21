@@ -62,6 +62,7 @@ export function renderLiveDuellLobby({
   challengeBusyId = null,
   blockActions = false,
   entrySegment = '',
+  slideIn = false,
 }) {
   const norm = normalizeLiveCodeInput(joinCode);
   const validity = code ? liveCodeValidityLabel(codeExpiresAt) : null;
@@ -98,8 +99,9 @@ export function renderLiveDuellLobby({
       </div>`
     : '';
 
+  const slideCls = slideIn ? ' slide-in' : '';
   return `
-    <div class="screen live-duell-screen slide-in" data-screen="live-duell">
+    <div class="screen live-duell-screen${slideCls}" data-screen="live-duell">
       <header class="nav-header">
         <button type="button" class="nav-back" id="live-duell-back" data-testid="live-duell-back">&lt; SPIELMODUS</button>
       </header>

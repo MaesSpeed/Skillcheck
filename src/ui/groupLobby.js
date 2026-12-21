@@ -174,9 +174,11 @@ export function renderGroupLobbyInRoom({
 export function renderGroupLiveLobbyScreen({
   entrySegment,
   bodyHtml,
+  slideIn = false,
 }) {
+  const slideCls = slideIn ? ' slide-in' : '';
   return `
-    <div class="screen live-duell-screen live-duell-screen--group slide-in" data-screen="live-duell">
+    <div class="screen live-duell-screen live-duell-screen--group${slideCls}" data-screen="live-duell">
       <header class="nav-header">
         <button type="button" class="nav-back" id="live-duell-back" data-testid="live-duell-back">&lt; SPIELMODUS</button>
       </header>

@@ -5,6 +5,23 @@
  */
 
 export const LIVE_DUEL_ROUNDS = 5;
+/** Best-of-5: 3 Punkte zum Sieg (wie lokales Duell `winsNeeded`). */
+export const LIVE_WINS_NEEDED = Math.floor(LIVE_DUEL_ROUNDS / 2) + 1;
+
+export function liveWinsNeeded(rounds = LIVE_DUEL_ROUNDS) {
+  return Math.floor(rounds / 2) + 1;
+}
+
+/**
+ * Duell beendet nach letzter Runde oder sobald ein Spieler die Mehrheit hat.
+ * @param {number} creatorScore
+ * @param {number} opponentScore
+ * @param {number} [maxRounds]
+ */
+export function liveDuelHasDecisiveScore(creatorScore, opponentScore, maxRounds = LIVE_DUEL_ROUNDS) {
+  const needed = liveWinsNeeded(maxRounds);
+  return creatorScore >= needed || opponentScore >= needed;
+}
 export const LIVE_MS_MIN = 100;
 export const LIVE_MS_MAX = 3000;
 export const LIVE_CODE_TTL_MS = 10 * 60 * 1000;

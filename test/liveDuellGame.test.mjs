@@ -13,6 +13,7 @@ import {
   dustKindForSide,
   deriveLivePlayPhase,
   duelFinishedAfterRound,
+  liveDuelShouldEndAfterRound,
   formatLiveResultLabel,
   liveRoundSeedDerivation,
   liveRoundWaits,
@@ -137,6 +138,11 @@ const pips = buildLiveRoundPips(
 record('round pips fill', pips[0].state === 'creator' && pips[1].state === 'tie' && pips[2].state === 'active');
 
 record('duel ends after 5', duelFinishedAfterRound(5, 'finished'));
+record('duel ends early at 3:0', duelFinishedAfterRound(3, 'active', 3, 0));
+record('duel continues at 2:1', !duelFinishedAfterRound(3, 'active', 2, 1));
+record('should end after r3 at 3:1', liveDuelShouldEndAfterRound(3, 3, 1));
+record('should not end after r3 at 2:1', !liveDuelShouldEndAfterRound(3, 2, 1));
+record('should end after r5 at 3:2', liveDuelShouldEndAfterRound(5, 3, 2));
 record(
   'play phase countdown',
   deriveLivePlayPhase({

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 
 const {
   LIVE_DUEL_ROUNDS,
+  LIVE_WINS_NEEDED,
+  liveWinsNeeded,
+  liveDuelHasDecisiveScore,
   MMR_START,
   ELO_K,
   classifyLiveReaction,
@@ -21,6 +24,12 @@ const slow = { outcome: 'timeout', ms: null };
 
 // Konstanten
 assert.equal(LIVE_DUEL_ROUNDS, 5);
+assert.equal(LIVE_WINS_NEEDED, 3);
+assert.equal(liveWinsNeeded(5), 3);
+assert.equal(liveWinsNeeded(3), 2);
+assert.ok(liveDuelHasDecisiveScore(3, 0));
+assert.ok(liveDuelHasDecisiveScore(2, 3));
+assert.ok(!liveDuelHasDecisiveScore(2, 2));
 assert.equal(MMR_START, 1000);
 assert.equal(ELO_K, 32);
 
