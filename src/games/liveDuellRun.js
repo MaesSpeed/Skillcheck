@@ -22,7 +22,7 @@ import {
   countdownLabelAt,
   createLiveGameViewModel,
   deriveLivePlayPhase,
-  duelFinishedAfterRound,
+  liveDuelShouldEndAfterRound,
   formatLiveResultLabel,
   LIVE_COUNTDOWN_TOTAL_MS,
   LIVE_DUST_MS,
@@ -127,8 +127,10 @@ export function createLiveDuellRun(ctx) {
 
   function isTransitionBlockingFinish(run) {
     if (!run) return false;
-    const r5 = run.roundNo >= LIVE_DUEL_ROUNDS || (run.pendingResolvedRound ?? 0) >= LIVE_DUEL_ROUNDS;
-    if (!r5) return false;
+    const resolvedNo = run.pendingResolvedRound ?? run.roundNo;
+    const c = Number(run.view.creatorScore) || 0;
+    const o = Number(run.view.opponentScore) || 0;
+    if (!liveDuelShouldEndAfterRound(resolvedNo, c, o, LIVE_DUEL_ROUNDS)) return false;
     return (
       run.freezeScheduled ||
       run.view.phase === 'freeze' ||
@@ -714,7 +716,9 @@ export function createLiveDuellRun(ctx) {
     const row = run.roundsByNo.get(resolvedNo);
     const resolvedAtMs = row?.resolved_at ? Date.parse(row.resolved_at) : toServerMs(now(), run.offsetMs);
 
-    if (resolvedNo >= LIVE_DUEL_ROUNDS) {
+    const endCreator = Number(run.view.creatorScore) || 0;
+    const endOpponent = Number(run.view.opponentScore) || 0;
+    if (liveDuelShouldEndAfterRound(resolvedNo, endCreator, endOpponent, LIVE_DUEL_ROUNDS)) {
       const pending = run.pendingFinishJson;
       if (pending) {
         finishToErgebnis(pending);

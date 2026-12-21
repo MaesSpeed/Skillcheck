@@ -182,6 +182,7 @@ const state = {
   remoteHubLoadedOnce: false,
   remoteHubStale: false,
   remoteHubHasOpened: false,
+  liveHubSlideIn: false,
   remoteBackShieldUntil: 0,
   uiClickShieldUntil: 0,
   remoteTurnMeta: {},
@@ -235,6 +236,9 @@ function navigate(route, opts = {}) {
   if (route === 'remote-duell' && prevRoute !== 'remote-duell') {
     state.remoteHubSlideIn = !state.remoteHubHasOpened;
     if (!state.remoteHubHasOpened) state.remoteHubHasOpened = true;
+  }
+  if (route === 'live-duell' && prevRoute !== 'live-duell') {
+    state.liveHubSlideIn = true;
   }
   if (prevRoute === 'remote-duell-spiel' && route !== 'remote-duell-spiel') {
     cleanupRemoteDuellRun(state.remoteDuel?.run);
@@ -1093,6 +1097,12 @@ function duelGroupsForHub() {
   if (!pendingId) return g;
   const drop = (rows) => (rows || []).filter((d) => d.duel_id !== pendingId);
   return { dran: drop(g.dran), waiting: drop(g.waiting), done: drop(g.done) };
+}
+
+function liveHubRenderOpts() {
+  const slideIn = !!state.liveHubSlideIn;
+  state.liveHubSlideIn = false;
+  return { slideIn };
 }
 
 function remoteHubRenderOpts() {
@@ -4394,16 +4404,19 @@ function render() {
         html += renderRemoteGameSheet(remoteGameSheetView());
       }
       break;
-    case 'live-duell':
+    case 'live-duell': {
+      const liveHubOpts = liveHubRenderOpts();
       if (state.liveEntryMode === 'group') {
-        html = groupHub.lobbyHtml();
+        html = groupHub.lobbyHtml(liveHubOpts);
       } else {
         html = renderLiveDuellLobby({
           ...liveHub.lobbyViewModel(),
+          ...liveHubOpts,
           entrySegment: renderLiveEntrySegment('duel', { locked: liveEntrySegmentLocked() }),
         });
       }
       break;
+    }
     case 'group-live-spiel':
       html = groupRun.renderPlay();
       break;

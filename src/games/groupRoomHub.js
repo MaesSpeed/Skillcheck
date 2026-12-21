@@ -410,7 +410,7 @@ export function createGroupRoomHub(ctx) {
     }
   }
 
-  function lobbyHtml() {
+  function lobbyHtml({ slideIn = false } = {}) {
     const inRoom = Boolean(state.groupRoom?.roomId && state.groupRoom?.status === 'lobby');
     const segment = renderLiveEntrySegment(state.liveEntryMode ?? 'duel', { locked: inRoom });
     const body = inRoom
@@ -431,7 +431,7 @@ export function createGroupRoomHub(ctx) {
           lobbyError: state.groupLobbyError ?? '',
           busy: lobbyBusy,
         });
-    return renderGroupLiveLobbyScreen({ entrySegment: segment, bodyHtml: body });
+    return renderGroupLiveLobbyScreen({ entrySegment: segment, bodyHtml: body, slideIn });
   }
 
   function bindLiveEntrySegment(root, opts = {}) {

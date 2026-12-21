@@ -101,6 +101,49 @@ assert.equal(view.stats.fastest.creator, '245 ms');
 assert.equal(view.stats.average.opponent, '295 ms');
 assert.equal(view.selectedRound?.roundNo, 2);
 assert.equal(view.selectedRound?.opponentWin, true);
+assert.equal(view.bubbles.length, 5);
+
+const sweep3 = buildLiveEndscreenView(
+  {
+    my_side: 'creator',
+    creator: { id: 'a', name: 'A', mmr: 1000 },
+    opponent: { id: 'b', name: 'B', mmr: 1000 },
+    duel: { creator_score: 3, opponent_score: 0, winner_id: 'a', finish_reason: 'completed' },
+    rounds: rounds.slice(0, 3),
+  },
+  'A'
+);
+assert.equal(sweep3.bubbles.length, 3);
+assert.deepEqual(
+  sweep3.bubbles.map((b) => b.no),
+  [1, 2, 3]
+);
+
+const early31 = buildLiveEndscreenView(
+  {
+    my_side: 'creator',
+    creator: { id: 'a', name: 'A', mmr: 1000 },
+    opponent: { id: 'b', name: 'B', mmr: 1000 },
+    duel: { creator_score: 3, opponent_score: 1, winner_id: 'a', finish_reason: 'completed' },
+    rounds: [
+      ...rounds.slice(0, 3),
+      {
+        round_no: 4,
+        resolved_at: 't',
+        creator_outcome: 'valid',
+        creator_ms: 250,
+        opponent_outcome: 'timeout',
+        opponent_ms: null,
+        winner_side: 'creator',
+      },
+    ],
+  },
+  'A'
+);
+assert.equal(early31.bubbles.length, 4);
+
+const drawEarly = liveEndscreenHeadline('creator', 2, 2, null, 'a');
+assert.equal(drawEarly.outcome, 'draw');
 
 const loseView = buildLiveEndscreenView(
   {

@@ -7,6 +7,8 @@ import {
   classifyLiveReaction,
   LIVE_DUEL_ROUNDS,
   LIVE_MS_MAX,
+  liveDuelHasDecisiveScore,
+  liveWinsNeeded,
   resolveLiveRound,
 } from './liveDuellRules.js';
 import { waitsForDuelSeed } from '../games/remoteDuellRun.js';
@@ -180,10 +182,30 @@ export function liveRoundWinnerSide(creator, opponent) {
   return resolveLiveRound(creator, opponent);
 }
 
-export function duelFinishedAfterRound(roundNo, duelStatus) {
+export function duelFinishedAfterRound(
+  roundNo,
+  duelStatus,
+  creatorScore = 0,
+  opponentScore = 0,
+  maxRounds = LIVE_DUEL_ROUNDS
+) {
   if (duelStatus === 'finished') return true;
-  return roundNo >= LIVE_DUEL_ROUNDS && duelStatus !== 'active';
+  if (liveDuelHasDecisiveScore(creatorScore, opponentScore, maxRounds)) return true;
+  return roundNo >= maxRounds && duelStatus !== 'active';
 }
+
+/** @param {number} resolvedRoundNo @param {number} creatorScore @param {number} opponentScore */
+export function liveDuelShouldEndAfterRound(
+  resolvedRoundNo,
+  creatorScore,
+  opponentScore,
+  maxRounds = LIVE_DUEL_ROUNDS
+) {
+  if (liveDuelHasDecisiveScore(creatorScore, opponentScore, maxRounds)) return true;
+  return resolvedRoundNo >= maxRounds;
+}
+
+export { liveWinsNeeded };
 
 export function createLiveGameViewModel() {
   return {
