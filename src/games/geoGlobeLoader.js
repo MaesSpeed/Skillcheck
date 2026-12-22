@@ -7,9 +7,7 @@ let globeBundlePromise = null;
  */
 export function loadWorld50m() {
   if (!world50mPromise) {
-    world50mPromise = import('world-atlas/countries-50m.json', {
-      with: { type: 'json' },
-    }).then((m) => m.default ?? m);
+    world50mPromise = import('world-atlas/countries-50m.json').then((m) => m.default ?? m);
   }
   return world50mPromise;
 }

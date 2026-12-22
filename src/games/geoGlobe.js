@@ -180,10 +180,12 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     ctx.fillStyle = oceanGrad;
     ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
 
+    path.context(ctx);
+
     ctx.strokeStyle = COLORS.graticule;
     ctx.lineWidth = 0.7;
     ctx.beginPath();
-    path(graticule());
+    path(graticule);
     ctx.stroke();
 
     ctx.fillStyle = COLORS.land;
@@ -202,6 +204,8 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     ctx.beginPath();
     path(countries);
     ctx.stroke();
+
+    path.context(null);
 
     if (distanceArc?.from && distanceArc?.to) {
       drawDistanceArc(ctx, distanceArc);
