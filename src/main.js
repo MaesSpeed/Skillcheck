@@ -10,6 +10,7 @@ import {
   TRINKGELD_LEVELS,
   SIMON_LEVELS,
   SIMON_START_LENGTH,
+  GEO_GUESS_LEVELS,
   LEVEL_LIST_HINTS,
   STUFEN,
   stufeForLevel,
@@ -28,6 +29,8 @@ import {
 import { lockIcon, checkIcon, gameIcon } from './lib/icons.js';
 import { generateTask } from './games/mathGen.js';
 import { generateTrinkgeldTask, formatPayEuro } from './games/trinkgeldGen.js';
+import { formatKmNumber } from './games/geoGuessGen.js';
+import { createGeoGuessScreen } from './ui/geoGuessScreen.js';
 import {
   pickNextSignal,
   noteSignal,
@@ -222,6 +225,22 @@ const state = {
   accountProfileMmr: null,
 };
 
+const geoScreen = createGeoGuessScreen({
+  onFinish: finishGeoGuess,
+  requestRender: () => render(),
+});
+
+function finishGeoGuess(result) {
+  state.result = result;
+  if (result.passed) {
+    state.progress = markLevelPassed('geoguess', result.level, state.progress);
+  } else {
+    saveProgress(state.progress);
+  }
+  state.game = null;
+  navigate('ergebnis', { result: state.result });
+}
+
 function navigate(route, opts = {}) {
   const prevRoute = state.route;
   if (prevRoute === 'remote-duell-spiel' && route !== 'remote-duell-spiel') hideAppToast();
@@ -240,6 +259,9 @@ function navigate(route, opts = {}) {
   }
   if (route === 'live-duell' && prevRoute !== 'live-duell') {
     state.liveHubSlideIn = true;
+  }
+  if (prevRoute === 'geo-guess' && route !== 'geo-guess') {
+    geoScreen.cleanup();
   }
   if (prevRoute === 'remote-duell-spiel' && route !== 'remote-duell-spiel') {
     cleanupRemoteDuellRun(state.remoteDuel?.run);
@@ -1505,7 +1527,12 @@ function sections() {
       label: 'MERKEN',
       games: ['simon', ...LOCKED_GAMES.filter((g) => g.section === 'merken')],
     },
-    { key: 'schaetzen', label: 'SCHÄTZEN', baldMehr: true, games: LOCKED_GAMES.filter((g) => g.section === 'schaetzen') },
+    {
+      key: 'schaetzen',
+      label: 'SCHÄTZEN',
+      baldMehr: true,
+      games: ['geoguess', ...LOCKED_GAMES.filter((g) => g.section === 'schaetzen')],
+    },
   ];
 }
 
@@ -1516,12 +1543,19 @@ function renderGameRow(gameId) {
     gameId === 'grundrechnen' ||
     gameId === 'rechenketten' ||
     gameId === 'trinkgeld' ||
-    gameId === 'simon'
+    gameId === 'simon' ||
+    gameId === 'geoguess'
   ) {
     const g = GAMES[gameId];
     const lvl = highestPlayableLevel(gameId, state.progress);
     const iconType =
-      gameId === 'signal' || gameId === 'signalwahl' ? 'signal' : gameId === 'simon' ? 'grid' : 'math';
+      gameId === 'signal' || gameId === 'signalwahl'
+        ? 'signal'
+        : gameId === 'simon'
+          ? 'grid'
+          : gameId === 'geoguess'
+            ? 'globe'
+            : 'math';
     return `
       <div class="game-row" data-game="${gameId}" data-testid="row-${gameId}">
         <div class="game-row__icon">${gameIcon(iconType)}</div>
@@ -1615,6 +1649,10 @@ function renderLevelModal(gameId) {
       if (gameId === 'grundrechnen') {
         const cfg = GRUNDRECHNEN_LEVELS[n - 1];
         meta = `<div class="level-info__meta">${cfg.tasks} Aufgaben · ${cfg.timeSec} s</div>`;
+      }
+      if (gameId === 'geoguess') {
+        const cfg = GEO_GUESS_LEVELS[n - 1];
+        meta = `<div class="level-info__meta">5 Orte · max. ${formatKmNumber(cfg.limitKm)} km</div>`;
       }
       if (isCurrent) {
         sub = 'Als Nächstes';
@@ -1719,6 +1757,11 @@ function startGame(gameId, level) {
   } else if (gameId === 'simon') {
     state.game = createSimonGame(level);
     navigate('simon');
+  } else if (gameId === 'geoguess') {
+    state.startSignalActive = false;
+    geoScreen.start(level);
+    state.game = { type: 'geoguess', level };
+    navigate('geo-guess');
   } else {
     state.game = createGrundrechnenGame(level);
     navigate('grundrechnen');
@@ -4237,6 +4280,43 @@ function renderErgebnis() {
       </div>`;
   }
 
+  if (r.gameId === 'geoguess') {
+    const over = r.totalKm > r.limitKm;
+    const detailParts = [`${r.places} Orte`];
+    if (r.jokersUsed > 0) detailParts.push(r.jokersUsed === 1 ? '1 Joker' : `${r.jokersUsed} Joker`);
+    if (r.timeouts > 0) detailParts.push(r.timeouts === 1 ? '1x Zeit abgelaufen' : `${r.timeouts}x Zeit abgelaufen`);
+    return `
+      <div class="screen result-screen result-screen--geo" data-screen="ergebnis">
+        <p class="result-label">ERGEBNIS · ${GAMES.geoguess.name.toUpperCase()}</p>
+        <p class="result-big">${formatKmNumber(r.totalKm)} km</p>
+        <p class="result-sub">Gesamt · Limit ${formatKmNumber(r.limitKm)} km</p>
+        <p class="result-detail">${detailParts.join(' · ')}</p>
+        <div class="progress-card progress-card--glass ${r.passed ? 'progress-card--pass' : 'progress-card--fail'}">
+          <p class="progress-card__status ${r.passed ? 'success' : 'fail'}">${r.passed ? 'GESCHAFFT' : 'NICHT GESCHAFFT'}</p>
+          <p class="progress-card__levels">
+            Level ${r.level} <span class="dim">→</span> <span class="${r.passed && next <= 9 ? 'bright' : 'dim'}">Level ${next <= 9 ? next : 9}</span>
+          </p>
+          ${levelBar}
+          <p class="progress-card__hint">${
+            r.passed
+              ? next <= 9
+                ? 'Level ' + next + ' ist freigeschaltet'
+                : 'Alle Level geschafft'
+              : over
+                ? `${formatKmNumber(r.totalKm - r.limitKm)} km über dem Limit`
+                : 'Limit nicht erreicht'
+          }</p>
+        </div>
+        ${
+          r.passed && next <= 9
+            ? `<button type="button" class="btn-primary" id="btn-next">Nächstes Level</button>
+        <button type="button" class="btn-secondary btn-secondary--geo" id="btn-retry">Nochmal</button>`
+            : `<button type="button" class="btn-primary" id="btn-retry">Nochmal</button>`
+        }
+        <button type="button" class="btn-link" id="btn-auswahl">Zurück</button>
+      </div>`;
+  }
+
   if (r.gameId === 'grundrechnen') {
     const zeitSumCls = 'signal-pill signal-pill--zeit-ok';
     const zeitAvgCls = r.timedOut
@@ -4365,6 +4445,9 @@ function render() {
       break;
     case 'rechenketten-endlos':
       html = renderRechenkettenEndless();
+      break;
+    case 'geo-guess':
+      html = geoScreen.renderHtml();
       break;
     case 'ergebnis':
       html = renderErgebnis();
@@ -4529,6 +4612,9 @@ function render() {
       break;
     case 'rechenketten-endlos':
       bindRechenkettenEndless();
+      break;
+    case 'geo-guess':
+      geoScreen.bind(app);
       break;
     case 'ergebnis':
       bindErgebnis(app);
@@ -4952,6 +5038,7 @@ window.__skillcheck = {
   hasRemotePendingSubmit,
   rpcListRows,
   remoteHub,
+  geoScreen,
 };
 
 document.addEventListener('visibilitychange', () => {
