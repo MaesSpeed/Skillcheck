@@ -20,16 +20,80 @@ import {
 export const TAP_MOVE_PX = 8;
 export const TAP_MAX_MS = 260;
 export const ZOOM_MIN = 1;
-export const ZOOM_MAX = 6;
+export const ZOOM_MAX = 18;
 /** Mausrad: max. Delta pro Event (px) und Zoom-Faktor pro px → ein Raster-Step ≈ ×1,08. */
 export const WHEEL_MAX_STEP_PX = 50;
 export const WHEEL_ZOOM_PER_PX = 0.0016;
 const WHEEL_EASE = 0.22;
 /** Kleinstaaten ohne Label, außer der Ort liegt darin (Steradiant, ≈ 1.200 km²). */
 const LABEL_MIN_AREA_SR = 3e-5;
+/** Labels nur innerhalb dieses Anteils des Kugelradius (kein Abschneiden am Rand). */
+export const LABEL_SAFE_RADIUS = 0.92;
 /** Unterhalb dieses Zooms reicht eine ausgedünnte Geometrie (Abweichung < 1 px). */
 const LOD_MAX_ZOOM = 1.6;
 const LOD_TOLERANCE_DEG = 0.2;
+const HIGHLIGHT_FADE_MS = 280;
+
+/**
+ * Strichstärken-Faktor: leicht kräftiger beim mittleren Zoom, ab ~3× gedämpft,
+ * damit Grenzen bei 12–18× fein bleiben.
+ */
+export function strokeScaleForZoom(z) {
+  if (z <= 3) return 1 + 0.1 * (Math.max(1, z) - 1);
+  return 1.2 / (1 + 0.04 * (z - 3));
+}
+
+/** Pins werden bei hohem Zoom etwas kleiner, damit sie präzise bleiben. */
+export function pinScaleForZoom(z) {
+  return Math.max(0.8, 1 - 0.0125 * (Math.max(1, z) - 1));
+}
+
+function polygonsOf(features) {
+  const out = [];
+  for (const f of features) {
+    const g = f?.geometry;
+    if (!g) continue;
+    if (g.type === 'Polygon') out.push(g.coordinates);
+    else if (g.type === 'MultiPolygon') out.push(...g.coordinates);
+  }
+  return out;
+}
+
+function forEachVertex(coords, fn) {
+  if (typeof coords[0] === 'number') fn(coords);
+  else for (const c of coords) forEachVertex(c, fn);
+}
+
+/**
+ * Kernland eines Landes: größte Landmasse plus nahe, nennenswerte Teile.
+ * Überseegebiete (Französisch-Guayana, Alaska, Hawaii …) zählen nicht dazu.
+ * @returns {{ center: [number, number], radius: number } | null} radius in Radiant (90%-Quantil)
+ */
+export function countryCoreFocus(features) {
+  const polys = polygonsOf(features).map((coordinates) => {
+    const poly = { type: 'Polygon', coordinates };
+    return { coordinates, area: geoArea(poly), center: geoCentroid(poly) };
+  });
+  if (!polys.length) return null;
+  polys.sort((a, b) => b.area - a.area);
+  const main = polys[0];
+  let mainR = 0;
+  forEachVertex(main.coordinates, (v) => {
+    mainR = Math.max(mainR, geoDistance(main.center, v));
+  });
+  const reach = Math.max(1500 / 6371, mainR * 1.2);
+  const core = polys.filter(
+    (p) => p === main || (p.area >= main.area * 0.08 && geoDistance(main.center, p.center) <= reach),
+  );
+  const center =
+    core.length === 1
+      ? main.center
+      : geoCentroid({ type: 'MultiPolygon', coordinates: core.map((p) => p.coordinates) });
+  const ds = [];
+  for (const p of core) forEachVertex(p.coordinates, (v) => ds.push(geoDistance(center, v)));
+  ds.sort((a, b) => a - b);
+  return { center, radius: ds[Math.floor(0.9 * (ds.length - 1))] ?? 0 };
+}
 
 const raf =
   typeof requestAnimationFrame === 'function'
@@ -49,6 +113,9 @@ const COLORS = {
   border: 'rgba(255, 200, 87, 0.62)',
   userPin: '#2ed3c6',
   targetPin: '#f6c453',
+  joker: '#B07CFF',
+  jokerGlow: 'rgba(176, 124, 255, 0.55)',
+  jokerFill: 'rgba(176, 124, 255, 0.16)',
 };
 
 /**
@@ -86,6 +153,11 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
   let rotate = [0, -20, 0];
   let zoom = 1.2;
   let gamma = 0;
+  /** Freier Bereich zwischen Overlays (px): bestimmt Kugelgröße und -mitte bei Zoom 1. */
+  let layout = { top: 0, bottom: 0 };
+  /** Vertikaler Versatz der Kugelmitte (px), z. B. Reveal über Block C. */
+  let shiftY = 0;
+  let highlight = null;
 
   let userPin = null;
   let userPinOpts = {};
@@ -123,12 +195,21 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     cleanups.push(() => target.removeEventListener(type, handler, opts));
   }
 
+  function frame() {
+    const availH = Math.max(1, height - layout.top - layout.bottom);
+    return {
+      cx: width / 2,
+      cy: layout.top + availH / 2,
+      freeR: Math.min(width, availH) / 2,
+    };
+  }
+
   function applyProjection() {
-    const r = (Math.min(width, height) / 2) * (options.radiusFactor ?? 1);
-    baseScale = options.baseScale ?? r;
+    const f = frame();
+    baseScale = options.baseScale ?? f.freeR * (options.radiusFactor ?? 1);
     projection
       .scale(baseScale * zoom)
-      .translate([width / 2, height / 2])
+      .translate([f.cx, f.cy + shiftY])
       .rotate([-rotate[0], -rotate[1], rotate[2] ?? gamma]);
   }
 
@@ -136,6 +217,7 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     return {
       rotate: [rotate[0], rotate[1], rotate[2] ?? gamma],
       zoom,
+      shiftY,
     };
   }
 
@@ -150,6 +232,19 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     if (view.zoom != null) {
       zoom = clampZoom(view.zoom);
     }
+    if (view.shiftY != null && Number.isFinite(view.shiftY)) shiftY = view.shiftY;
+    applyProjection();
+    scheduleRender();
+  }
+
+  /** @param {{ top?: number, bottom?: number }} next */
+  function setLayout(next = {}) {
+    const top = Math.max(0, Number(next.top) || 0);
+    const bottom = Math.max(0, Number(next.bottom) || 0);
+    // Mindestens 120 px Kugelbereich, falls Overlays (z. B. Querformat) fast alles belegen.
+    const excess = Math.max(0, top + bottom - Math.max(0, height - 120));
+    const k = top + bottom > 0 ? excess / (top + bottom) : 0;
+    layout = { top: top * (1 - k), bottom: bottom * (1 - k) };
     applyProjection();
     scheduleRender();
   }
@@ -172,8 +267,7 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
   }
 
   function isInsideSphere(x, y) {
-    const cx = width / 2;
-    const cy = height / 2;
+    const [cx, cy] = projection.translate();
     const r = sphereRadiusPx();
     const dx = x - cx;
     const dy = y - cy;
@@ -231,8 +325,11 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     const useLod = zoom < LOD_MAX_ZOOM;
     if (useLod && !lodFeatures) lodFeatures = countries.features.map(thinFeature);
     const sphereR = sphereRadiusPx();
-    const halfDiag = Math.hypot(width, height) / 2;
-    const cap = halfDiag >= sphereR ? Math.PI / 2 : Math.asin(halfDiag / sphereR);
+    const [cx, cy] = projection.translate();
+    const farX = Math.max(cx, width - cx);
+    const farY = Math.max(cy, height - cy);
+    const reach = Math.hypot(farX, farY);
+    const cap = reach >= sphereR ? Math.PI / 2 : Math.asin(reach / sphereR);
     const center = viewCenter();
     const margin = 0.02;
     const features = [];
@@ -265,9 +362,10 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     if (!ctx) return;
 
     applyProjection();
-    const cx = width / 2;
-    const cy = height / 2;
+    const [cx, cy] = projection.translate();
     const r = sphereRadiusPx();
+    const ks = strokeScaleForZoom(zoom);
+    const ps = pinScaleForZoom(zoom);
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
@@ -287,7 +385,7 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     path.context(ctx);
 
     ctx.strokeStyle = COLORS.graticule;
-    ctx.lineWidth = 0.7;
+    ctx.lineWidth = 0.7 * ks;
     ctx.beginPath();
     path(graticule);
     ctx.stroke();
@@ -298,26 +396,35 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     ctx.fillStyle = COLORS.land;
     ctx.fill();
     ctx.strokeStyle = COLORS.coast;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1 * ks;
     ctx.stroke();
     ctx.strokeStyle = COLORS.border;
-    ctx.lineWidth = 0.6;
+    ctx.lineWidth = 0.6 * ks;
     ctx.stroke();
+
+    if (highlight) drawHighlight(ctx, ks);
 
     path.context(null);
 
     const arcLayout = distanceArc?.from && distanceArc?.to ? layoutDistanceArc(ctx, distanceArc) : null;
     const reserved = [];
     if (arcLayout?.pill) reserved.push(arcLayout.pill);
-    for (const pin of [userPin, targetPin]) {
-      const p = pin ? projectVisible(pin) : null;
-      if (p) reserved.push({ x: p[0] - 9, y: p[1] - 9, w: 18, h: 18 });
+    const userP = userPin ? projectVisible(userPin) : null;
+    if (userP) {
+      const h = 9 * ps;
+      reserved.push({ x: userP[0] - h, y: userP[1] - h, w: h * 2, h: h * 2 });
+    }
+    const targetP = targetPin && (targetPinOpts.alpha ?? 1) > 0 ? projectVisible(targetPin) : null;
+    if (targetP) {
+      // Ziel-Pin inkl. Ring frei halten, damit kein Landesname darunter verschwindet.
+      const h = 15 * ps;
+      reserved.push({ x: targetP[0] - h, y: targetP[1] - h, w: h * 2, h: h * 2 });
     }
 
     if (targetPin) drawTargetRing(ctx, targetPin, targetPinOpts);
     if (arcLayout) drawArcLine(ctx, arcLayout);
     if (labels.length && labelOpacity > 0) {
-      drawLabels(ctx, labels, labelOpacity, reserved);
+      drawLabels(ctx, labels, labelOpacity, reserved, { cx, cy, r });
     }
 
     ctx.restore();
@@ -330,9 +437,97 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     ctx.stroke();
     ctx.restore();
 
-    if (userPin) drawUserPin(ctx, userPin, userPinOpts);
-    if (targetPin) drawTargetPin(ctx, targetPin, targetPinOpts);
+    if (userPin) drawUserPin(ctx, userPin, userPinOpts, ps);
+    if (targetPin) drawTargetPin(ctx, targetPin, targetPinOpts, ps);
     if (arcLayout?.pill) drawKmPill(ctx, arcLayout.pill);
+  }
+
+  function highlightAlpha(now) {
+    const h = highlight;
+    const k = h.durationMs > 0 ? Math.max(0, Math.min(1, (now - h.t0) / h.durationMs)) : 1;
+    return { alpha: h.from + (h.to - h.from) * k, done: k >= 1 };
+  }
+
+  function drawHighlight(ctx, ks) {
+    const { alpha, done } = highlightAlpha(performance.now());
+    if (done && alpha <= 0) {
+      highlight = null;
+      return;
+    }
+    if (!done) scheduleRender();
+    if (alpha <= 0) return;
+    const useLod = zoom < LOD_MAX_ZOOM && lodFeatures;
+    const features = highlight.indices.map((i) => (useLod ? lodFeatures[i] : countries.features[i]));
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    path({ type: 'FeatureCollection', features });
+    ctx.fillStyle = COLORS.jokerFill;
+    ctx.fill();
+    ctx.lineJoin = 'round';
+    ctx.shadowColor = COLORS.jokerGlow;
+    ctx.shadowBlur = 8;
+    ctx.strokeStyle = COLORS.joker;
+    ctx.lineWidth = Math.max(1.8, 2.3 * ks);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function featureIndicesForIso(iso) {
+    if (iso == null || !Array.isArray(countries.features)) return [];
+    const key = String(iso).padStart(3, '0');
+    const out = [];
+    countries.features.forEach((f, i) => {
+      if (f.id != null && String(f.id).padStart(3, '0') === key) out.push(i);
+    });
+    return out;
+  }
+
+  /**
+   * Hebt ein Land (ISO-3166-1 numerisch) hervor; `null` blendet weich aus.
+   * @param {string | number | null} iso
+   * @param {{ instant?: boolean }} [opts]
+   */
+  function setHighlightCountry(iso, opts = {}) {
+    const now = performance.now();
+    const durationMs = opts.instant ? 0 : HIGHLIGHT_FADE_MS;
+    if (iso == null) {
+      if (highlight) {
+        const { alpha } = highlightAlpha(now);
+        highlight = { ...highlight, from: alpha, to: 0, t0: now, durationMs };
+        if (opts.instant) highlight = null;
+      }
+      scheduleRender();
+      return;
+    }
+    const indices = featureIndicesForIso(iso);
+    highlight = indices.length ? { iso: String(iso), indices, from: 0, to: 1, t0: now, durationMs } : null;
+    scheduleRender();
+  }
+
+  function getHighlightCountry() {
+    return highlight && highlight.to > 0 ? highlight.iso : null;
+  }
+
+  /**
+   * Kameraziel für ein Land: Kernland mittig im freien Bereich, Zoom nach Landesgröße.
+   * @param {string | number} iso
+   * @param {{ fill?: number, minZoom?: number, maxZoom?: number }} [opts]
+   */
+  function countryFocusView(iso, opts = {}) {
+    const core = countryCoreFocus(featureIndicesForIso(iso).map((i) => countries.features[i]));
+    if (!core) return null;
+    applyProjection();
+    const fill = opts.fill ?? 0.62;
+    const theta = Math.min(core.radius, Math.PI / 2);
+    const z = (frame().freeR * fill) / (baseScale * Math.max(0.02, Math.sin(theta)));
+    const lo = Math.max(minZoom, opts.minZoom ?? 1);
+    const hi = Math.min(maxZoom, opts.maxZoom ?? 8);
+    return {
+      rotate: [core.center[0], core.center[1], 0],
+      zoom: Math.max(lo, Math.min(hi, z)),
+      shiftY: 0,
+    };
   }
 
   function layoutDistanceArc(ctx, arc) {
@@ -447,10 +642,10 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     ctx.closePath();
   }
 
-  function drawUserPin(ctx, lonLat, opts) {
+  function drawUserPin(ctx, lonLat, opts, ps = 1) {
     const p = projectVisible(lonLat);
     if (!p) return;
-    const radius = opts.radius ?? 6;
+    const radius = (opts.radius ?? 6) * ps;
     ctx.save();
     ctx.globalAlpha = opts.alpha ?? 1;
     ctx.fillStyle = COLORS.userPin;
@@ -495,14 +690,14 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     ctx.restore();
   }
 
-  function drawTargetPin(ctx, lonLat, opts) {
+  function drawTargetPin(ctx, lonLat, opts, ps = 1) {
     const p = projection(lonLat);
     if (!p) return;
     const flying = (opts.offsetX ?? 0) !== 0 || (opts.offsetY ?? 0) !== 0;
     if (!flying && !isVisible(lonLat)) return;
     const alpha = opts.alpha ?? 1;
     if (alpha <= 0) return;
-    const scale = opts.scale ?? 1;
+    const scale = (opts.scale ?? 1) * ps;
     const x = p[0] + (opts.offsetX ?? 0);
     const y = p[1] + (opts.offsetY ?? 0);
     const radius = 7 * scale;
@@ -553,7 +748,15 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
   }
 
-  function drawLabels(ctx, items, alpha, reserved = []) {
+  /** Label liegt komplett im sicheren Innenkreis der Kugel und im Canvas. */
+  function labelFits(box, sphere) {
+    const tx = box.x + box.w / 2;
+    const ty = box.y + box.h / 2;
+    if (box.x < 2 || box.x + box.w > width - 2 || box.y < 0 || box.y + box.h > height) return false;
+    return Math.hypot(tx - sphere.cx, ty - sphere.cy) + box.w / 2 < sphere.r * LABEL_SAFE_RADIUS;
+  }
+
+  function drawLabels(ctx, items, alpha, reserved = [], sphere = null) {
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.font = '500 11px system-ui, sans-serif';
@@ -568,9 +771,11 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
       if (!p || !text) continue;
       const w = ctx.measureText(text).width + 6;
       const h = 14;
+      if (sphere && !labelFits({ x: p[0] - w / 2, y: p[1] - h / 2, w, h }, sphere)) continue;
       let box = null;
-      for (const dy of [0, 16, -16, 30]) {
+      for (const dy of [0, 16, -16, 30, -30]) {
         const cand = { x: p[0] - w / 2, y: p[1] + dy - h / 2, w, h };
+        if (sphere && !labelFits(cand, sphere)) continue;
         if (!placed.some((r) => rectsOverlap(cand, r))) {
           box = cand;
           break;
@@ -657,8 +862,9 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     };
   }
 
+  /** Grad pro Pixel: der Punkt unter dem Finger bleibt bei jedem Zoom unter dem Finger. */
   function dragSensitivity() {
-    return 0.35 / zoom;
+    return 180 / Math.PI / Math.max(1, baseScale * zoom);
   }
 
   function cancelViewAnimation() {
@@ -884,8 +1090,10 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     const token = ++animToken;
     const fromRot = getView().rotate;
     const fromZoom = zoom;
+    const fromShift = shiftY;
     const toRot = target.rotate ?? fromRot;
     const toZoom = target.zoom != null ? clampZoom(target.zoom) : fromZoom;
+    const toShift = target.shiftY ?? fromShift;
     const durationMs = target.durationMs ?? 650;
     const easing = target.easing ?? easeInOutCubic;
 
@@ -899,6 +1107,7 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
         const t = durationMs <= 0 ? 1 : Math.min(1, (now - t0) / durationMs);
         const e = easing(t);
         zoom = fromZoom + (toZoom - fromZoom) * e;
+        shiftY = fromShift + (toShift - fromShift) * e;
         rotate = interpolateRotation(fromRot, [toRot[0], toRot[1], toRot[2] ?? 0], e);
         applyProjection();
         scheduleRender();
@@ -961,12 +1170,25 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     setInteractive(bool) {
       interactive = !!bool;
     },
+    setLayout,
+    setHighlightCountry,
+    getHighlightCountry,
+    countryFocusView,
     animateTo,
     cancelAnimation,
     isVisible,
     countryLabelsNear,
     getSize() {
-      return { width, height, baseScale };
+      applyProjection();
+      const f = frame();
+      return {
+        width,
+        height,
+        baseScale,
+        top: layout.top,
+        bottom: layout.bottom,
+        center: [f.cx, f.cy],
+      };
     },
     project,
     invert,
