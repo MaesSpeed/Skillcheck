@@ -1,4 +1,5 @@
 import { renderLiveCrownE } from '../games/liveDuellScreens.js';
+import { renderInlineSignalCircle } from './inlineSignalCircle.js';
 import { renderLiveCountdown } from '../lib/liveCountdown.js';
 import { groupPlayerColorHex } from '../lib/groupRoomDisplay.js';
 import {
@@ -111,20 +112,22 @@ export function renderGroupLiveSpiel(view) {
         : 'group-player-results';
 
   let centerCls = 'live-spiel-center group-spiel-center';
-  let centerInner = '<div class="live-spiel-signal live-spiel-signal--idle" data-testid="group-signal"></div>';
+  let centerInner = '';
 
   if (view.phase === 'countdown' && view.countdownLabel) {
     centerCls += ' live-spiel-center--countdown';
     centerInner = renderLiveCountdown(view.countdownLabel, { testId: 'group-countdown' });
-  } else if (view.showOwnBallResult && view.centerBallText) {
-    centerCls += ' live-spiel-center--signal live-spiel-center--locked';
-    centerInner = `<div class="live-spiel-signal live-spiel-signal--locked" data-testid="group-signal-result"><span class="live-spiel-signal__ms">${escapeHtml(view.centerBallText)}</span></div>`;
-  } else if (view.signalActive || view.centerMode === 'signal') {
-    centerCls += ' live-spiel-center--signal';
-    centerInner = '<div class="live-spiel-signal" data-testid="group-signal"></div>';
-  } else if (view.centerMode === 'wait') {
-    centerCls += ' live-spiel-center--signal';
-    centerInner = '<div class="live-spiel-signal live-spiel-signal--idle" data-testid="group-signal"></div>';
+  } else {
+    const signal = renderInlineSignalCircle(view, {
+      signalTestId: 'group-signal',
+      resultTestId: 'group-signal-result',
+      size: 'group',
+    });
+    if (signal) {
+      centerCls += ' live-spiel-center--signal';
+      if (signal.locked) centerCls += ' live-spiel-center--locked';
+      centerInner = signal.html;
+    }
   }
 
   const leaveSheet = view.leaveSheetOpen
