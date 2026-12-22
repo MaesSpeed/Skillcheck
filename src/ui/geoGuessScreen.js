@@ -12,17 +12,20 @@ import {
   useJoker,
 } from '../games/geoGuessGen.js';
 import {
-  computeFitView,
   formatDistanceKm,
+  haversineKm,
   interpolateRotation,
   normalizeLon,
+  revealCameraView,
   spiralOffset,
 } from '../games/geoMath.js';
 
 const ROUND_MS = GEO_GUESS_ROUND_SEC * 1000;
 const START_ZOOM = 1;
-/** Etwas Luft zwischen Kugel und Canvas-Rand bei Zoom 1. */
-const GLOBE_RADIUS_FACTOR = 0.94;
+/** Etwas Luft zwischen Kugel und Header/Bottom-Leiste bei Zoom 1. */
+const GLOBE_RADIUS_FACTOR = 0.96;
+/** Fallback-Höhe von Block C (px), solange er nicht messbar ist. */
+const INFO_FALLBACK_PX = 220;
 
 /** Auflösung: Rauszoomen, Spiral-Anflug + Reinzoomen, Distanzlinie, Info-Block. */
 const REVEAL = {
@@ -34,6 +37,7 @@ const REVEAL = {
   infoDelayMs: 520,
   countMs: 850,
   nextViewMs: 700,
+  jokerMs: 750,
 };
 
 const STOPWATCH_SVG = `<svg class="geo-timer__icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M7 5.4V8l1.7 1.1M5.6 1.5h2.8M7 1.5v1.5M11.2 3.6l.9-.9" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>`;
@@ -156,18 +160,6 @@ export function createGeoGuessScreen(deps) {
     const timeLeft = s.phase === 'guess' ? s.timeLeftMs : s.phase === 'loading' ? ROUND_MS : s.timeLeftMs;
     return `
       <div class="screen game-screen geo-screen" data-screen="geo-guess" data-phase="${s.phase}" id="geo-screen">
-        <div class="geo-top">
-          <button type="button" class="geo-back" id="close-game" aria-label="Zurück">‹</button>
-          <div class="geo-top__text">
-            <span class="geo-top__name">${GAMES.geoguess.name}</span>
-            <span class="geo-top__meta" id="geo-meta">${metaHtml()}</span>
-          </div>
-        </div>
-        <div class="geo-target" id="geo-target">
-          <p class="geo-target__label">GESUCHTER ORT</p>
-          <p class="geo-target__name" id="geo-target-name" data-testid="geo-target-name">${escapeHtml(place?.name ?? '')}</p>
-          <div class="geo-target__joker" id="geo-joker-slot">${jokerPillHtml()}</div>
-        </div>
         <div class="geo-stage" id="geo-stage">
           <div class="geo-canvas-host" id="geo-canvas-host"></div>
           <div class="geo-loading" id="geo-loading" aria-live="polite">
@@ -178,19 +170,35 @@ export function createGeoGuessScreen(deps) {
             }
           </div>
         </div>
-        <div class="geo-bottom">
-          <div class="geo-timer ${timeLeft <= 10000 ? 'is-low' : ''}" id="geo-timer" role="timer" aria-label="Verbleibende Zeit">
-            ${STOPWATCH_SVG}
-            <span class="geo-timer__value geo-num" id="geo-timer-value">${formatTimerClock(timeLeft)}</span>
-            <span class="geo-timer__unit">SEK</span>
-            <span class="geo-timer__line" aria-hidden="true"><span class="geo-timer__fill" id="geo-timer-fill" style="transform:scaleX(${clamp01(timeLeft / ROUND_MS)})"></span></span>
+        <div class="geo-hud geo-hud--top" id="geo-hud-top">
+          <div class="geo-top" id="geo-top">
+            <button type="button" class="geo-back" id="close-game" aria-label="Zurück">‹</button>
+            <div class="geo-top__text">
+              <span class="geo-top__name">${GAMES.geoguess.name}</span>
+              <span class="geo-top__meta" id="geo-meta">${metaHtml()}</span>
+            </div>
           </div>
-          <div class="geo-actions">
-            <button type="button" class="geo-joker" id="geo-joker" data-testid="geo-joker">
-              <span>Joker</span><span class="geo-joker__count geo-num" id="geo-joker-count">${run.jokersLeft}</span>
-            </button>
-            <button type="button" class="geo-btn-gold geo-confirm" id="geo-confirm" data-testid="geo-confirm">Festlegen</button>
-            <span aria-hidden="true"></span>
+          <div class="geo-target" id="geo-target">
+            <p class="geo-target__label">GESUCHTER ORT</p>
+            <p class="geo-target__name" id="geo-target-name" data-testid="geo-target-name">${escapeHtml(place?.name ?? '')}</p>
+            <div class="geo-target__joker" id="geo-joker-slot">${jokerPillHtml()}</div>
+          </div>
+        </div>
+        <div class="geo-hud geo-hud--bottom" id="geo-hud-bottom">
+          <div class="geo-bottom" id="geo-bottom">
+            <div class="geo-timer ${timeLeft <= 10000 ? 'is-low' : ''}" id="geo-timer" role="timer" aria-label="Verbleibende Zeit">
+              ${STOPWATCH_SVG}
+              <span class="geo-timer__value geo-num" id="geo-timer-value">${formatTimerClock(timeLeft)}</span>
+              <span class="geo-timer__unit">SEK</span>
+              <span class="geo-timer__line" aria-hidden="true"><span class="geo-timer__fill" id="geo-timer-fill" style="transform:scaleX(${clamp01(timeLeft / ROUND_MS)})"></span></span>
+            </div>
+            <div class="geo-actions">
+              <button type="button" class="geo-joker" id="geo-joker" data-testid="geo-joker">
+                <span>Joker</span><span class="geo-joker__count geo-num" id="geo-joker-count">${run.jokersLeft}</span>
+              </button>
+              <button type="button" class="geo-btn-gold geo-confirm" id="geo-confirm" data-testid="geo-confirm">Festlegen</button>
+              <span aria-hidden="true"></span>
+            </div>
           </div>
         </div>
         <div class="geo-info" id="geo-info" data-testid="geo-info">${s.phase === 'info' ? infoHtml() : ''}</div>
@@ -246,6 +254,38 @@ export function createGeoGuessScreen(deps) {
     canvasEl.style.width = `${host.clientWidth}px`;
     canvasEl.style.height = `${host.clientHeight}px`;
     globe?.resize();
+    globe?.setLayout(measureGuessLayout());
+  }
+
+  /**
+   * Freier Bereich für die Kugel bei Zoom 1: unter dem Ortsnamen, über Timer/Buttons.
+   * offset* statt getBoundingClientRect, damit Ein-/Ausblend-Transforms nicht mitzählen.
+   */
+  function measureGuessLayout() {
+    const target = $('geo-target');
+    const name = $('geo-target-name');
+    const hudBottom = $('geo-hud-bottom');
+    const bottom = $('geo-bottom');
+    // Lange Ortsnamen (2 Zeilen) dürfen über die Kugel ragen; die Kugel bleibt pro Runde gleich groß.
+    let extraLines = 0;
+    if (name?.offsetHeight && typeof getComputedStyle === 'function') {
+      const cs = getComputedStyle(name);
+      const lineH = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.15;
+      if (lineH > 0) extraLines = Math.max(0, name.offsetHeight - lineH * 1.05);
+    }
+    const top = target ? (target.offsetTop || 0) + (target.offsetHeight || 0) - extraLines : 0;
+    const bottomInset = hudBottom && bottom ? (hudBottom.offsetHeight || 0) - (bottom.offsetTop || 0) : 0;
+    return { top: top + 4, bottom: Math.max(0, bottomInset) + 6 };
+  }
+
+  /** Freier Bereich in der Auflösung: unter der Kopfzeile, über Block C. */
+  function measureRevealArea(size) {
+    const topBar = $('geo-top');
+    const info = $('geo-info');
+    const top = topBar ? (topBar.offsetTop || 0) + (topBar.offsetHeight || 0) + 8 : 48;
+    const infoTop = info?.offsetHeight ? info.offsetTop : size.height - INFO_FALLBACK_PX;
+    const bottom = Math.max(top + 120, Math.min(size.height, infoTop - 10));
+    return { top, bottom, centerY: (top + bottom) / 2, radius: Math.min(size.width, bottom - top) / 2 };
   }
 
   function bind(root) {
@@ -259,6 +299,10 @@ export function createGeoGuessScreen(deps) {
         resizeObs?.disconnect();
         resizeObs = new ResizeObserver(() => fitCanvasToHost());
         resizeObs.observe(host);
+        for (const id of ['geo-hud-top', 'geo-hud-bottom']) {
+          const el = root.querySelector(`#${id}`);
+          if (el) resizeObs.observe(el);
+        }
         observedHost = host;
       }
     }
@@ -288,7 +332,8 @@ export function createGeoGuessScreen(deps) {
       const canvas = ensureCanvas();
       fitCanvasToHost();
       globe = createGeoGlobe(canvas, worldData, { onTap, radiusFactor: GLOBE_RADIUS_FACTOR });
-      globe.setView({ rotate: [randomStartLon(), 18, 0], zoom: START_ZOOM });
+      globe.setLayout(measureGuessLayout());
+      globe.setView({ rotate: [randomStartLon(), 18, 0], zoom: START_ZOOM, shiftY: 0 });
       startRound();
     } catch {
       if (s !== sess) return;
@@ -318,6 +363,7 @@ export function createGeoGuessScreen(deps) {
       globe.setDistanceArc(null);
       globe.setLabels([]);
       globe.setLabelOpacity(0);
+      globe.setHighlightCountry(null, { instant: animationsOff() });
       globe.setInteractive(true);
     }
     const info = $('geo-info');
@@ -367,6 +413,18 @@ export function createGeoGuessScreen(deps) {
     if (!res.ok) return;
     s.jokerCountry = res.country;
     syncDom();
+    focusJokerCountry(res.countryIso);
+  }
+
+  /** Land in Amethyst hervorheben und weich hindrehen (Kernland, Zoom nach Landesgröße). */
+  function focusJokerCountry(iso) {
+    if (!globe || iso == null) return;
+    const instant = animationsOff();
+    globe.setHighlightCountry(iso, { instant });
+    const view = globe.countryFocusView(iso);
+    if (!view) return;
+    if (instant) globe.setView(view);
+    else void globe.animateTo({ ...view, durationMs: REVEAL.jokerMs });
   }
 
   function onConfirm() {
@@ -405,16 +463,19 @@ export function createGeoGuessScreen(deps) {
     }
 
     const size = globe.getSize();
-    const viewportRadiusPx = Math.min(size.width, size.height) / 2;
+    // Block C vorab (unsichtbar) befüllen, damit seine Höhe für die Kamera messbar ist.
+    const infoEl = $('geo-info');
+    if (infoEl && !infoEl.innerHTML.trim()) infoEl.innerHTML = infoHtml();
+    const area = measureRevealArea(size);
     const startView = globe.getView();
+    const endShift = area.centerY - size.center[1];
     const outRot = [target[0], Math.max(-60, Math.min(60, target[1])), 0];
-    const fit = guess
-      ? computeFitView(guess, target, size.baseScale, { viewportRadiusPx, maxZoom: 5.5 })
-      : { rotate: [target[0], target[1], 0], zoom: 3.2 };
-    const fitZoom = Math.max(1, Math.min(guess ? 5.5 : 3.2, fit.zoom));
-    const visibleKm = 6371 * Math.asin(Math.min(1, 1 / fitZoom));
-    const labels = globe.countryLabelsNear(guess ? [target, guess] : [target], {
-      radiusKm: Math.max(700, Math.min(3600, visibleKm * 1.3)),
+    const fit = revealCameraView(guess, target, { baseScale: size.baseScale, focusRadiusPx: area.radius });
+    const fitZoom = fit.zoom;
+    const visibleKm = 6371 * Math.asin(Math.min(1, area.radius / (size.baseScale * fitZoom)));
+    const focus = guess && haversineKm(fit.rotate, guess) <= visibleKm ? [target, guess] : [target];
+    const labels = globe.countryLabelsNear(focus, {
+      radiusKm: Math.max(500, Math.min(3600, visibleKm * 1.2)),
       anchorMaxKm: visibleKm * 0.55,
       limit: 14,
     });
@@ -445,14 +506,16 @@ export function createGeoGuessScreen(deps) {
         globe.setView({
           rotate: interpolateRotation(startView.rotate, outRot, e),
           zoom: startView.zoom + (1 - startView.zoom) * e,
+          shiftY: startView.shiftY * (1 - e),
         });
       } else {
-        // 2) Gleichzeitig: Reinzoomen auf Ziel + Pin, Labels einblenden, Spiral-Anflug
+        // 2) Gleichzeitig: Reinzoomen auf Ziel + Pin (Mitte über Block C), Labels einblenden, Spiral-Anflug
         const k = flyMs > 0 ? clamp01((t - outMs) / flyMs) : 1;
         const e = easeInOutCubic(k);
         globe.setView({
           rotate: interpolateRotation(outRot, fit.rotate, e),
           zoom: 1 + (fitZoom - 1) * e,
+          shiftY: endShift * e,
         });
         globe.setLabelOpacity(easeInOutSine(clamp01((k - 0.3) / 0.5)) * 0.9);
       }
@@ -561,7 +624,7 @@ export function createGeoGuessScreen(deps) {
     if (s.revealRaf) cancelAnimationFrame(s.revealRaf);
     s.revealRaf = 0;
     if (globe) {
-      const view = { rotate: [randomStartLon(), 18, 0], zoom: START_ZOOM };
+      const view = { rotate: [randomStartLon(), 18, 0], zoom: START_ZOOM, shiftY: 0 };
       if (animationsOff()) globe.setView(view);
       else void globe.animateTo({ ...view, durationMs: REVEAL.nextViewMs });
     }
