@@ -157,27 +157,49 @@ export function spiralOffset(t, radiusPx, opts = {}) {
   return [Math.cos(a) * r, Math.sin(a) * r];
 }
 
+/** Reveal-Zoom nach Distanz Tipp ↔ Ziel (km → Zoom), log-interpoliert. */
+const REVEAL_ZOOM_STOPS = [
+  [100, 6.5],
+  [300, 5.5],
+  [600, 4.5],
+  [900, 4.0],
+  [1500, 2.8],
+  [3000, 2.2],
+  [6000, 1.9],
+  [12000, 1.8],
+];
+
+/** @param {number} km */
+export function revealZoomForKm(km) {
+  const stops = REVEAL_ZOOM_STOPS;
+  if (!(km > stops[0][0])) return stops[0][1];
+  for (let i = 1; i < stops.length; i++) {
+    const [k1, z1] = stops[i];
+    if (km <= k1) {
+      const [k0, z0] = stops[i - 1];
+      const t = Math.log(km / k0) / Math.log(k1 / k0);
+      return z0 + (z1 - z0) * t;
+    }
+  }
+  return stops[stops.length - 1][1];
+}
+
 /**
- * @param {[number, number]} pinA
- * @param {[number, number]} pinB
- * @param {number} baseScale
- * @param {{ minZoom?: number, maxZoom?: number, viewportRadiusPx?: number, padding?: number }} [opts]
+ * Reveal-Kamera: Ziel-Pin und Zielland klar erkennbar. Der Tipp bleibt im Bild,
+ * solange der Zoom es zulässt; sonst rückt die Mitte Richtung Ziel.
+ * @param {[number, number] | null} guess
+ * @param {[number, number]} target
+ * @param {{ baseScale: number, focusRadiusPx: number, noGuessZoom?: number }} opts
  */
-export function computeFitView(pinA, pinB, baseScale, opts = {}) {
-  const minZoom = opts.minZoom ?? 1;
-  const maxZoom = opts.maxZoom ?? 6;
-  const viewportRadiusPx = opts.viewportRadiusPx ?? 150;
-  const padding = opts.padding ?? 1.22;
-
-  const center = slerpLonLat(pinA, pinB, 0.5);
-  const spread = angularDistanceRad(pinA, pinB);
-  const halfSpan = spread / 2 + toRad(8);
-  const sinHalf = Math.sin(Math.min(Math.PI / 2 - 0.05, halfSpan)) * padding;
-  const desiredScale = (viewportRadiusPx * 0.92) / Math.max(0.15, sinHalf);
-  const zoom = Math.max(minZoom, Math.min(maxZoom, desiredScale / baseScale));
-
-  return {
-    rotate: [center[0], center[1], 0],
-    zoom,
-  };
+export function revealCameraView(guess, target, opts) {
+  if (!guess) {
+    return { rotate: [target[0], target[1], 0], zoom: opts.noGuessZoom ?? 4 };
+  }
+  const d = angularDistanceRad(guess, target);
+  const zoom = revealZoomForKm(d * EARTH_RADIUS_KM);
+  const visible = Math.asin(Math.min(1, (opts.focusRadiusPx * 0.85) / (opts.baseScale * zoom)));
+  let s = 0.5;
+  if (d / 2 > visible * 0.92) s = Math.min(0.5, (visible * 0.55) / d);
+  const center = d > 1e-9 && d < Math.PI - 0.01 ? slerpLonLat(target, guess, s) : target;
+  return { rotate: [center[0], center[1], 0], zoom };
 }
