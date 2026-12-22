@@ -25,15 +25,26 @@ import {
   currentPlace,
   formatKmNumber,
   geoGuessResult,
+  GEO_SEEN_STORAGE_KEY,
   isGeoLevelPassed,
   isRunComplete,
+  loadSeenPlaces,
   pickLevelPlaces,
+  pickWithHistory,
   scoreGuess,
   useJoker,
 } from '../src/games/geoGuessGen.js';
 import { haversineKm, spiralOffset } from '../src/games/geoMath.js';
 import { COUNTRY_NAMES_DE } from '../src/games/geoCountryNamesDe.js';
-import { createGeoGlobe, WHEEL_MAX_STEP_PX, WHEEL_ZOOM_PER_PX } from '../src/games/geoGlobe.js';
+import {
+  countryCoreFocus,
+  createGeoGlobe,
+  pinScaleForZoom,
+  strokeScaleForZoom,
+  WHEEL_MAX_STEP_PX,
+  WHEEL_ZOOM_PER_PX,
+  ZOOM_MAX,
+} from '../src/games/geoGlobe.js';
 import { normalizeProgress, loadProgress, markLevelPassed } from '../src/lib/storage.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -76,11 +87,11 @@ record('Level 1 = 3.500 km, Level 9 = 500 km', GEO_GUESS_LEVELS[0].limitKm === 3
 record('5 Orte, 60 s, 2 Joker, 5.000 km Strafe', GEO_GUESS_PLACES_PER_LEVEL === 5 && GEO_GUESS_ROUND_SEC === 60 && GEO_GUESS_JOKERS === 2 && GEO_GUESS_TIMEOUT_PENALTY_KM === 5000);
 
 /* ——— Orte-Pool ——— */
-record('mind. 75 Orte', GEO_PLACES.length >= 75);
+record(`mind. 270 Orte (${GEO_PLACES.length})`, GEO_PLACES.length >= 270);
 record('IDs eindeutig', new Set(GEO_PLACES.map((p) => p.id)).size === GEO_PLACES.length);
 record('Namen eindeutig', new Set(GEO_PLACES.map((p) => p.name)).size === GEO_PLACES.length);
 for (let lvl = 1; lvl <= 9; lvl++) {
-  record(`Level ${lvl}: genug Orte (≥ 5)`, placesForTier(lvl).length >= GEO_GUESS_PLACES_PER_LEVEL);
+  record(`Level ${lvl}: großer Pool (≥ 30 Orte)`, placesForTier(lvl).length >= 30);
 }
 for (const p of GEO_PLACES) {
   const [lon, lat] = p.coord;
@@ -95,8 +106,6 @@ for (const p of GEO_PLACES) {
 record('alle Koordinaten im gültigen Bereich', true);
 
 {
-  const deToEn = {};
-  for (const [en, de] of Object.entries(COUNTRY_NAMES_DE)) deToEn[de] ??= en;
   const minVertexKm = (f, pt) => {
     let m = Infinity;
     const walk = (c) => {
@@ -106,24 +115,31 @@ record('alle Koordinaten im gültigen Bereich', true);
     walk(f.geometry.coordinates);
     return m;
   };
-  const bad = [];
+  const badIso = [];
+  const badName = [];
+  const badPos = [];
   for (const p of GEO_PLACES) {
-    const en = p.atlas ?? deToEn[p.country];
-    const f = countries.features.find((x) => x.properties.name === en);
-    if (!f) {
-      bad.push(`${p.id}: Land „${p.country}“ unbekannt`);
+    const fs = countries.features.filter((x) => x.id != null && x.id === p.countryIso);
+    if (!/^\d{3}$/.test(p.countryIso ?? '') || !fs.length) {
+      badIso.push(`${p.id}: ${p.countryIso}`);
       continue;
     }
+    const en = fs[0].properties.name;
+    if (!(en in COUNTRY_NAMES_DE) || COUNTRY_NAMES_DE[en] !== p.country) badName.push(`${p.id}: ${p.country} ≠ ${COUNTRY_NAMES_DE[en]}`);
     // 50m-Auflösung: kleine Inseln/Küstenorte dürfen knapp außerhalb liegen.
-    if (!geoContains(f, p.coord) && minVertexKm(f, p.coord) > 30) bad.push(`${p.id} liegt nicht in ${p.country}`);
+    if (!fs.some((f) => geoContains(f, p.coord)) && Math.min(...fs.map((f) => minVertexKm(f, p.coord))) > 30) {
+      badPos.push(`${p.id} liegt nicht in ${p.country}`);
+    }
   }
-  record(`jeder Ort liegt im angegebenen Land (${bad.join('; ') || 'ok'})`, bad.length === 0);
+  record(`jeder countryIso existiert in countries-50m (${badIso.join('; ') || 'ok'})`, badIso.length === 0);
+  record(`jeder countryIso hat einen deutschen Namen in geoCountryNamesDe (${badName.join('; ') || 'ok'})`, badName.length === 0);
+  record(`jeder Ort liegt im angegebenen Land (${badPos.join('; ') || 'ok'})`, badPos.length === 0);
 }
 
 for (let lvl = 1; lvl <= 9; lvl++) {
   let ok = true;
   for (let seed = 1; seed <= 40; seed++) {
-    const picked = pickLevelPlaces(lvl, mulberry32(seed * 977 + lvl));
+    const picked = pickLevelPlaces(lvl, mulberry32(seed * 977 + lvl), 5, { storage: null });
     ok &&= picked.length === 5;
     ok &&= new Set(picked.map((p) => p.id)).size === 5;
     ok &&= picked.every((p) => p.tier === lvl);
@@ -132,8 +148,62 @@ for (let lvl = 1; lvl <= 9; lvl++) {
 }
 {
   const seen = new Set();
-  for (let seed = 1; seed <= 200; seed++) pickLevelPlaces(1, mulberry32(seed)).forEach((p) => seen.add(p.id));
+  for (let seed = 1; seed <= 200; seed++) pickLevelPlaces(1, mulberry32(seed), 5, { storage: null }).forEach((p) => seen.add(p.id));
   record('Zufallsauswahl nutzt den ganzen Level-Pool', seen.size === placesForTier(1).length);
+}
+
+/* ——— Anti-Repeat über localStorage ——— */
+function memoryStorage() {
+  const map = new Map();
+  return {
+    map,
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+  };
+}
+for (let lvl = 1; lvl <= 9; lvl++) {
+  const storage = memoryStorage();
+  const pool = placesForTier(lvl);
+  const fullRounds = Math.floor(pool.length / 5);
+  const rng = mulberry32(4242 + lvl);
+  const rounds = [];
+  for (let r = 0; r < fullRounds * 3 + 2; r++) {
+    rounds.push(createGeoGuessRun(lvl, { rng, storage }).places.map((p) => p.id));
+  }
+  const firstCycle = rounds.slice(0, fullRounds).flat();
+  record(`Level ${lvl}: erste ${fullRounds} Runden ohne jede Wiederholung`, new Set(firstCycle).size === firstCycle.length);
+  const consecutiveOk = rounds.every((ids, i) => i === 0 || ids.every((id) => !rounds[i - 1].includes(id)));
+  record(`Level ${lvl}: nie ein Ort aus der direkt vorigen Runde`, consecutiveOk);
+  const unseenFirst = rounds[fullRounds];
+  const leftovers = pool.map((p) => p.id).filter((id) => !firstCycle.includes(id));
+  record(
+    `Level ${lvl}: Zyklus-Wechsel nimmt zuerst die ${leftovers.length} noch ungespielten Orte`,
+    leftovers.every((id) => unseenFirst.includes(id)) && unseenFirst.length === 5 && new Set(unseenFirst).size === 5,
+  );
+  record(`Level ${lvl}: jede Runde 5 eindeutige Orte`, rounds.every((ids) => ids.length === 5 && new Set(ids).size === 5));
+  const saved = JSON.parse(storage.map.get(GEO_SEEN_STORAGE_KEY));
+  record(`Level ${lvl}: Verlauf unter ${GEO_SEEN_STORAGE_KEY} gespeichert`, Array.isArray(saved[lvl]?.seen) && saved[lvl].last.length === 5);
+}
+{
+  const storage = memoryStorage();
+  createGeoGuessRun(2, { rng: mulberry32(1), storage });
+  createGeoGuessRun(5, { rng: mulberry32(2), storage });
+  const saved = loadSeenPlaces(storage);
+  record('Verlauf getrennt pro Level', saved[2].seen.length === 5 && saved[5].seen.length === 5 && !saved[3]);
+  storage.setItem(GEO_SEEN_STORAGE_KEY, '{kaputt');
+  record('kaputter Verlauf → leer, Ziehen funktioniert weiter', Object.keys(loadSeenPlaces(storage)).length === 0 && createGeoGuessRun(2, { storage }).places.length === 5);
+  storage.setItem(GEO_SEEN_STORAGE_KEY, JSON.stringify({ 2: { seen: ['gibt-es-nicht', 'tokio'], last: ['tokio'] } }));
+  const next = createGeoGuessRun(2, { rng: mulberry32(3), storage }).places.map((p) => p.id);
+  record('veraltete IDs im Verlauf werden ignoriert, gespielte gemieden', !next.includes('tokio'));
+  const pool = placesForTier(4);
+  const almost = pickWithHistory(pool, { seen: pool.slice(0, pool.length - 2).map((p) => p.id), last: pool.slice(25, 30).map((p) => p.id) }, mulberry32(9));
+  record(
+    'weniger als 5 ungespielt → Rest ergänzt, vorige Runde gemieden, Zyklus zurückgesetzt',
+    pool.slice(-2).every((p) => almost.places.includes(p)) &&
+      almost.places.every((p) => !pool.slice(25, 30).includes(p)) &&
+      almost.history.seen.length === 5,
+  );
 }
 
 /* ——— Wertung ——— */
@@ -198,6 +268,7 @@ const fixedPlaces = placesForTier(4).slice(0, 5);
   const run = createGeoGuessRun(2, { places: placesForTier(2).slice(0, 5) });
   const j1 = useJoker(run);
   record('Joker verrät Land des aktuellen Orts', j1.ok && j1.country === run.places[0].country && run.jokersLeft === 1);
+  record('Joker liefert countryIso für die Hervorhebung', j1.countryIso === run.places[0].countryIso);
   record('max. 1 Joker pro Ort', !canUseJoker(run) && useJoker(run).ok === false && run.jokersLeft === 1);
   scoreGuess(run, run.places[0].coord);
   record('Runde mit Joker markiert', run.rounds[0].joker === true);
@@ -266,8 +337,13 @@ record('km-Format mit Tausenderpunkt', formatKmNumber(1500) === '1.500' && forma
 function mockCanvas(w = 320, h = 320) {
   const noop = () => {};
   const listeners = new Map();
+  const texts = [];
   const ctx = new Proxy(
-    { measureText: (t) => ({ width: String(t).length * 6 }), createRadialGradient: () => ({ addColorStop: noop }) },
+    {
+      measureText: (t) => ({ width: String(t).length * 6 }),
+      createRadialGradient: () => ({ addColorStop: noop }),
+      fillText: (t, x, y) => texts.push({ text: t, x, y }),
+    },
     { get: (o, k) => (k in o ? o[k] : noop), set: () => true },
   );
   return {
@@ -291,6 +367,7 @@ function mockCanvas(w = 320, h = 320) {
     hasPointerCapture: () => true,
     getBoundingClientRect: () => ({ left: 0, top: 0, width: w, height: h }),
     getContext: () => ctx,
+    texts,
   };
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -328,6 +405,117 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   globe.destroy();
 }
 
+/* ——— Globus: Vollbild-Layout, Zoom bis 18×, Strichstärken ——— */
+{
+  const canvas = mockCanvas(320, 600);
+  const globe = createGeoGlobe(canvas, world, { radiusFactor: 1 });
+  globe.setLayout({ top: 140, bottom: 120 });
+  const size = globe.getSize();
+  record('Layout: Kugelmitte im freien Bereich zwischen Header und Bottom-Leiste', size.center[1] === 140 + (600 - 260) / 2 && size.baseScale === 160);
+  globe.setView({ zoom: 1, rotate: [0, 0, 0], shiftY: -30 });
+  const p = globe.project([0, 0]);
+  record('shiftY verschiebt die Kugelmitte', Math.abs(p[1] - (size.center[1] - 30)) < 1e-6 && globe.getView().shiftY === -30);
+  globe.setView({ shiftY: 0 });
+  globe.setLayout({ top: 400, bottom: 400 });
+  record('Layout: Overlays größer als der Screen → Kugel behält Mindestfläche', globe.getSize().baseScale >= 60);
+  globe.setLayout({ top: 0, bottom: 0 });
+
+  globe.setView({ zoom: 99 });
+  record('Maximal-Zoom 18×', ZOOM_MAX === 18 && globe.getView().zoom === 18);
+  record('Strichstärke bei 1× unverändert', strokeScaleForZoom(1) === 1);
+  record('Strichstärke bei 12–18× gedämpft (fein)', strokeScaleForZoom(12) < 1 && strokeScaleForZoom(18) < strokeScaleForZoom(12) && strokeScaleForZoom(18) > 0.6);
+  record('Strichstärke nie klobig (≤ 1,2)', [1, 2, 3, 4, 6, 9, 12, 18].every((z) => strokeScaleForZoom(z) <= 1.2 + 1e-9));
+  record('Pins bei hohem Zoom etwas kleiner', pinScaleForZoom(1) === 1 && pinScaleForZoom(18) < 1 && pinScaleForZoom(18) >= 0.8);
+
+  // Drag: gleicher Fingerweg dreht bei hohem Zoom proportional weniger.
+  const pe = (x, y) => ({ pointerId: 1, pointerType: 'touch', button: 0, clientX: x, clientY: y, preventDefault() {}, stopPropagation() {} });
+  const dragBy = (zoom) => {
+    globe.setView({ zoom, rotate: [0, 0, 0] });
+    canvas.dispatch('pointerdown', pe(160, 300));
+    canvas.dispatch('pointermove', pe(260, 300));
+    canvas.dispatch('pointerup', pe(260, 300));
+    return globe.getView().rotate[0];
+  };
+  const d1 = dragBy(1);
+  const d18 = dragBy(18);
+  record(`Drag-Empfindlichkeit proportional zum Zoom (${d1.toFixed(2)}° vs ${d18.toFixed(3)}°)`, Math.abs(d1 / d18 - 18) < 0.01);
+  globe.destroy();
+}
+
+/* ——— Globus: Joker-Hervorhebung & Fokus aufs Kernland ——— */
+{
+  const byIso = (iso) => countries.features.filter((f) => f.id === iso);
+  const contains = (iso, pt) => byIso(iso).some((f) => geoContains(f, pt));
+  const fr = countryCoreFocus(byIso('250'));
+  record(`Frankreich: Fokus im Mutterland (${fr.center.map((v) => v.toFixed(1))})`, contains('250', fr.center) && fr.center[0] > -5 && fr.center[0] < 8 && fr.center[1] > 42);
+  const us = countryCoreFocus(byIso('840'));
+  record(`USA: Fokus in den Kernstaaten, nicht zwischen Alaska/Hawaii (${us.center.map((v) => v.toFixed(1))})`, contains('840', us.center) && us.center[0] > -110 && us.center[0] < -80 && us.center[1] < 45);
+  const no = countryCoreFocus(byIso('578'));
+  record('Norwegen: Fokus auf dem Festland (nicht Spitzbergen)', contains('578', no.center) && no.center[1] < 70);
+  const nearKm = (iso, pt) => {
+    let m = Infinity;
+    const walk = (c) => (typeof c[0] === 'number' ? (m = Math.min(m, haversineKm(c, pt))) : c.forEach(walk));
+    byIso(iso).forEach((f) => walk(f.geometry.coordinates));
+    return m;
+  };
+  for (const iso of ['643', '076', '036', '392', '360', '152', '124', '010']) {
+    const c = countryCoreFocus(byIso(iso));
+    record(`Fokus ${iso} liegt auf bzw. direkt am Land`, contains(iso, c.center) || nearKm(iso, c.center) < 400);
+  }
+
+  const canvas = mockCanvas(375, 667);
+  const globe = createGeoGlobe(canvas, world, { radiusFactor: 0.96 });
+  globe.setLayout({ top: 150, bottom: 120 });
+  globe.setHighlightCountry('250', { instant: true });
+  record('Hervorhebung aktiv', globe.getHighlightCountry() === '250');
+  const frView = globe.countryFocusView('250');
+  const ruView = globe.countryFocusView('643');
+  const vaView = globe.countryFocusView('336');
+  record(`Fokus-Zoom passt zur Landesgröße (RU ${ruView.zoom.toFixed(2)} < FR ${frView.zoom.toFixed(2)} ≤ VA ${vaView.zoom.toFixed(2)})`, ruView.zoom < frView.zoom && frView.zoom <= vaView.zoom && ruView.zoom >= 1 && vaView.zoom <= 8);
+  record('Fokus dreht auf das Land, ohne Versatz', Math.abs(frView.rotate[0] - fr.center[0]) < 1e-9 && frView.shiftY === 0);
+  globe.setView(frView);
+  const fb = byIso('250')[0];
+  const corners = [[-4.8, 48.4], [8.2, 48.9], [3, 42.5], [2.5, 51.05]];
+  record('ganzes Mutterland im freien Bereich sichtbar', corners.every((c) => {
+    const p = globe.project(c);
+    return p && p[0] > 0 && p[0] < 375 && p[1] > 150 && p[1] < 667 - 120;
+  }) && !!fb);
+  globe.setHighlightCountry(null, { instant: true });
+  record('Hervorhebung wird beim nächsten Ort entfernt', globe.getHighlightCountry() === null);
+  globe.setHighlightCountry('999');
+  record('unbekannter Code → keine Hervorhebung', globe.getHighlightCountry() === null);
+  globe.destroy();
+}
+
+/* ——— Globus: Landeslabels nie am Kugelrand abgeschnitten ——— */
+{
+  const canvas = mockCanvas(320, 320);
+  const globe = createGeoGlobe(canvas, world);
+  globe.setView({ zoom: 1, rotate: [0, 0, 0] });
+  globe.setLabels([
+    { lonLat: [0, 0], text: 'Mitte' },
+    { lonLat: [84, 0], text: 'Mexiko' },
+    { lonLat: [0, -80], text: 'Unten' },
+  ]);
+  globe.setLabelOpacity(1);
+  canvas.texts.length = 0;
+  globe.render();
+  const drawn = canvas.texts.map((t) => t.text);
+  record(`Label am Rand wird nicht gezeichnet (${drawn.join(', ')})`, drawn.includes('Mitte') && !drawn.includes('Mexiko') && !drawn.includes('Unten'));
+  const { center, baseScale } = globe.getSize();
+  const r = baseScale;
+  record('gezeichnete Labels liegen im sicheren Innenradius', canvas.texts.filter((t) => t.text === 'Mitte').every((t) => Math.hypot(t.x - center[0], t.y - center[1]) + (t.text.length * 6 + 6) / 2 < r * 0.92));
+
+  globe.setLabels([{ lonLat: [0.2, 0.1], text: 'Frankreich' }]);
+  globe.setTargetPin([0.2, 0.1], { alpha: 1 });
+  canvas.texts.length = 0;
+  globe.render();
+  const pin = globe.project([0.2, 0.1]);
+  const label = canvas.texts.find((t) => t.text === 'Frankreich');
+  record('Landesname weicht dem Ziel-Pin aus', label && Math.abs(label.y - pin[1]) >= 15);
+  globe.destroy();
+}
+
 /* ——— Screen-Ablauf (DOM, gemockter Globus) ——— */
 {
   const { document, window } = parseHTML('<!doctype html><html class="no-anim"><body><div id="app"></div></body></html>');
@@ -339,11 +527,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   record('Timer-Format 1:00 → 0:00', formatTimerClock(60000) === '1:00' && formatTimerClock(59001) === '1:00' && formatTimerClock(9000) === '0:09' && formatTimerClock(0) === '0:00');
 
-  const calls = { interactive: [], labels: 0, arc: [] };
+  const calls = { interactive: [], labels: 0, arc: [], highlight: [], animate: [], views: [], layout: [] };
   let tapHandler = null;
   const fakeGlobe = {
-    setView() {},
-    getView: () => ({ rotate: [0, 0, 0], zoom: 1 }),
+    setView: (v) => calls.views.push(v),
+    getView: () => ({ rotate: [0, 0, 0], zoom: 1, shiftY: 0 }),
     setUserPin() {},
     setTargetPin() {},
     setDistanceArc: (a, b, o) => calls.arc.push(o?.label ?? null),
@@ -351,8 +539,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     setLabelOpacity() {},
     setInteractive: (v) => calls.interactive.push(v),
     cancelAnimation() {},
-    animateTo: async () => true,
-    getSize: () => ({ width: 320, height: 320, baseScale: 150 }),
+    animateTo: async (v) => calls.animate.push(v),
+    getSize: () => ({ width: 320, height: 640, baseScale: 150, center: [160, 320] }),
+    setLayout: (l) => calls.layout.push(l),
+    setHighlightCountry: (iso) => calls.highlight.push(iso),
+    countryFocusView: (iso) => ({ rotate: [1, 2, 0], zoom: 4.2, shiftY: 0, iso }),
     project: () => [160, 160],
     countryLabelsNear: () => [{ lonLat: [0, 0], text: 'Frankreich' }],
     resize() {},
@@ -391,18 +582,27 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   record('Pin gesetzt → Festlegen aktiv', document.getElementById('geo-confirm').disabled === false);
   tapHandler([11, 41]);
   record('Pin verschiebbar', s.pin[0] === 11 && s.pin[1] === 41);
+  record('Globus bekommt den freien Bereich (Layout) beim Laden', calls.layout.length >= 1 && calls.views.some((v) => v.shiftY === 0 && v.zoom === 1));
   screen._joker();
   record('Joker zeigt „Land: …“', document.getElementById('geo-joker-slot').textContent === `Land: ${placesForTier(3)[0].country}`);
+  record('Joker hebt das Land per countryIso hervor', calls.highlight.at(-1) === placesForTier(3)[0].countryIso);
+  record('Joker dreht/zoomt auf das Land (ohne Animation: direkt)', calls.views.some((v) => v.iso === placesForTier(3)[0].countryIso && v.zoom === 4.2));
   record('Joker-Zähler 1, für diesen Ort gesperrt', document.getElementById('geo-joker-count').textContent === '1' && document.getElementById('geo-joker').disabled === true);
+  const t0 = s.run.places[0].coord;
+  tapHandler([t0[0] + 1.5, t0[1]]);
   screen._confirm();
   await wait(20);
   record('Auflösung → Info-Block', s.phase === 'info' && document.getElementById('geo-next')?.textContent === 'Nächster Ort');
+  const revealView = calls.views.at(-1);
+  record(`Reveal bei nahem Tipp (~170 km) zoomt nah rein (${revealView.zoom.toFixed(2)}×)`, revealView.zoom >= 4.5 && revealView.zoom <= 6.5);
+  record('Reveal-Kamera rückt über Block C (Mitte nach oben)', revealView.shiftY < 0);
   record('Landesnamen in der Auflösung gesetzt', calls.labels >= 1);
   record('Distanzlinie mit km-Badge', calls.arc.some((l) => typeof l === 'string' && l.endsWith(' km')));
   record('Header zählt synchron hoch', document.getElementById('geo-meta-km').textContent === formatKmNumber(s.run.totalKm));
   record('Interaktion während der Auflösung gesperrt', calls.interactive.includes(false));
   screen._next();
   record('Ort 2/5, neuer Ort, Joker-Pill weg', s.run.index === 1 && s.phase === 'guess' && document.getElementById('geo-joker-slot').textContent === '');
+  record('Hervorhebung beim nächsten Ort entfernt', calls.highlight.at(-1) === null);
   screen._timeout();
   await wait(20);
   record('Zeitablauf ohne Pin → 5.000 km + Hinweis', s.run.rounds[1].km === 5000 && document.getElementById('geo-info').textContent.includes('Zeit abgelaufen'));
