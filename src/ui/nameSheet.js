@@ -1,3 +1,5 @@
+import { attachSwipeDismiss } from './attachSwipeDismiss.js';
+
 const DEFAULT_TITLE = 'Wie heißt du?';
 const DEFAULT_SUB = 'So sieht dich dein Gegner.';
 
@@ -45,6 +47,15 @@ export function mountNameSheet(container, opts, handlers) {
   });
   overlay.addEventListener('click', (e) => {
     if (e.target === overlay) handlers.onDismiss?.();
+  });
+  const sheet = root.querySelector('.modal-sheet');
+  attachSwipeDismiss(sheet, () => handlers.onDismiss?.(), {
+    scrimEl: overlay,
+    scrollSelector: null,
+    canDismiss: () => {
+      const go = root.querySelector('#name-sheet-go');
+      return !go?.disabled && go?.textContent !== '…';
+    },
   });
   return root;
 }

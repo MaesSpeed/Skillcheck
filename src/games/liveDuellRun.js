@@ -46,6 +46,7 @@ import {
   LIVE_VS_OPPONENT_COLOR,
 } from '../lib/liveDuellDisplay.js';
 import { renderLiveDuellSpiel, renderLiveDuellErgebnis } from './liveDuellScreens.js';
+import { attachSwipeDismiss } from '../ui/attachSwipeDismiss.js';
 
 export const LIVE_LEAVE_SHEET_OPEN_GUARD_MS = 300;
 
@@ -824,6 +825,13 @@ export function createLiveDuellRun(ctx) {
     root.querySelector('#live-spiel-continue')?.addEventListener('click', () => closeLeaveSheet());
     root.querySelector('#live-spiel-forfeit')?.addEventListener('click', () => void confirmForfeit());
     root.querySelector('#live-spiel-leave-scrim')?.addEventListener('click', () => closeLeaveSheet());
+    const leaveSheet = root.querySelector('[data-testid="live-leave-sheet"]');
+    if (leaveSheet) {
+      attachSwipeDismiss(leaveSheet, () => closeLeaveSheet(), {
+        scrimEl: root.querySelector('[data-testid="live-leave-scrim"]'),
+        scrollSelector: null,
+      });
+    }
   }
 
   function bindErgebnis(root) {

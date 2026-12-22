@@ -55,8 +55,8 @@ vmWait.phase = 'wait';
 vmWait.centerMode = 'wait';
 vmWait.signalActive = false;
 const waitHtml = renderGroupLiveSpiel(vmWait);
-record('ball ohne Warte-Text', !/Warte/i.test(waitHtml) && !/Jetzt/i.test(waitHtml));
-record('ball wait markup', waitHtml.includes('live-spiel-signal--idle'));
+record('Warte im Signal-Kreis', waitHtml.includes('signal-circle--inline') && waitHtml.includes('Warte'));
+record('kein alter Idle-Ball', !waitHtml.includes('live-spiel-signal--idle'));
 
 const vmSignal = { ...vmWait, phase: 'signal', centerMode: 'signal', signalActive: true };
 const signalHtml = renderGroupLiveSpiel(vmSignal);
@@ -77,7 +77,7 @@ vmFreeze.showOwnBallResult = true;
 vmFreeze.centerBallText = '214 ms';
 vmFreeze.phase = 'freeze';
 const freezeHtml = renderGroupLiveSpiel(vmFreeze);
-record('eigene Zeit im Ball', freezeHtml.includes('214 ms'));
+record('eigene Zeit im Kreis', freezeHtml.includes('214 ms') && freezeHtml.includes('group-signal-result'));
 
 const stateJson = {
   server_time: new Date().toISOString(),

@@ -35,6 +35,7 @@ import {
 import { groupPlayerColorHex } from '../lib/groupRoomDisplay.js';
 import { leaveScrimCloseAllowed } from './liveDuellRun.js';
 import { renderGroupLiveErgebnis, renderGroupLiveSpiel } from '../ui/groupGameScreen.js';
+import { attachSwipeDismiss } from '../ui/attachSwipeDismiss.js';
 
 const LEAVE_SHEET_GUARD_MS = 300;
 
@@ -735,8 +736,14 @@ export function createGroupRoomRun(ctx) {
     ingestStateJson(json);
   }
 
-  function bind(_root) {
-    /* Leave-Sheet: nur delegiert in main.js */
+  function bind(root) {
+    const leaveSheet = root.querySelector('[data-testid="group-leave-sheet"]');
+    if (leaveSheet) {
+      attachSwipeDismiss(leaveSheet, () => closeLeaveSheet(), {
+        scrimEl: root.querySelector('[data-testid="group-leave-scrim"]'),
+        scrollSelector: null,
+      });
+    }
   }
 
   function bindErgebnis(root) {

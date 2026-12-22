@@ -50,6 +50,7 @@ import {
   updateNameSheetBusy,
   updateNameSheetError,
 } from './ui/nameSheet.js';
+import { attachSwipeDismiss } from './ui/attachSwipeDismiss.js';
 import { createAccountFlow } from './ui/accountFlow.js';
 import {
   loadDuellSetup,
@@ -1246,7 +1247,14 @@ function remoteGameSheetView() {
 function bindRemoteGameSheet(root) {
   const sheet = state.remoteGameSheet;
   if (!sheet) return;
-  root.querySelector('[data-testid="remote-game-sheet"]')?.addEventListener('click', (e) => {
+  const overlay = root.querySelector('[data-testid="remote-game-sheet"]');
+  const modalSheet = overlay?.querySelector('.modal-sheet');
+  attachSwipeDismiss(modalSheet, () => closeRemoteGameSheet(), {
+    scrimEl: overlay,
+    scrollSelector: '.remote-game-sheet__main',
+    canDismiss: () => !sheet.busy && !state.remoteNewBusy,
+  });
+  overlay?.addEventListener('click', (e) => {
     if (e.target.matches('.remote-sheet-overlay') && !sheet.busy) closeRemoteGameSheet();
   });
   root.querySelectorAll('[data-remote-pick-game]').forEach((btn) => {
@@ -1633,6 +1641,7 @@ function renderLevelModal(gameId) {
   return `
     <div class="modal-overlay" id="level-modal" data-testid="level-modal">
       <div class="modal-sheet">
+        <div class="sheet-grab level-modal-grab" aria-hidden="true"></div>
         <div class="modal-header">
           <div class="modal-header-top">
             <button type="button" class="nav-back" id="modal-close">&lt; ALLGEMEIN</button>
@@ -1654,6 +1663,12 @@ function bindLevelModal(root, gameId) {
     state.modal = null;
     render();
   };
+  const overlay = root.querySelector('#level-modal');
+  const sheet = overlay?.querySelector('.modal-sheet');
+  attachSwipeDismiss(sheet, close, {
+    scrimEl: overlay,
+    scrollSelector: '.modal-body',
+  });
   root.querySelector('#modal-close')?.addEventListener('click', close);
   root.querySelector('.modal-overlay')?.addEventListener('click', (e) => {
     if (e.target.classList.contains('modal-overlay')) close();
@@ -4657,6 +4672,10 @@ function initDelegatedBindings() {
   app.addEventListener(
     'pointerdown',
     (e) => {
+      if (e.target.closest('[data-swipe-dismiss-sheet], .live-leave-sheet, .live-leave-scrim')) {
+        e.stopPropagation();
+        return;
+      }
       if (e.target.closest('#close-game')) {
         if (state.route === 'live-duell-spiel' || state.route === 'group-live-spiel') {
           e.stopPropagation();

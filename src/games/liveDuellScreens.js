@@ -5,6 +5,7 @@ import {
   normalizeLiveCodeInput,
 } from '../lib/liveDuellDisplay.js';
 import { renderLiveCountdown } from '../lib/liveCountdown.js';
+import { renderInlineSignalCircle } from '../ui/inlineSignalCircle.js';
 
 
 function escapeHtml(s) {
@@ -245,24 +246,22 @@ export function renderLiveDuellSpiel(view, opts = {}) {
   const oInit = opponentName.charAt(0).toUpperCase() || 'G';
 
   let centerCls = 'live-spiel-center';
-  let centerInner = `<p class="live-spiel-center__wait">${escapeHtml(view.centerText || 'Warte …')}</p>`;
-  const showResultBall =
-    (view.centerMode === 'result' || view.phase === 'freeze' || view.phase === 'dust') &&
-    view.centerText &&
-    view.centerText !== 'Warte …';
+  let centerInner = '';
 
   if (view.phase === 'countdown' && view.countdownLabel) {
     centerCls += ' live-spiel-center--countdown';
     centerInner = renderLiveCountdown(view.countdownLabel, { testId: 'live-countdown' });
-  } else if (showResultBall) {
-    centerCls += ' live-spiel-center--signal live-spiel-center--locked';
-    centerInner = `<div class="live-spiel-signal live-spiel-signal--locked" data-testid="live-signal-result"><span class="live-spiel-signal__ms">${escapeHtml(view.centerText)}</span></div>`;
-  } else if (view.signalActive || view.centerMode === 'signal') {
-    centerCls += ' live-spiel-center--signal';
-    centerInner = '<div class="live-spiel-signal" data-testid="live-signal"></div>';
-  } else if (view.centerText && view.centerText !== 'Warte …') {
-    centerCls += ' live-spiel-center--time';
-    centerInner = `<p class="live-spiel-center__ms">${escapeHtml(view.centerText)}</p>`;
+  } else {
+    const signal = renderInlineSignalCircle(view, {
+      signalTestId: 'live-signal',
+      resultTestId: 'live-signal-result',
+      size: 'live',
+    });
+    if (signal) {
+      centerCls += ' live-spiel-center--signal';
+      if (signal.locked) centerCls += ' live-spiel-center--locked';
+      centerInner = signal.html;
+    }
   }
 
   const highlight = view.highlightSide;

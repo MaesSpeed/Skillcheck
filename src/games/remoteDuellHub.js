@@ -1,3 +1,4 @@
+import { attachSwipeDismiss } from '../ui/attachSwipeDismiss.js';
 import { createRemoteDuellRun } from './remoteDuellRun.js';
 import { normalizeGame, normalizeStufe } from './remoteGames.js';
 import { parseSeed } from '../lib/parseSeed.js';
@@ -637,7 +638,14 @@ export function createRemoteHubApi(ctx) {
         syncCode(e.clipboardData?.getData('text') || '');
       });
       root.querySelector('#remote-code-cancel')?.addEventListener('click', closeJoinSheet);
-      root.querySelector('[data-testid="remote-code-sheet"]')?.addEventListener('click', (e) => {
+      const codeOverlay = root.querySelector('[data-testid="remote-code-sheet"]');
+      const codeSheet = codeOverlay?.querySelector('.modal-sheet');
+      attachSwipeDismiss(codeSheet, closeJoinSheet, {
+        scrimEl: codeOverlay,
+        scrollSelector: null,
+        canDismiss: () => !sheet.busy && !joinBusy,
+      });
+      codeOverlay?.addEventListener('click', (e) => {
         if (e.target.matches('.remote-sheet-overlay')) closeJoinSheet();
       });
       root.querySelector('[data-testid="remote-code-entry"]')?.addEventListener('click', focusCodeInput);
@@ -665,7 +673,14 @@ export function createRemoteHubApi(ctx) {
       }
     });
     root.querySelector('#remote-accept-cancel')?.addEventListener('click', closeJoinSheet);
-    root.querySelector('[data-testid="remote-accept-sheet"]')?.addEventListener('click', (e) => {
+    const acceptOverlay = root.querySelector('[data-testid="remote-accept-sheet"]');
+    const acceptSheet = acceptOverlay?.querySelector('.modal-sheet');
+    attachSwipeDismiss(acceptSheet, closeJoinSheet, {
+      scrimEl: acceptOverlay,
+      scrollSelector: null,
+      canDismiss: () => !sheet.busy,
+    });
+    acceptOverlay?.addEventListener('click', (e) => {
       if (e.target.matches('.remote-sheet-overlay')) closeJoinSheet();
     });
     syncGo();

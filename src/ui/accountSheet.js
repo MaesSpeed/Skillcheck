@@ -10,6 +10,8 @@ import {
 const PERSON_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.5 3-6 7-6s7 2.5 7 6"/></svg>`;
 const MAIL_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>`;
 
+import { attachSwipeDismiss } from './attachSwipeDismiss.js';
+
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const escAttr = (s) => esc(s).replace(/"/g, '&quot;');
 
@@ -276,6 +278,13 @@ function bindAccountSheet(root, vm, handlers, opts = {}) {
   });
 
   bindOtpCells(root, handlers);
+
+  const sheet = root.querySelector('.modal-sheet');
+  attachSwipeDismiss(sheet, () => handlers.onDismiss?.(), {
+    scrimEl: root.querySelector('[data-account-scrim]'),
+    scrollSelector: '.account-sheet__body',
+    canDismiss: () => !vm.busy,
+  });
 }
 
 function bindOtpCells(root, handlers) {
