@@ -34,8 +34,10 @@ export function attachSwipeDismiss(sheetEl, onClose, options = {}) {
   let startY = 0;
   let lastY = 0;
   let lastT = 0;
+  let dismissVelocity = 0;
   let pointerId = null;
   let scrimBaseAlpha = 0.52;
+  const velocityStaleMs = options.velocityStaleMs ?? 120;
 
   function findScrollEl() {
     if (options.scrollSelector === null) return null;
@@ -133,6 +135,7 @@ export function attachSwipeDismiss(sheetEl, onClose, options = {}) {
     startY = e.clientY;
     lastY = startY;
     lastT = e.timeStamp;
+    dismissVelocity = 0;
 
     try {
       sheetEl.setPointerCapture(e.pointerId);
@@ -167,6 +170,11 @@ export function attachSwipeDismiss(sheetEl, onClose, options = {}) {
     }
 
     e.preventDefault();
+    const stepDy = e.clientY - lastY;
+    const stepDt = Math.max(1, e.timeStamp - lastT);
+    if (stepDy > 0) {
+      dismissVelocity = stepDy / stepDt;
+    }
     lastY = e.clientY;
     lastT = e.timeStamp;
     applyDragOffset(dy);
@@ -182,8 +190,8 @@ export function attachSwipeDismiss(sheetEl, onClose, options = {}) {
     }
 
     const dy = Math.max(0, e.clientY - startY);
-    const dt = Math.max(1, e.timeStamp - lastT);
-    const velocity = (e.clientY - lastY) / dt;
+    const velocity =
+      dismissVelocity > 0 && e.timeStamp - lastT <= velocityStaleMs ? dismissVelocity : 0;
     const h = sheetEl.offsetHeight || window.innerHeight * 0.5;
     const shouldClose =
       dragStarted && canDismiss() && (dy > h * dismissThreshold || velocity > velocityThreshold);

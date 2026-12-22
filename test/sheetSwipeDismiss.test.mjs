@@ -38,6 +38,28 @@ function run(cmd, args, cwd) {
 
 await run('npm', ['run', 'build'], root);
 
+async function swipeSheetDown(page, locator) {
+  const box = await locator.boundingBox();
+  assert.ok(box);
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx, cy + 240, { steps: 15 });
+  await page.mouse.up();
+}
+
+async function flickSheetDown(page, locator, deltaPx = 72) {
+  const box = await locator.boundingBox();
+  assert.ok(box);
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx, cy + deltaPx, { steps: 3 });
+  await page.mouse.up();
+}
+
 function getFreePort() {
   return new Promise((resolve, reject) => {
     const s = net.createServer();
@@ -69,18 +91,50 @@ try {
     window.__skillcheck.render();
   });
   await page.waitForSelector('[data-testid="level-modal"]');
-  const grab = page.locator('#level-modal .sheet-grab');
-  const box = await grab.boundingBox();
-  assert.ok(box);
-  const cx = box.x + box.width / 2;
-  const cy = box.y + box.height / 2;
-  await page.mouse.move(cx, cy);
-  await page.mouse.down();
-  await page.mouse.move(cx, cy + 240, { steps: 15 });
-  await page.mouse.up();
+  await swipeSheetDown(page, page.locator('#level-modal .sheet-grab'));
   await page.waitForTimeout(450);
-  const modalGone = await page.evaluate(() => !document.querySelector('[data-testid="level-modal"]'));
-  record('375x812 Level-Sheet per Swipe geschlossen', modalGone);
+  record(
+    '375x812 Level-Sheet per Swipe geschlossen',
+    await page.evaluate(() => !document.querySelector('[data-testid="level-modal"]')),
+  );
+
+  await page.evaluate(() => {
+    window.__skillcheck.state.modal = 'signal';
+    window.__skillcheck.render();
+  });
+  await page.waitForSelector('[data-testid="level-modal"]');
+  const h = await page.evaluate(
+    () => document.querySelector('#level-modal .modal-sheet')?.offsetHeight || 600,
+  );
+  const flickPx = Math.max(40, Math.round(h * 0.12));
+  await flickSheetDown(page, page.locator('#level-modal .sheet-grab'), flickPx);
+  await page.waitForTimeout(450);
+  record(
+    '375x812 Level-Sheet per kurzem Flick geschlossen',
+    await page.evaluate(() => !document.querySelector('[data-testid="level-modal"]')),
+  );
+
+  await page.evaluate(() => {
+    window.__skillcheck.openNameSheet({
+      target: 'live',
+      title: 'Dein Name',
+      subtitle: 'Für Live-Duelle.',
+      defaultName: '',
+    });
+  });
+  await page.waitForSelector('[data-testid="name-sheet"]');
+  const losDisabled = await page.evaluate(
+    () => document.querySelector('[data-testid="name-sheet-go"]')?.disabled === true,
+  );
+  await flickSheetDown(page, page.locator('[data-testid="name-sheet"] .sheet-grab'), 120);
+  await page.waitForTimeout(450);
+  record(
+    'Namens-Sheet leer per Wisch schließbar',
+    await page.evaluate(() => !document.querySelector('[data-testid="name-sheet"]')),
+  );
+  if (losDisabled) {
+    record('Hinweis: Los war disabled — Wisch trotzdem erlaubt', true);
+  }
 } finally {
   await browser.close();
   server.kill();

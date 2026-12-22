@@ -52,15 +52,13 @@ export function mountNameSheet(container, opts, handlers) {
   attachSwipeDismiss(sheet, () => handlers.onDismiss?.(), {
     scrimEl: overlay,
     scrollSelector: null,
-    canDismiss: () => {
-      const go = root.querySelector('#name-sheet-go');
-      return !go?.disabled && go?.textContent !== '…';
-    },
+    canDismiss: () => root.dataset.nameSheetBusy !== '1',
   });
   return root;
 }
 
 export function updateNameSheetBusy(root, busy) {
+  root.dataset.nameSheetBusy = busy ? '1' : '0';
   const input = root.querySelector('#name-sheet-input');
   const go = root.querySelector('#name-sheet-go');
   if (input) input.disabled = busy;
