@@ -165,6 +165,7 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
   let targetPinOpts = {};
   let distanceArc = null;
   let labels = [];
+  let labelBounds = null;
   let labelOpacity = 1;
   let interactive = true;
 
@@ -518,7 +519,7 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     const core = countryCoreFocus(featureIndicesForIso(iso).map((i) => countries.features[i]));
     if (!core) return null;
     applyProjection();
-    const fill = opts.fill ?? 0.62;
+    const fill = opts.fill ?? 0.72;
     const theta = Math.min(core.radius, Math.PI / 2);
     const z = (frame().freeR * fill) / (baseScale * Math.max(0.02, Math.sin(theta)));
     const lo = Math.max(minZoom, opts.minZoom ?? 1);
@@ -580,7 +581,9 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     }
     const pad = 4;
     x = Math.max(w / 2 + pad, Math.min(width - w / 2 - pad, x));
-    y = Math.max(h / 2 + pad, Math.min(height - h / 2 - pad, y));
+    const yTop = labelBounds?.top ?? 0;
+    const yBottom = labelBounds?.bottom ?? height;
+    y = Math.max(yTop + h / 2 + pad, Math.min(yBottom - h / 2 - pad, y));
     return {
       text,
       cx: x,
@@ -752,7 +755,9 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
   function labelFits(box, sphere) {
     const tx = box.x + box.w / 2;
     const ty = box.y + box.h / 2;
-    if (box.x < 2 || box.x + box.w > width - 2 || box.y < 0 || box.y + box.h > height) return false;
+    const top = labelBounds?.top ?? 0;
+    const bottom = labelBounds?.bottom ?? height;
+    if (box.x < 2 || box.x + box.w > width - 2 || box.y < top || box.y + box.h > bottom) return false;
     return Math.hypot(tx - sphere.cx, ty - sphere.cy) + box.w / 2 < sphere.r * LABEL_SAFE_RADIUS;
   }
 
@@ -1159,8 +1164,10 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
       }
       scheduleRender();
     },
-    setLabels(items) {
+    /** `bounds`: sichtbarer Bildbereich (px), z. B. über Block C. */
+    setLabels(items, opts = {}) {
       labels = Array.isArray(items) ? items.slice() : [];
+      labelBounds = opts.bounds ?? null;
       scheduleRender();
     },
     setLabelOpacity(alpha) {

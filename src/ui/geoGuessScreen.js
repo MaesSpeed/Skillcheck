@@ -479,7 +479,7 @@ export function createGeoGuessScreen(deps) {
       anchorMaxKm: visibleKm * 0.55,
       limit: 14,
     });
-    globe.setLabels(labels);
+    globe.setLabels(labels, { bounds: { top: area.top, bottom: area.bottom } });
     globe.setLabelOpacity(0);
     globe.setDistanceArc(null);
 

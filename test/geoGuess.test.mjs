@@ -513,6 +513,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const pin = globe.project([0.2, 0.1]);
   const label = canvas.texts.find((t) => t.text === 'Frankreich');
   record('Landesname weicht dem Ziel-Pin aus', label && Math.abs(label.y - pin[1]) >= 15);
+
+  globe.setTargetPin(null);
+  globe.setLabels([{ lonLat: [0, 0], text: 'Mitte' }, { lonLat: [0, -30], text: 'Unter Block C' }], { bounds: { top: 0, bottom: 230 } });
+  canvas.texts.length = 0;
+  globe.render();
+  const inArea = canvas.texts.map((t) => t.text);
+  record('keine Labels unter Block C', inArea.includes('Mitte') && !inArea.includes('Unter Block C'));
   globe.destroy();
 }
 
