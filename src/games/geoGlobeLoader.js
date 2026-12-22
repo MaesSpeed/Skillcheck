@@ -23,6 +23,12 @@ export async function loadGeoGlobe() {
         createGeoGlobe: mod.createGeoGlobe,
         worldData,
       }),
+      (err) => {
+        // Netzfehler nicht dauerhaft cachen, damit „Erneut versuchen“ wirklich neu lädt.
+        globeBundlePromise = null;
+        world50mPromise = null;
+        throw err;
+      },
     );
   }
   return globeBundlePromise;
