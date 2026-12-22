@@ -140,6 +140,24 @@ function angularDistanceRad(a, b) {
 }
 
 /**
+ * Orbital-Spirale des Ziel-Pins: Bildschirm-Offset (px) zum Zielpunkt.
+ * t = 0 außen auf dem Startradius, t = 1 exakt im Ziel.
+ * @param {number} t
+ * @param {number} radiusPx
+ * @param {{ sweepDeg?: number, startDeg?: number }} [opts]
+ * @returns {[number, number]}
+ */
+export function spiralOffset(t, radiusPx, opts = {}) {
+  const sweepDeg = opts.sweepDeg ?? 270;
+  const startDeg = opts.startDeg ?? -135;
+  const k = Math.max(0, Math.min(1, t));
+  if (k >= 1) return [0, 0];
+  const r = radiusPx * (1 - k);
+  const a = toRad(startDeg + sweepDeg * k);
+  return [Math.cos(a) * r, Math.sin(a) * r];
+}
+
+/**
  * @param {[number, number]} pinA
  * @param {[number, number]} pinB
  * @param {number} baseScale

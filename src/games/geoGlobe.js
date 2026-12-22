@@ -1,9 +1,19 @@
-import { geoGraticule10, geoOrthographic, geoPath } from 'd3-geo';
+import {
+  geoArea,
+  geoCentroid,
+  geoContains,
+  geoDistance,
+  geoGraticule10,
+  geoOrthographic,
+  geoPath,
+} from 'd3-geo';
 import { feature } from 'topojson-client';
+import { countryNameDe } from './geoCountryNamesDe.js';
 import {
   formatDistanceKm,
   greatCirclePoints,
   haversineKm,
+  interpolateRotation,
   normalizeLon,
 } from './geoMath.js';
 
@@ -11,6 +21,15 @@ export const TAP_MOVE_PX = 8;
 export const TAP_MAX_MS = 260;
 export const ZOOM_MIN = 1;
 export const ZOOM_MAX = 6;
+/** Mausrad: max. Delta pro Event (px) und Zoom-Faktor pro px → ein Raster-Step ≈ ×1,08. */
+export const WHEEL_MAX_STEP_PX = 50;
+export const WHEEL_ZOOM_PER_PX = 0.0016;
+const WHEEL_EASE = 0.22;
+/** Kleinstaaten ohne Label, außer der Ort liegt darin (Steradiant, ≈ 1.200 km²). */
+const LABEL_MIN_AREA_SR = 3e-5;
+/** Unterhalb dieses Zooms reicht eine ausgedünnte Geometrie (Abweichung < 1 px). */
+const LOD_MAX_ZOOM = 1.6;
+const LOD_TOLERANCE_DEG = 0.2;
 
 const raf =
   typeof requestAnimationFrame === 'function'
@@ -40,6 +59,7 @@ const COLORS = {
  *   minZoom?: number,
  *   maxZoom?: number,
  *   baseScale?: number,
+ *   radiusFactor?: number,
  * }} [options]
  */
 export function createGeoGlobe(canvas, worldData, options = {}) {
@@ -86,6 +106,11 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
 
   let animToken = 0;
   let animRaf = 0;
+  let wheelTargetZoom = null;
+  let wheelRaf = 0;
+  let labelAnchors = null;
+  let cullInfo = null;
+  let lodFeatures = null;
 
   const projection = geoOrthographic().clipAngle(90);
   const path = geoPath(projection);
@@ -99,7 +124,7 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
   }
 
   function applyProjection() {
-    const r = Math.min(width, height) / 2;
+    const r = (Math.min(width, height) / 2) * (options.radiusFactor ?? 1);
     baseScale = options.baseScale ?? r;
     projection
       .scale(baseScale * zoom)
@@ -155,6 +180,85 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     return dx * dx + dy * dy <= r * r;
   }
 
+  function featureBounds(f) {
+    const c = geoCentroid(f);
+    let maxD = 0;
+    const walk = (coords) => {
+      if (typeof coords[0] === 'number') {
+        const d = geoDistance(c, coords);
+        if (d > maxD) maxD = d;
+      } else {
+        for (const x of coords) walk(x);
+      }
+    };
+    if (f.geometry?.coordinates) walk(f.geometry.coordinates);
+    return { feature: f, center: c, radius: maxD };
+  }
+
+  function thinRing(ring) {
+    if (ring.length <= 8) return ring;
+    const out = [ring[0]];
+    let last = ring[0];
+    for (let i = 1; i < ring.length - 1; i++) {
+      const p = ring[i];
+      if (Math.abs(p[0] - last[0]) + Math.abs(p[1] - last[1]) >= LOD_TOLERANCE_DEG) {
+        out.push(p);
+        last = p;
+      }
+    }
+    out.push(ring[ring.length - 1]);
+    if (out.length < 4) return ring;
+    // Ausdünnen darf die Wicklung nicht kippen (sonst füllt d3 die Gegenseite der Kugel).
+    const before = geoArea({ type: 'Polygon', coordinates: [ring] });
+    const after = geoArea({ type: 'Polygon', coordinates: [out] });
+    return Math.abs(after - before) <= Math.max(1e-5, before * 0.25) ? out : ring;
+  }
+
+  function thinFeature(f) {
+    const g = f.geometry;
+    if (!g || (g.type !== 'Polygon' && g.type !== 'MultiPolygon')) return f;
+    const coordinates =
+      g.type === 'Polygon'
+        ? g.coordinates.map(thinRing)
+        : g.coordinates.map((poly) => poly.map(thinRing));
+    return { ...f, geometry: { type: g.type, coordinates } };
+  }
+
+  /** Länder, die ganz auf der Rückseite oder außerhalb des Ausschnitts liegen, nicht projizieren. */
+  function visibleCountries() {
+    if (!Array.isArray(countries.features)) return countries;
+    if (!cullInfo) cullInfo = countries.features.map(featureBounds);
+    const useLod = zoom < LOD_MAX_ZOOM;
+    if (useLod && !lodFeatures) lodFeatures = countries.features.map(thinFeature);
+    const sphereR = sphereRadiusPx();
+    const halfDiag = Math.hypot(width, height) / 2;
+    const cap = halfDiag >= sphereR ? Math.PI / 2 : Math.asin(halfDiag / sphereR);
+    const center = viewCenter();
+    const margin = 0.02;
+    const features = [];
+    for (let i = 0; i < cullInfo.length; i++) {
+      const b = cullInfo[i];
+      if (geoDistance(center, b.center) - b.radius <= cap + margin) {
+        features.push(useLod ? lodFeatures[i] : b.feature);
+      }
+    }
+    return { type: 'FeatureCollection', features };
+  }
+
+  function viewCenter() {
+    return [rotate[0], rotate[1]];
+  }
+
+  /** `projection()` clippt einzelne Punkte nicht — Rückseite selbst ausschließen. */
+  function isVisible(lonLat) {
+    return geoDistance(lonLat, viewCenter()) < Math.PI / 2 - 0.01;
+  }
+
+  function projectVisible(lonLat) {
+    if (!lonLat || !isVisible(lonLat)) return null;
+    return projection(lonLat) ?? null;
+  }
+
   function render() {
     if (destroyed) return;
     const ctx = canvas.getContext('2d');
@@ -188,34 +292,32 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     path(graticule);
     ctx.stroke();
 
-    ctx.fillStyle = COLORS.land;
+    // Ein Pfad-Durchlauf für Füllung + Konturen: die 50m-Projektion ist der teuerste Teil pro Frame.
     ctx.beginPath();
-    path(countries);
+    path(visibleCountries());
+    ctx.fillStyle = COLORS.land;
     ctx.fill();
-
     ctx.strokeStyle = COLORS.coast;
     ctx.lineWidth = 1;
-    ctx.beginPath();
-    path(countries);
     ctx.stroke();
-
     ctx.strokeStyle = COLORS.border;
     ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    path(countries);
     ctx.stroke();
 
     path.context(null);
 
-    if (distanceArc?.from && distanceArc?.to) {
-      drawDistanceArc(ctx, distanceArc);
+    const arcLayout = distanceArc?.from && distanceArc?.to ? layoutDistanceArc(ctx, distanceArc) : null;
+    const reserved = [];
+    if (arcLayout?.pill) reserved.push(arcLayout.pill);
+    for (const pin of [userPin, targetPin]) {
+      const p = pin ? projectVisible(pin) : null;
+      if (p) reserved.push({ x: p[0] - 9, y: p[1] - 9, w: 18, h: 18 });
     }
 
-    if (targetPin) drawTargetPin(ctx, targetPin, targetPinOpts);
-    if (userPin) drawUserPin(ctx, userPin, userPinOpts);
-
+    if (targetPin) drawTargetRing(ctx, targetPin, targetPinOpts);
+    if (arcLayout) drawArcLine(ctx, arcLayout);
     if (labels.length && labelOpacity > 0) {
-      drawLabels(ctx, labels, labelOpacity);
+      drawLabels(ctx, labels, labelOpacity, reserved);
     }
 
     ctx.restore();
@@ -227,55 +329,111 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     ctx.lineWidth = Math.max(1.5, r * 0.018);
     ctx.stroke();
     ctx.restore();
+
+    if (userPin) drawUserPin(ctx, userPin, userPinOpts);
+    if (targetPin) drawTargetPin(ctx, targetPin, targetPinOpts);
+    if (arcLayout?.pill) drawKmPill(ctx, arcLayout.pill);
   }
 
-  function drawDistanceArc(ctx, arc) {
+  function layoutDistanceArc(ctx, arc) {
     const progress = Math.max(0, Math.min(1, arc.progress ?? 1));
     const pts = greatCirclePoints(arc.from, arc.to, 64);
     const visible = pts.slice(0, Math.max(2, Math.floor((pts.length - 1) * progress) + 1));
+    const screen = visible.map((pt) => projectVisible(pt));
+    let pill = null;
+    if (progress >= 0.35) {
+      const label = arc.label ?? formatDistanceKm(haversineKm(arc.from, arc.to));
+      pill = layoutKmPill(ctx, arc, label, screen);
+    }
+    return { screen, pill };
+  }
+
+  function layoutKmPill(ctx, arc, text, screen) {
+    const a = projectVisible(arc.from);
+    const b = projectVisible(arc.to);
+    const midIdx = Math.floor(screen.length / 2);
+    let mid = screen[midIdx];
+    if (!mid) mid = screen.find(Boolean) ?? null;
+    if (!mid && a && b) mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    if (!mid) return null;
+
+    ctx.save();
+    ctx.font = '600 11px system-ui, sans-serif';
+    const w = ctx.measureText(text).width + 16;
+    ctx.restore();
+    const h = 18;
+
+    let x = mid[0];
+    let y = mid[1];
+    if (a && b) {
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy);
+      // Bei engem Abstand das Badge seitlich absetzen, damit es weder Pins noch Labels überdeckt.
+      const minGap = w * 0.6 + 14;
+      if (len < minGap) {
+        let nx = len > 0.5 ? -dy / len : 0;
+        let ny = len > 0.5 ? dx / len : -1;
+        if (ny > 0) {
+          nx = -nx;
+          ny = -ny;
+        }
+        const push = h / 2 + 16 + Math.max(0, (minGap - len) * 0.25);
+        x = (a[0] + b[0]) / 2 + nx * push;
+        y = (a[1] + b[1]) / 2 + ny * push;
+      }
+    }
+    const pad = 4;
+    x = Math.max(w / 2 + pad, Math.min(width - w / 2 - pad, x));
+    y = Math.max(h / 2 + pad, Math.min(height - h / 2 - pad, y));
+    return {
+      text,
+      cx: x,
+      cy: y,
+      x: x - w / 2,
+      y: y - h / 2,
+      w,
+      h,
+      alpha: Math.max(0, Math.min(1, (Math.max(0, Math.min(1, arc.progress ?? 1)) - 0.35) / 0.3)),
+    };
+  }
+
+  function drawArcLine(ctx, layout) {
     ctx.save();
     ctx.setLineDash([5, 5]);
-    ctx.strokeStyle = 'rgba(255, 200, 87, 0.75)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(255, 200, 87, 0.8)';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    for (let i = 0; i < visible.length; i++) {
-      const p = projection(visible[i]);
-      if (!p) continue;
-      if (i === 0) ctx.moveTo(p[0], p[1]);
+    let pen = false;
+    for (const p of layout.screen) {
+      if (!p) {
+        pen = false;
+        continue;
+      }
+      if (!pen) ctx.moveTo(p[0], p[1]);
       else ctx.lineTo(p[0], p[1]);
+      pen = true;
     }
     ctx.stroke();
     ctx.setLineDash([]);
-
-    const label = arc.label ?? formatDistanceKm(haversineKm(arc.from, arc.to));
-    const mid = visible[Math.floor(visible.length / 2)];
-    const mp = mid ? projection(mid) : null;
-    if (mp && progress >= 0.35) {
-      drawKmPill(ctx, mp[0], mp[1], label);
-    }
     ctx.restore();
   }
 
-  function drawKmPill(ctx, x, y, text) {
+  function drawKmPill(ctx, pill) {
+    if (!pill || pill.alpha <= 0) return;
     ctx.save();
+    ctx.globalAlpha = pill.alpha;
     ctx.font = '600 11px system-ui, sans-serif';
-    const padX = 8;
-    const padY = 4;
-    const w = ctx.measureText(text).width + padX * 2;
-    const h = 18;
-    const rx = 9;
-    const left = x - w / 2;
-    const top = y - h / 2;
-    ctx.fillStyle = 'rgba(11, 15, 32, 0.88)';
-    ctx.strokeStyle = 'rgba(255, 200, 87, 0.55)';
+    ctx.fillStyle = 'rgba(11, 15, 32, 0.92)';
+    ctx.strokeStyle = 'rgba(255, 200, 87, 0.6)';
     ctx.lineWidth = 1;
-    roundRect(ctx, left, top, w, h, rx);
+    roundRect(ctx, pill.x, pill.y, pill.w, pill.h, pill.h / 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 200, 87, 0.95)';
+    ctx.fillStyle = 'rgba(255, 210, 120, 0.98)';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, x, y);
+    ctx.fillText(pill.text, pill.cx, pill.cy + 0.5);
     ctx.restore();
   }
 
@@ -290,77 +448,205 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
   }
 
   function drawUserPin(ctx, lonLat, opts) {
-    const p = projection(lonLat);
+    const p = projectVisible(lonLat);
     if (!p) return;
     const radius = opts.radius ?? 6;
     ctx.save();
+    ctx.globalAlpha = opts.alpha ?? 1;
     ctx.fillStyle = COLORS.userPin;
-    ctx.shadowColor = 'rgba(46, 211, 198, 0.55)';
+    ctx.shadowColor = 'rgba(46, 211, 198, 0.6)';
     ctx.shadowBlur = 10;
     ctx.beginPath();
     ctx.arc(p[0], p[1], radius, 0, Math.PI * 2);
     ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(232, 255, 252, 0.9)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Zielring am Boden: zieht sich mit `ringProgress` (0→1) zusammen und rotiert. */
+  function drawTargetRing(ctx, lonLat, opts) {
+    const ringAlpha = opts.ringAlpha ?? 0;
+    if (ringAlpha <= 0) return;
+    const p = projectVisible(lonLat);
+    if (!p) return;
+    const k = Math.max(0, Math.min(1, opts.ringProgress ?? 1));
+    const radius = 34 - 20 * k;
+    const rot = opts.ringRotation ?? 0;
+    ctx.save();
+    ctx.globalAlpha = ringAlpha;
+    ctx.strokeStyle = 'rgba(246, 196, 83, 0.85)';
+    ctx.lineWidth = 1.4;
+    ctx.lineCap = 'round';
+    const seg = (Math.PI * 2) / 3;
+    for (let i = 0; i < 3; i++) {
+      const a0 = rot + i * seg + 0.18;
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], radius, a0, a0 + seg - 0.36);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(246, 196, 83, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(p[0], p[1], radius + 5, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.restore();
   }
 
   function drawTargetPin(ctx, lonLat, opts) {
     const p = projection(lonLat);
     if (!p) return;
+    const flying = (opts.offsetX ?? 0) !== 0 || (opts.offsetY ?? 0) !== 0;
+    if (!flying && !isVisible(lonLat)) return;
     const alpha = opts.alpha ?? 1;
+    if (alpha <= 0) return;
     const scale = opts.scale ?? 1;
-    const ox = opts.offsetX ?? 0;
-    const oy = opts.offsetY ?? 0;
-    const x = p[0] + ox;
-    const y = p[1] + oy;
+    const x = p[0] + (opts.offsetX ?? 0);
+    const y = p[1] + (opts.offsetY ?? 0);
     const radius = 7 * scale;
+
     ctx.save();
     ctx.globalAlpha = alpha;
-
-    const ringProgress = opts.ringProgress;
-    if (ringProgress != null && ringProgress > 0) {
-      ctx.strokeStyle = `rgba(246, 196, 83, ${0.35 * ringProgress})`;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(x, y, radius + 6 + ringProgress * 10, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    const sparkle = opts.sparkleProgress;
-    if (sparkle != null && sparkle > 0) {
-      ctx.fillStyle = `rgba(255, 230, 160, ${0.6 * sparkle})`;
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2 + sparkle * Math.PI * 2;
-        const dist = radius + 4 + sparkle * 6;
-        ctx.beginPath();
-        ctx.arc(x + Math.cos(a) * dist, y + Math.sin(a) * dist, 1.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
     ctx.fillStyle = COLORS.targetPin;
-    ctx.shadowColor = 'rgba(246, 196, 83, 0.5)';
+    ctx.shadowColor = 'rgba(246, 196, 83, 0.55)';
     ctx.shadowBlur = 12;
     ctx.beginPath();
     ctx.arc(x, y, radius, 0, Math.PI * 2);
     ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(255, 244, 214, 0.9)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+
+    const flare = opts.flareProgress;
+    if (flare != null && flare > 0 && flare < 1) drawFlare(ctx, x, y, flare);
+  }
+
+  /** 4-strahliger Glanzblitz beim Einrasten des Ziel-Pins. */
+  function drawFlare(ctx, x, y, t) {
+    const grow = Math.sin(Math.min(1, t) * Math.PI);
+    const len = 8 + 18 * grow;
+    const thick = 1.6 + 1.4 * grow;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, grow * 1.1));
+    ctx.translate(x, y);
+    ctx.rotate((Math.PI / 4) * t * 0.35);
+    ctx.fillStyle = 'rgba(255, 236, 180, 0.95)';
+    ctx.shadowColor = 'rgba(255, 210, 110, 0.9)';
+    ctx.shadowBlur = 10;
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(0, -thick);
+      ctx.lineTo(len, 0);
+      ctx.lineTo(0, thick);
+      ctx.closePath();
+      ctx.fill();
+    }
     ctx.restore();
   }
 
-  function drawLabels(ctx, items, alpha) {
+  function rectsOverlap(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  }
+
+  function drawLabels(ctx, items, alpha, reserved = []) {
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.font = '500 11px system-ui, sans-serif';
-    ctx.fillStyle = 'rgba(255, 220, 150, 0.92)';
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    const placed = reserved.slice();
     for (const item of items) {
       const lonLat = item.lonLat ?? item;
       const text = item.text ?? '';
-      const p = projection(lonLat);
+      const p = projectVisible(lonLat);
       if (!p || !text) continue;
-      ctx.fillText(text, p[0], p[1] - 10);
+      const w = ctx.measureText(text).width + 6;
+      const h = 14;
+      let box = null;
+      for (const dy of [0, 16, -16, 30]) {
+        const cand = { x: p[0] - w / 2, y: p[1] + dy - h / 2, w, h };
+        if (!placed.some((r) => rectsOverlap(cand, r))) {
+          box = cand;
+          break;
+        }
+      }
+      if (!box) continue;
+      placed.push(box);
+      const tx = box.x + w / 2;
+      const ty = box.y + h / 2;
+      ctx.strokeStyle = 'rgba(5, 7, 17, 0.85)';
+      ctx.lineWidth = 3;
+      ctx.strokeText(text, tx, ty);
+      ctx.fillStyle = 'rgba(255, 220, 150, 0.92)';
+      ctx.fillText(text, tx, ty);
     }
     ctx.restore();
+  }
+
+  function buildLabelAnchors() {
+    const list = [];
+    for (const f of countries.features ?? []) {
+      const name = f.properties?.name;
+      if (!name || !f.geometry) continue;
+      let anchorGeom = f.geometry;
+      if (f.geometry.type === 'MultiPolygon') {
+        let best = null;
+        let bestArea = -1;
+        for (const coords of f.geometry.coordinates) {
+          const poly = { type: 'Polygon', coordinates: coords };
+          const a = geoArea(poly);
+          if (a > bestArea) {
+            bestArea = a;
+            best = poly;
+          }
+        }
+        anchorGeom = best ?? f.geometry;
+      }
+      list.push({
+        feature: f,
+        name,
+        text: countryNameDe(name),
+        anchor: geoCentroid(anchorGeom),
+        area: geoArea(f),
+      });
+    }
+    return list;
+  }
+
+  /**
+   * Deutsche Landeslabels rund um die Fokuspunkte (Länder der Punkte zuerst).
+   * @param {Array<[number, number]>} focus
+   * @param {{ radiusKm?: number, limit?: number }} [opts]
+   */
+  function countryLabelsNear(focus, opts = {}) {
+    const pts = (focus ?? []).filter(Boolean);
+    if (!pts.length) return [];
+    if (!labelAnchors) labelAnchors = buildLabelAnchors();
+    const radiusKm = opts.radiusKm ?? 1800;
+    const limit = opts.limit ?? 12;
+    const anchorMaxKm = opts.anchorMaxKm ?? radiusKm * 0.6;
+    const primary = [];
+    const nearby = [];
+    for (const entry of labelAnchors) {
+      if (entry.name === 'Antarctica') continue;
+      const inside = pts.find((pt) => geoContains(entry.feature, pt));
+      const dist = Math.min(...pts.map((pt) => haversineKm(pt, entry.anchor)));
+      if (inside) {
+        // Große Länder: Schwerpunkt liegt evtl. außerhalb des Ausschnitts → Label am Pin.
+        const lonLat = haversineKm(inside, entry.anchor) <= anchorMaxKm ? entry.anchor : inside;
+        primary.push({ lonLat, text: entry.text, dist: -1 });
+      } else if (dist <= radiusKm && entry.area >= LABEL_MIN_AREA_SR) {
+        nearby.push({ lonLat: entry.anchor, text: entry.text, dist });
+      }
+    }
+    nearby.sort((a, b) => a.dist - b.dist);
+    return [...primary, ...nearby].slice(0, limit).map(({ lonLat, text }) => ({ lonLat, text }));
   }
 
   function pointerCoords(event) {
@@ -375,12 +661,25 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     return 0.35 / zoom;
   }
 
-  function cancelAnimation() {
+  function cancelViewAnimation() {
     animToken++;
     if (animRaf) {
       caf(animRaf);
       animRaf = 0;
     }
+  }
+
+  function stopWheelEase() {
+    wheelTargetZoom = null;
+    if (wheelRaf) {
+      caf(wheelRaf);
+      wheelRaf = 0;
+    }
+  }
+
+  function cancelAnimation() {
+    cancelViewAnimation();
+    stopWheelEase();
   }
 
   function userInterrupted() {
@@ -504,15 +803,38 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     finishPointer(event);
   }
 
+  function wheelDeltaPx(event) {
+    let dy = Number(event.deltaY) || 0;
+    if (event.deltaMode === 1) dy *= 16;
+    else if (event.deltaMode === 2) dy *= height || 400;
+    return Math.max(-WHEEL_MAX_STEP_PX, Math.min(WHEEL_MAX_STEP_PX, dy));
+  }
+
+  function stepWheelEase() {
+    wheelRaf = 0;
+    if (destroyed || wheelTargetZoom == null) return;
+    const diff = wheelTargetZoom - zoom;
+    if (Math.abs(diff) < 0.002) {
+      zoom = wheelTargetZoom;
+      wheelTargetZoom = null;
+    } else {
+      zoom += diff * WHEEL_EASE;
+      wheelRaf = raf(stepWheelEase);
+    }
+    applyProjection();
+    render();
+  }
+
   function onWheel(event) {
     if (destroyed || !interactive) return;
-    userInterrupted();
-    const delta = -event.deltaY * 0.0015;
-    zoom = clampZoom(zoom * (1 + delta));
-    applyProjection();
-    scheduleRender();
     event.preventDefault();
     event.stopPropagation();
+    cancelViewAnimation();
+    const dy = wheelDeltaPx(event);
+    if (!dy) return;
+    const base = wheelTargetZoom ?? zoom;
+    wheelTargetZoom = clampZoom(base * Math.exp(-dy * WHEEL_ZOOM_PER_PX));
+    if (!wheelRaf) wheelRaf = raf(stepWheelEase);
   }
 
   function preventGesture(event) {
@@ -576,13 +898,8 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
         }
         const t = durationMs <= 0 ? 1 : Math.min(1, (now - t0) / durationMs);
         const e = easing(t);
-        const rot = [
-          fromRot[0] + (toRot[0] - fromRot[0]) * e,
-          fromRot[1] + (toRot[1] - fromRot[1]) * e,
-          fromRot[2] + (toRot[2] - fromRot[2]) * e,
-        ];
         zoom = fromZoom + (toZoom - fromZoom) * e;
-        rotate = rot;
+        rotate = interpolateRotation(fromRot, [toRot[0], toRot[1], toRot[2] ?? 0], e);
         applyProjection();
         scheduleRender();
         if (t < 1) {
@@ -646,6 +963,11 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     },
     animateTo,
     cancelAnimation,
+    isVisible,
+    countryLabelsNear,
+    getSize() {
+      return { width, height, baseScale };
+    },
     project,
     invert,
     resize,
