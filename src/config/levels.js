@@ -51,7 +51,31 @@ export const GAMES = {
     subtitle: 'Felder nachtippen',
     section: 'merken',
   },
+  geoguess: {
+    id: 'geoguess',
+    name: 'Geo Guess',
+    subtitle: 'Orte auf dem 3D-Globus finden',
+    section: 'schaetzen',
+  },
 };
+
+export const GEO_GUESS_PLACES_PER_LEVEL = 5;
+export const GEO_GUESS_ROUND_SEC = 60;
+export const GEO_GUESS_JOKERS = 2;
+export const GEO_GUESS_TIMEOUT_PENALTY_KM = 5000;
+
+/** Geo Guess: kumulatives km-Limit über alle 5 Orte eines Levels */
+export const GEO_GUESS_LEVELS = [
+  { level: 1, limitKm: 3500 },
+  { level: 2, limitKm: 3000 },
+  { level: 3, limitKm: 2500 },
+  { level: 4, limitKm: 2000 },
+  { level: 5, limitKm: 1600 },
+  { level: 6, limitKm: 1300 },
+  { level: 7, limitKm: 1000 },
+  { level: 8, limitKm: 750 },
+  { level: 9, limitKm: 500 },
+];
 
 export const SIMON_START_LENGTH = 3;
 
@@ -357,6 +381,7 @@ export const LEVEL_LIST_HINTS = {
     rechenketten: 'Kette wächst, plus und minus',
     trinkgeld: 'Kleine Rechnungen, volle Euro',
     simon: 'Folgen mit 4 bis 6 Schritten',
+    geoguess: 'Weltbekannte Wahrzeichen und Metropolen',
   },
   mittel: {
     signal: '',
@@ -365,6 +390,7 @@ export const LEVEL_LIST_HINTS = {
     rechenketten: 'Mal dazu, längere Ketten',
     trinkgeld: 'Mittlere Rechnungsbeträge',
     simon: 'Folgen mit 7 bis 9 Schritten',
+    geoguess: 'Städte, Regionen und Naturwunder',
   },
   schwer: {
     signal: '',
@@ -373,6 +399,7 @@ export const LEVEL_LIST_HINTS = {
     rechenketten: 'Geteilt, größte Zahlen',
     trinkgeld: 'Große Rechnungen',
     simon: 'Folgen mit 10 bis 12 Schritten, schneller',
+    geoguess: 'Abgelegene Orte, Inseln und Naturdenkmäler',
   },
 };
 

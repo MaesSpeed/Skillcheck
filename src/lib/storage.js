@@ -7,14 +7,37 @@ const defaultProgress = () => ({
   trinkgeld: { passed: [], current: 1 },
   signalwahl: { passed: [], current: 1 },
   simon: { passed: [], current: 1 },
+  geoguess: { passed: [], current: 1 },
 });
+
+function normalizeGameProgress(entry) {
+  if (!entry || typeof entry !== 'object') return { passed: [], current: 1 };
+  const passed = Array.isArray(entry.passed)
+    ? [...new Set(entry.passed.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 9))].sort(
+        (a, b) => a - b,
+      )
+    : [];
+  const cur = Number(entry.current);
+  const current = Number.isInteger(cur) && cur >= 1 && cur <= 9 ? cur : 1;
+  return { ...entry, passed, current };
+}
+
+/** Ergänzt fehlende Spiele (z. B. neue Kategorien) in älteren Speicherständen. */
+export function normalizeProgress(data) {
+  const base = defaultProgress();
+  const src = data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  const out = { ...src };
+  for (const id of Object.keys(base)) {
+    out[id] = src[id] ? normalizeGameProgress(src[id]) : base[id];
+  }
+  return out;
+}
 
 export function loadProgress() {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return defaultProgress();
-    const data = JSON.parse(raw);
-    return { ...defaultProgress(), ...data };
+    return normalizeProgress(JSON.parse(raw));
   } catch {
     return defaultProgress();
   }
