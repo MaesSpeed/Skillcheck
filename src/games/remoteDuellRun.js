@@ -614,7 +614,7 @@ export function renderRemoteDuellHub(busy = false, opts = {}) {
     listBody =
       '<button type="button" class="remote-hub-list-hint remote-hub-list-hint--error" data-testid="remote-hub-list-error" id="remote-hub-retry">Liste nicht geladen. <span class="remote-hub-list-hint__tap">Tippen zum Erneut laden</span></button>';
   } else if (!hasDuels) {
-    listBody = '<p class="remote-hub-empty" data-testid="remote-hub-empty">Noch keine Online-Duelle.</p>';
+    listBody = '<p class="remote-hub-empty" data-testid="remote-hub-empty">Noch keine Asynchron-Duelle.</p>';
   } else {
     listBody = staleHint + hubOverviewSections(groups, { blockDran, turnMeta: opts.turnMeta || {} });
   }
@@ -642,7 +642,7 @@ export function renderRemoteDuellHub(busy = false, opts = {}) {
       <header class="nav-header">
         <button type="button" class="nav-back" id="remote-duell-back" data-testid="remote-duell-back">&lt; SPIELMODUS</button>
       </header>
-      <h1 class="screen-title remote-duell-screen__title">Online-Duell</h1>
+      <h1 class="screen-title remote-duell-screen__title">Asynchron-Duell</h1>
       ${pendingBanner}
       <div class="remote-hub-scroll" data-testid="remote-hub-scroll">${listBody}</div>
       <div class="remote-duell-hub-footer${dimCls}" data-testid="remote-duell-hub-footer">

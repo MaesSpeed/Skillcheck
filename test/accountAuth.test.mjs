@@ -317,10 +317,13 @@ try {
         return br.bottom <= window.innerHeight + 1 && br.top >= sr.top - 1 && br.height > 0;
       });
       record('375x667: Code senden ohne Scroll sichtbar', sendVisible);
-      const guestDot = await page.evaluate(() =>
-        document.querySelector('[data-testid="account-fab-dot"]')?.classList.contains('account-fab__dot--guest')
-      );
-      record('Gast-Punkt Klasse amber', guestDot);
+      const spielmodusAvatar = await page.evaluate(() => {
+        const initial = document.querySelector('.account-fab__initial text');
+        const fab = document.querySelector('.account-fab--spielmodus');
+        const dot = document.querySelector('[data-testid="account-fab-dot"]');
+        return Boolean(fab && initial?.textContent?.length === 1 && !dot);
+      });
+      record('Spielmodus-Avatar Initiale ohne Status-Punkt', spielmodusAvatar);
     }
     await page.close();
   }

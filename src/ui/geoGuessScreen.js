@@ -108,7 +108,7 @@ export function createGeoGuessScreen(deps) {
 
   function metaHtml() {
     const run = s.run;
-    return `Level ${run.level} · Ort ${run.index + 1}/${run.places.length} · <span class="geo-num" id="geo-meta-km">${formatKmNumber(s.shownTotalKm)}</span> / ${formatKmNumber(run.limitKm)} km`;
+    return `${run.index + 1}/${run.places.length} · <span class="geo-num" id="geo-meta-km">${formatKmNumber(s.shownTotalKm)}</span> / ${formatKmNumber(run.limitKm)} km`;
   }
 
   function jokerPillHtml() {

@@ -15,6 +15,18 @@ import { attachSwipeDismiss } from './attachSwipeDismiss.js';
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const escAttr = (s) => esc(s).replace(/"/g, '&quot;');
 
+/** Avatar mit Initiale für Spielmodus (Draft: blauer Kreis, kein Status-Punkt). */
+export function spielmodusAccountButtonHtml(playerName) {
+  const letter = initialsFromName(playerName);
+  return `<button type="button" class="account-fab account-fab--spielmodus" id="account-fab" data-testid="account-fab" aria-label="Konto">
+    <svg class="account-fab__initial" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
+      <circle cx="22" cy="22" r="20.25" fill="rgba(10, 18, 40, 0.94)" stroke="#5b9dff" stroke-width="1.5"/>
+      <text x="12.5" y="31.5" fill="#7eb0ff" font-family="Sora, system-ui, sans-serif" font-weight="700" font-size="26">${esc(letter)}</text>
+    </svg>
+    <span class="visually-hidden">Konto</span>
+  </button>`;
+}
+
 /** @param {{ connected: boolean }} auth */
 export function accountButtonHtml(auth) {
   const dotCls = auth?.connected
