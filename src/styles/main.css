@@ -2236,6 +2236,11 @@ html.no-anim .board-frame {
   opacity: 1;
 }
 
+.screen.screen--still {
+  animation: none;
+  opacity: 1;
+}
+
 /* ——— Lokales Duell ——— */
 :root {
   --duell-p1: #2ed3c6;

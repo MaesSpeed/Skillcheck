@@ -4,7 +4,6 @@ import {
   forfeitLiveDuel,
   getLiveDuelState,
   getLiveOpponents,
-  joinLiveDuelByCode,
   mapLiveDuellRpcError,
   respondLiveInvite,
   subscribeLiveDuel,
@@ -20,6 +19,7 @@ import {
 import { normalizeLiveGame } from '../lib/liveDuellRules.js';
 import { normalizeStufe } from './remoteGames.js';
 import { resolveServerOffsetMs } from '../lib/serverClock.js';
+import { joinLiveCode as defaultJoinLiveCode } from '../lib/liveCodeJoin.js';
 
 const VERSUS_HOLD_MS = 2200;
 const LIVE_CHOICE_STORAGE_KEY = 'skillcheck-live-game-v1';
@@ -62,6 +62,7 @@ export function createLiveDuellHub(ctx) {
     armUiClickShield,
     armRemoteBackShield,
   } = ctx;
+  const joinLiveCode = ctx.joinLiveCode ?? defaultJoinLiveCode;
 
   let lobbyBusy = false;
   /** @type {{ unsubscribe: () => void } | null} */
@@ -313,6 +314,25 @@ export function createLiveDuellHub(ctx) {
     }
   }
 
+  async function enterJoinedDuel(row) {
+    ensureLiveDuelSession({
+      duelId: row.id,
+      code: null,
+      status: row.status,
+      role: 'opponent',
+      mySide: 'opponent',
+      opponentId: row.creator_id ?? null,
+      game: row.game,
+      stufe: row.stufe,
+    });
+    state.liveEntryMode = 'duel';
+    state.liveJoinCode = '';
+    attachDuelSubscription(row.id);
+    const json = await getLiveDuelState(row.id);
+    if (liveDuelReadyForVersus(json?.duel?.status)) goVersus(json);
+    else render();
+  }
+
   async function joinByCode(raw) {
     const code = normalizeLiveCodeInput(raw);
     state.liveJoinCode = code;
@@ -326,26 +346,19 @@ export function createLiveDuellHub(ctx) {
     lobbyBusy = true;
     render();
     try {
-      const row = await joinLiveDuelByCode(code);
-      if (!row?.id) {
+      const res = await joinLiveCode(code, { displayName: loadRemotePlayer?.() || null });
+      if (res?.kind === 'group') {
+        state.liveJoinCode = '';
+        ctx.onGroupJoined?.(res.state);
+        render();
+        return;
+      }
+      if (res?.kind !== 'duel') {
         state.liveJoinError = 'Code nicht gefunden oder abgelaufen';
         render();
         return;
       }
-      ensureLiveDuelSession({
-        duelId: row.id,
-        code: null,
-        status: row.status,
-        role: 'opponent',
-        mySide: 'opponent',
-        opponentId: row.creator_id ?? null,
-        game: row.game,
-        stufe: row.stufe,
-      });
-      attachDuelSubscription(row.id);
-      const json = await getLiveDuelState(row.id);
-      if (liveDuelReadyForVersus(json?.duel?.status)) goVersus(json);
-      else render();
+      await enterJoinedDuel(res.duel);
     } catch (e) {
       state.liveJoinError = mapLiveDuellRpcError(e);
       render();
@@ -588,6 +601,7 @@ export function createLiveDuellHub(ctx) {
     refreshOpponents,
     createCode,
     joinByCode,
+    enterJoinedDuel,
     challenge,
     cancelWaiting,
     onIncomingInvite,

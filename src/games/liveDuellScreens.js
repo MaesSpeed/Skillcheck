@@ -142,12 +142,12 @@ export function renderLiveDuellLobby({
       ${lobbyErr}
       ${codeBlock}
       <div class="live-lobby-join" data-testid="live-lobby-join">
-        <label class="live-lobby-join__label" for="live-join-code-input">Gegner-Code</label>
+        <label class="live-lobby-join__label" for="live-join-code-input">Mit Code beitreten</label>
         <div class="live-lobby-join__row">
           <input type="text" class="live-lobby-join__input" id="live-join-code-input" data-testid="live-join-code-input"
             value="${escapeHtml(norm)}"
             autocapitalize="characters" autocomplete="off" inputmode="text" maxlength="4"
-            placeholder="XXXX" aria-label="4-stelliger Live-Code"${waiting || busy ? ' disabled' : ''} />
+            placeholder="XXXX" aria-label="4-stelliger Code für 1v1 oder Gruppe"${waiting || busy ? ' disabled' : ''} />
           <button type="button" class="btn-primary live-lobby-join__go" id="live-join-go" data-testid="live-join-go"${joinDisabled}${busyAttr}>Beitreten</button>
         </div>
         ${joinErr}
