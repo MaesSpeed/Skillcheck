@@ -8,6 +8,7 @@ import {
   mapGroupRoomRpcError,
   saveGroupRoomPersistence,
   setGroupRoomMode,
+  setGroupRoomGame,
   startGroupRoom,
   subscribeGroupRoom,
   groupRoomSessionShouldPersist,
@@ -119,6 +120,8 @@ export function parseGroupRoomSession(json, userId) {
     code: room.code != null ? String(room.code) : '',
     codeExpiresAt: room.expires_at != null ? String(room.expires_at) : null,
     mode: room.mode === 'lms' ? 'lms' : 'points',
+    gameId: room.game_id === 'geoguess' ? 'geoguess' : 'reaktion',
+    stufe: room.stufe === 'leicht' || room.stufe === 'schwer' ? String(room.stufe) : 'mittel',
     status: room.status != null ? String(room.status) : 'lobby',
     hostId: room.host_id != null ? String(room.host_id) : '',
     stateJson: json,
@@ -288,6 +291,8 @@ export function createGroupRoomHub(ctx) {
     try {
       const json = await createGroupRoom({
         mode: state.groupModePref === 'lms' ? 'lms' : 'points',
+        gameId: state.groupGamePref === 'geoguess' ? 'geoguess' : 'reaktion',
+        stufe: state.groupStufePref || 'mittel',
         displayName: displayName(),
       });
       const session = applySessionFromJson(json);
@@ -329,6 +334,26 @@ export function createGroupRoomHub(ctx) {
       state.groupJoinError = isRemoteConnError(e)
         ? 'Keine Verbindung. Bitte später erneut versuchen.'
         : mapGroupRoomRpcError(e);
+    } finally {
+      setBusy(false);
+      render();
+    }
+  }
+
+  async function setGame(gameId, stufe) {
+    const roomId = state.groupRoom?.roomId;
+    if (!roomId || lobbyBusy || state.groupRoom?.status !== 'lobby') return;
+    if (String(state.groupRoom.hostId) !== String(supabase.getAuthUserId())) return;
+    const nextGame = gameId === 'geoguess' ? 'geoguess' : 'reaktion';
+    const nextStufe = stufe === 'leicht' || stufe === 'schwer' ? stufe : 'mittel';
+    if (state.groupRoom.gameId === nextGame && state.groupRoom.stufe === nextStufe) return;
+    setBusy(true);
+    render();
+    try {
+      const json = await setGroupRoomGame(roomId, nextGame, nextStufe);
+      applySessionFromJson(json);
+    } catch (e) {
+      state.groupLobbyError = mapGroupRoomRpcError(e);
     } finally {
       setBusy(false);
       render();
@@ -418,6 +443,8 @@ export function createGroupRoomHub(ctx) {
           code: state.groupRoom.code,
           codeExpiresAt: state.groupRoom.codeExpiresAt,
           mode: state.groupRoom.mode,
+          gameId: state.groupRoom.gameId ?? state.groupRoom.stateJson?.room?.game_id,
+          stufe: state.groupRoom.stufe ?? state.groupRoom.stateJson?.room?.stufe,
           hostId: state.groupRoom.hostId,
           players: state.groupRoom.stateJson?.players ?? [],
           myUserId: supabase.getAuthUserId(),
@@ -426,6 +453,8 @@ export function createGroupRoomHub(ctx) {
         })
       : renderGroupLobbyPreRoom({
           modePref: state.groupModePref ?? 'points',
+          gamePref: state.groupGamePref ?? 'reaktion',
+          stufePref: state.groupStufePref ?? 'mittel',
           joinCode: state.groupJoinCode ?? '',
           joinError: state.groupJoinError ?? '',
           lobbyError: state.groupLobbyError ?? '',
@@ -471,6 +500,33 @@ export function createGroupRoomHub(ctx) {
       btn.addEventListener('click', () => {
         if (lobbyBusy) return;
         state.groupModePref = btn.dataset.groupPrefMode === 'lms' ? 'lms' : 'points';
+        render();
+      });
+    });
+
+    root.querySelectorAll('[data-group-game]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.disabled || lobbyBusy) return;
+        const inRoom = Boolean(state.groupRoom?.roomId && state.groupRoom?.status === 'lobby');
+        const game = btn.dataset.groupGame === 'geoguess' ? 'geoguess' : 'reaktion';
+        if (inRoom) {
+          void setGame(game, state.groupRoom.stufe ?? 'mittel');
+          return;
+        }
+        state.groupGamePref = game;
+        render();
+      });
+    });
+    root.querySelectorAll('[data-group-stufe]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.disabled || lobbyBusy) return;
+        const stufe = btn.dataset.groupStufe;
+        const inRoom = Boolean(state.groupRoom?.roomId && state.groupRoom?.status === 'lobby');
+        if (inRoom) {
+          void setGame(state.groupRoom.gameId ?? 'geoguess', stufe);
+          return;
+        }
+        state.groupStufePref = stufe;
         render();
       });
     });
