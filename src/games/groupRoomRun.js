@@ -12,7 +12,7 @@ import {
 import {
   GROUP_COUNTDOWN_TOTAL_MS,
   GROUP_DUST_MS,
-  GROUP_ROUND_FREEZE_MS,
+  groupRoundTransitionMs,
   buildGroupSpielRenderKey,
   computeGroupSignalAtServerMs,
   computeServerOffsetMs,
@@ -156,7 +156,7 @@ export function createGroupRoomRun(ctx) {
     const rs = room.round_state || {};
     const roundNo = Number(rs.round_number) || Number(room.current_round) || 1;
     const players = (json?.players || []).filter((p) => !p.left_at);
-    const submissions = parseGroupRoundSubmissions(rs.submissions);
+    const submissions = parseGroupRoundSubmissions(rs.submissions, gameId);
     const activeIds = (rs.active_player_ids || []).map(String);
     const hideOthers = antiSpoilerHides(run, json);
 
@@ -196,7 +196,8 @@ export function createGroupRoomRun(ctx) {
           : fastestUserIdFromResults(freezeResults)
         : null;
 
-    const bottomPlayers = bottomSource.map((p) => {
+    const geoHideBottom = gameId === 'geoguess';
+    const bottomPlayers = (geoHideBottom ? [] : bottomSource).map((p) => {
       const uid = String(p.user_id);
       const name = String(p.display_name || 'Spieler').trim() || 'Spieler';
       const color = groupPlayerColorHex(p.color_index);
@@ -297,8 +298,6 @@ export function createGroupRoomRun(ctx) {
       run.view.phase !== 'countdown' &&
       !run.ownSubmitted;
     run.view.gameId = gameId;
-    run.view.geoStageHtml =
-      gameId === 'geoguess' ? geoCtrl.renderGeoStage(run, json) : '';
     run.view.geoMeta = gameId === 'geoguess' ? geoCtrl.metaLine(run) : '';
   }
 
@@ -422,9 +421,10 @@ export function createGroupRoomRun(ctx) {
       }
     }
 
+    const { freezeMs, dustMs } = groupRoundTransitionMs(roomGameId(json));
     const serverMs = toServerMs(now(), run.offsetMs);
-    run.freezeUntilServerMs = serverMs + GROUP_ROUND_FREEZE_MS;
-    run.dustUntilServerMs = run.freezeUntilServerMs + GROUP_DUST_MS;
+    run.freezeUntilServerMs = serverMs + freezeMs;
+    run.dustUntilServerMs = run.freezeUntilServerMs + dustMs;
 
     run.view.phase = 'freeze';
     run.view.centerMode = 'wait';
@@ -443,7 +443,7 @@ export function createGroupRoomRun(ctx) {
         rebuildViewFromJson(run, json);
         requestRender(run);
       },
-      run._testFast ? 1 : GROUP_ROUND_FREEZE_MS,
+      run._testFast ? 1 : freezeMs,
     );
   }
 
@@ -611,6 +611,7 @@ export function createGroupRoomRun(ctx) {
     }
 
     rebuildViewFromJson(run, json);
+    if (gameId === 'geoguess') geoCtrl.syncDom(run, json);
     requestRender(run);
   }
 
@@ -879,11 +880,13 @@ export function createGroupRoomRun(ctx) {
 
   const geoCtx = {
     isActiveThisRound,
+    isSpectator,
     myUserId,
     submitGeo,
     ingestStateJson,
     requestRender,
     render: ctx.render,
+    getStateJson: () => ctx.state.groupRoom?.stateJson,
     get stateJson() {
       return ctx.state.groupRoom?.stateJson;
     },

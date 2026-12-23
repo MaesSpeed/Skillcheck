@@ -1,5 +1,6 @@
 /**
  * Geo Guess in Gruppen-Räumen: Vollbild-Globus, 25 s Ratezeit, Multi-Pin-Auflösung.
+ * DOM-Sync wie geoDuelRun (kein ständiges innerHTML am Canvas-Host).
  */
 import { loadGeoGlobe } from './geoGlobeLoader.js';
 import {
@@ -23,26 +24,80 @@ import {
   measureRevealArea,
   STOPWATCH_SVG,
 } from '../ui/geoGuessScreen.js';
-import { animationsOff, clamp01, playTargetReveal, REVEAL } from '../ui/geoReveal.js';
+import { animationsOff, clamp01, playTargetReveal } from '../ui/geoReveal.js';
 import { GEO_DUEL_PINS_MS } from './geoDuelRun.js';
 import { renderLiveCountdown } from '../lib/liveCountdown.js';
-import {
-  GROUP_COUNTDOWN_TOTAL_MS,
-  GROUP_POST_START_BUFFER_MS,
-  groupCountdownFinished,
-  groupCountdownLabelAt,
-} from '../lib/groupRoomGame.js';
+import { groupCountdownFinished, groupCountdownLabelAt } from '../lib/groupRoomGame.js';
 import { toServerMs } from '../lib/liveDuellGame.js';
 
-const TICK_MS = 100;
 const SUBMIT_RETRY_MS = 1500;
+
+/** Stabiles Stage-Markup (wird einmal pro Screen-Render eingebettet). */
+export function renderGroupGeoStageShell() {
+  return `
+    <div class="geo-stage group-geo-stage" id="group-geo-stage" data-testid="group-geo-stage">
+      <div class="geo-canvas-host group-geo-canvas-host" id="group-geo-canvas-host"></div>
+      <div class="geo-loading group-geo-loading" id="group-geo-loading" aria-live="polite">
+        <span class="geo-loading__ring" aria-hidden="true"></span>
+        <p class="geo-loading__text">Globus wird geladen</p>
+      </div>
+      <div class="group-geo-countdown" id="group-geo-countdown-wrap" data-testid="group-geo-countdown" hidden></div>
+      <div class="geo-hud geo-hud--top group-geo-hud--top" id="group-geo-hud-top">
+        <div class="geo-target group-geo-target" id="group-geo-target" data-testid="group-geo-target">
+          <p class="geo-target__label">GESUCHTER ORT</p>
+          <p class="geo-target__name" id="group-geo-target-name"></p>
+        </div>
+      </div>
+      <div class="geo-hud geo-hud--bottom group-geo-hud--bottom" id="group-geo-hud-bottom" data-testid="group-geo-hud">
+        <div class="geo-timer group-geo-timer" id="group-geo-timer" role="timer" hidden>
+          ${STOPWATCH_SVG}
+          <span class="geo-timer__value geo-num" id="group-geo-timer-value">0:25</span>
+          <span class="geo-timer__unit">SEK</span>
+          <span class="geo-timer__line" aria-hidden="true"><span class="geo-timer__fill" id="group-geo-timer-fill"></span></span>
+        </div>
+        <div class="group-geo-action" id="group-geo-action" data-testid="group-geo-action"></div>
+        <ol class="group-geo-rank" id="group-geo-rank" data-testid="group-geo-rank" hidden></ol>
+      </div>
+    </div>`;
+}
+
+/**
+ * @param {string | undefined} geoPhase
+ * @param {string | undefined} viewPhase
+ */
+export function shouldShowGeoTargetName(geoPhase, viewPhase) {
+  if (viewPhase === 'freeze' || viewPhase === 'dust') return true;
+  return ['guess', 'waiting', 'prewait', 'countdown', 'spectate', 'reveal', 'revealed'].includes(
+    geoPhase || '',
+  );
+}
+
+/** @param {string | undefined} geoPhase */
+export function geoTargetFaded(geoPhase) {
+  return geoPhase === 'reveal' || geoPhase === 'revealed';
+}
+
+/**
+ * @param {object} run
+ * @param {object} json
+ * @param {{ isSpectator?: (r: object, j: object) => boolean }} helpers
+ */
+export function groupGeoScreenPhase(run, json, helpers = {}) {
+  const geo = run.geo;
+  const viewPhase = run.view?.phase;
+  if (viewPhase === 'freeze' || viewPhase === 'dust') return 'reveal';
+  if (helpers.isSpectator?.(run, json) && geo?.geoPhase !== 'countdown' && geo?.geoPhase !== 'prewait') {
+    return geo?.geoPhase === 'reveal' || geo?.geoPhase === 'revealed' ? 'reveal' : 'spectate';
+  }
+  const gp = geo?.geoPhase || 'loading';
+  if (gp === 'revealed') return 'reveal';
+  return gp;
+}
 
 /**
  * @param {{
  *   loadGlobe?: typeof loadGeoGlobe,
  *   now?: () => number,
- *   setInterval?: typeof setInterval,
- *   clearInterval?: typeof clearInterval,
  *   setTimeout?: typeof setTimeout,
  *   clearTimeout?: typeof clearTimeout,
  * }} [opts]
@@ -56,9 +111,10 @@ export function createGeoGroupController(opts = {}) {
   let canvasEl = null;
   let globe = null;
   let resizeObs = null;
-  let observedHost = null;
-  /** @type {ReturnType<typeof setInterval> | null} */
-  let globeTickTimer = null;
+  /** @type {HTMLElement | null} */
+  let observedStage = null;
+  /** @type {object | null} */
+  let tapRun = null;
 
   function isGeo(json) {
     return json?.room?.game_id === GEO_GROUP_GAME_ID;
@@ -135,6 +191,7 @@ export function createGeoGroupController(opts = {}) {
       globe.setLabels([]);
       globe.setLabelOpacity(0);
       globe.setInteractive(true);
+      globe.setLayout(measureGuessLayout());
     }
     const serverMs = toServerMs(now(), run.offsetMs);
     if (
@@ -146,6 +203,8 @@ export function createGeoGroupController(opts = {}) {
       geo.geoPhase = 'countdown';
     } else if (geo.guessStartMs != null && serverMs < geo.guessStartMs) {
       geo.geoPhase = 'prewait';
+    } else if (ctxHelpers.isSpectator?.(run, json)) {
+      geo.geoPhase = 'spectate';
     } else {
       geo.geoPhase = 'guess';
     }
@@ -158,14 +217,119 @@ export function createGeoGroupController(opts = {}) {
     return Math.max(0, Math.min(geo.guessMs, geo.guessStartMs + geo.guessMs - toServerMs(now(), run.offsetMs)));
   }
 
-  function onTap(run, lonLat) {
-    const geo = run.geo;
-    if (!geo || geo.geoPhase !== 'guess' || geo.submitted) return;
-    geo.pin = [normalizeLon(lonLat[0]), lonLat[1]];
-    globe?.setUserPin(geo.pin);
+  function rankingListHtml(run, json) {
+    const history = json?.room?.rounds_history || [];
+    const entry = history.find((h) => Number(h.round) === run.freezeRoundNo) ?? history[history.length - 1];
+    if (!entry) return '';
+    const mode = json?.room?.mode === 'lms' ? 'lms' : 'points';
+    const sorted = sortGeoGroupRoundResults(entry.results || []);
+    const elimId = entry.eliminated_id != null ? String(entry.eliminated_id) : null;
+    return sorted
+      .map((r, idx) => {
+        const p = (json.players || []).find((pl) => String(pl.user_id) === r.userId);
+        const name = escapeHtml(String(p?.display_name || 'Spieler').trim() || 'Spieler');
+        const km = escapeHtml(r.distKm != null ? geoGroupResultLabel(r.distKm) : 'Kein Tipp');
+        let extra = '';
+        if (mode === 'points' && r.pointsAwarded != null) extra = ` +${r.pointsAwarded}`;
+        if (mode === 'lms' && elimId === r.userId) extra = ' · raus';
+        return `<li class="group-geo-rank__row"><span class="group-geo-rank__pos">${idx + 1}.</span> ${name} · ${km}${extra}</li>`;
+      })
+      .join('');
   }
 
-  async function lockIn(run, ctx, submitFn) {
+  function updateAction(run, json) {
+    const geo = run.geo;
+    const el = document.getElementById('group-geo-action');
+    if (!el || !geo) return;
+    if (ctxHelpers.isSpectator?.(run, json)) {
+      el.innerHTML =
+        '<p class="group-geo-spectator" data-testid="group-geo-spectator">Ausgeschieden · Du schaust zu</p>';
+      return;
+    }
+    if (geo.geoPhase === 'waiting') {
+      el.innerHTML = `<p class="group-geo-wait" data-testid="group-geo-wait"><span class="geo-loading__ring" aria-hidden="true"></span>${escapeHtml(geo.waitLabel || '')}</p>`;
+      return;
+    }
+    if (geo.geoPhase === 'guess' && ctxHelpers.isActiveThisRound?.(run, json)) {
+      const disabled = !geo.pin ? ' disabled' : '';
+      el.innerHTML = `<button type="button" class="geo-btn-gold geo-confirm group-geo-confirm" id="group-geo-confirm" data-testid="group-geo-confirm"${disabled}>Festlegen</button>`;
+      return;
+    }
+    el.innerHTML = '';
+  }
+
+  function updateTimer(run) {
+    const geo = run.geo;
+    const timer = document.getElementById('group-geo-timer');
+    const show = geo && (geo.geoPhase === 'guess' || geo.geoPhase === 'waiting');
+    if (timer) timer.hidden = !show;
+    if (!show) return;
+    const left = timeLeftMs(run);
+    const value = document.getElementById('group-geo-timer-value');
+    if (value) value.textContent = formatTimerClock(left);
+    const fill = document.getElementById('group-geo-timer-fill');
+    if (fill) fill.style.transform = `scaleX(${clamp01(left / GEO_GROUP_ROUND_MS)})`;
+    timer?.classList.toggle('is-low', left <= 10_000);
+  }
+
+  function syncGeoDom(run, json) {
+    if (typeof document === 'undefined' || !run?.geo) return;
+    const screen = document.querySelector('[data-testid="group-live-spiel-geo"]');
+    if (!screen) return;
+    const geo = run.geo;
+    const phase = groupGeoScreenPhase(run, json, ctxHelpers);
+    screen.dataset.phase = phase;
+    const p = place(run, run.roundNo);
+    const target = document.getElementById('group-geo-target');
+    const targetName = document.getElementById('group-geo-target-name');
+    const showName = shouldShowGeoTargetName(geo.geoPhase, run.view?.phase) && p;
+    if (target) {
+      target.hidden = !showName;
+      target.classList.toggle('group-geo-target--faded', geoTargetFaded(geo.geoPhase));
+    }
+    if (targetName && p) targetName.textContent = p.name;
+
+    const cdWrap = document.getElementById('group-geo-countdown-wrap');
+    if (cdWrap) {
+      const showCd = geo.geoPhase === 'countdown' && geo.countdownLabel;
+      cdWrap.hidden = !showCd;
+      cdWrap.innerHTML = showCd ? renderLiveCountdown(geo.countdownLabel, { testId: 'group-countdown' }) : '';
+    }
+
+    updateTimer(run);
+    updateAction(run, json);
+
+    const rank = document.getElementById('group-geo-rank');
+    const showRank =
+      run.view?.phase === 'freeze' || run.view?.phase === 'dust' || geo.geoPhase === 'revealed';
+    if (rank) {
+      rank.hidden = !showRank;
+      if (showRank) rank.innerHTML = rankingListHtml(run, json);
+    }
+
+    const loading = document.getElementById('group-geo-loading');
+    if (loading) {
+      loading.hidden = !!geo.globeReady;
+      if (geo.loadError) {
+        loading.innerHTML =
+          '<p class="geo-loading__text">Globus konnte nicht geladen werden.</p>';
+      }
+    }
+
+    const meta = document.querySelector('[data-testid="group-geo-meta"]');
+    if (meta) meta.textContent = metaLine(run);
+  }
+
+  function onTap(run, lonLat, json) {
+    const geo = run.geo;
+    if (!geo || geo.geoPhase !== 'guess' || geo.submitted) return;
+    if (!ctxHelpers.isActiveThisRound?.(run, json)) return;
+    geo.pin = [normalizeLon(lonLat[0]), lonLat[1]];
+    globe?.setUserPin(geo.pin);
+    syncGeoDom(run, json);
+  }
+
+  async function lockIn(run, ctx, submitFn, json) {
     const geo = run.geo;
     if (!geo || geo.submitted || geo.submitting) return;
     const target = place(run, run.roundNo)?.coord;
@@ -174,18 +338,19 @@ export function createGeoGroupController(opts = {}) {
     geo.submitting = true;
     geo.geoPhase = 'waiting';
     globe?.setInteractive(false);
-    ctx.requestRender(run);
+    syncGeoDom(run, json);
     try {
-      const json = await submitFn(payload);
+      const nextJson = await submitFn(payload);
       geo.submitted = true;
       geo.submitting = false;
-      geo.waitCount = pendingActiveCount(run, json, ctx.myUserId());
-      ctx.ingestStateJson(json);
+      geo.waitCount = pendingActiveCount(run, nextJson, ctx.myUserId());
+      ctx.ingestStateJson(nextJson);
+      syncGeoDom(run, nextJson);
     } catch (e) {
       geo.submitting = false;
       geo.retryAtMs = toServerMs(now(), run.offsetMs) + SUBMIT_RETRY_MS;
       if (timeLeftMs(run) > 0) geo.geoPhase = 'guess';
-      ctx.requestRender(run);
+      syncGeoDom(run, json);
       throw e;
     }
   }
@@ -212,6 +377,7 @@ export function createGeoGroupController(opts = {}) {
       globe.setUserPin(null);
       globe.setGuessPins(pins, { lineProgress: 0, showDistance: false });
     }
+    syncGeoDom(run, json);
     const fly = () => {
       if (!run.geo || run.geo.geoPhase !== 'reveal' || !globe || !p) return;
       run.geo.revealTimer = null;
@@ -222,7 +388,10 @@ export function createGeoGroupController(opts = {}) {
         instant,
         onArc: (k) => globe.setGuessPins(pins, { lineProgress: k, showDistance: true }),
         onInfo: () => {
-          if (run.geo) run.geo.geoPhase = 'revealed';
+          if (run.geo) {
+            run.geo.geoPhase = 'revealed';
+            syncGeoDom(run, json);
+          }
         },
       });
     };
@@ -235,7 +404,10 @@ export function createGeoGroupController(opts = {}) {
     syncGuessTiming(run, json);
     const serverMs = toServerMs(now(), run.offsetMs);
 
-    if (!geo.globeReady) return;
+    if (!geo.globeReady) {
+      syncGeoDom(run, json);
+      return;
+    }
 
     if (geo.geoPhase === 'countdown') {
       const cdElapsed = serverMs - (run.countdownStartedAtServerMs ?? serverMs);
@@ -244,19 +416,17 @@ export function createGeoGroupController(opts = {}) {
       } else {
         run.gameCountdownDone = true;
         geo.countdownLabel = null;
-        geo.geoPhase = geo.guessStartMs != null && serverMs < geo.guessStartMs ? 'prewait' : 'guess';
+        if (ctxHelpers.isSpectator?.(run, json)) geo.geoPhase = 'spectate';
+        else geo.geoPhase = geo.guessStartMs != null && serverMs < geo.guessStartMs ? 'prewait' : 'guess';
       }
-      return;
-    }
-
-    if (geo.geoPhase === 'prewait' && geo.guessStartMs != null && serverMs >= geo.guessStartMs) {
-      geo.geoPhase = 'guess';
+    } else if (geo.geoPhase === 'prewait' && geo.guessStartMs != null && serverMs >= geo.guessStartMs) {
+      geo.geoPhase = ctxHelpers.isSpectator?.(run, json) ? 'spectate' : 'guess';
     }
 
     const active = ctx.isActiveThisRound(run, json);
     if ((geo.geoPhase === 'guess' || geo.geoPhase === 'waiting') && active && !geo.submitted) {
       if (timeLeftMs(run) <= 0 && !geo.submitting && serverMs >= geo.retryAtMs) {
-        void lockIn(run, ctx, (payload) => ctx.submitGeo(run, payload)).catch(() => {});
+        void lockIn(run, ctx, (payload) => ctx.submitGeo(run, payload), json).catch(() => {});
       }
     }
 
@@ -267,83 +437,8 @@ export function createGeoGroupController(opts = {}) {
           ? `Warte auf ${geo.waitCount} Mitspieler …`
           : 'Warte auf Auflösung …';
     }
-  }
 
-  function buildRankingOverlay(run, json) {
-    const history = json?.room?.rounds_history || [];
-    const entry = history.find((h) => Number(h.round) === run.freezeRoundNo) ?? history[history.length - 1];
-    if (!entry) return '';
-    const mode = json?.room?.mode === 'lms' ? 'lms' : 'points';
-    const sorted = sortGeoGroupRoundResults(entry.results || []);
-    const elimId = entry.eliminated_id != null ? String(entry.eliminated_id) : null;
-    const rows = sorted
-      .map((r, idx) => {
-        const p = (json.players || []).find((pl) => String(pl.user_id) === r.userId);
-        const name = escapeHtml(String(p?.display_name || 'Spieler').trim() || 'Spieler');
-        const km = r.distKm != null ? escapeHtml(geoGroupResultLabel(r.distKm)) : 'Kein Tipp';
-        let extra = '';
-        if (mode === 'points' && r.pointsAwarded != null) {
-          extra = ` <span class="group-geo-rank__pts">+${r.pointsAwarded}</span>`;
-        }
-        if (mode === 'lms' && elimId === r.userId) {
-          extra = ' <span class="group-geo-rank__elim">raus</span>';
-        }
-        return `<li class="group-geo-rank__row"><span class="group-geo-rank__pos">${idx + 1}.</span> ${name} · ${km}${extra}</li>`;
-      })
-      .join('');
-    return `<ol class="group-geo-rank" data-testid="group-geo-rank">${rows}</ol>`;
-  }
-
-  function renderGeoStage(run, json) {
-    const geo = run.geo;
-    const p = place(run, run.roundNo);
-    const left = timeLeftMs(run);
-    const showTarget =
-      geo?.geoPhase === 'revealed' || geo?.geoPhase === 'reveal' || run.view.phase === 'freeze' || run.view.phase === 'dust';
-    const ranking =
-      run.view.phase === 'freeze' || run.view.phase === 'dust' ? buildRankingOverlay(run, json) : '';
-    const cd =
-      geo?.geoPhase === 'countdown' && geo.countdownLabel
-        ? `<div class="group-geo-countdown" data-testid="group-geo-countdown">${renderLiveCountdown(geo.countdownLabel, { testId: 'group-countdown' })}</div>`
-        : '';
-    const action =
-      geo?.geoPhase === 'waiting'
-        ? `<p class="group-geo-wait" data-testid="group-geo-wait"><span class="geo-loading__ring" aria-hidden="true"></span>${escapeHtml(geo.waitLabel || '')}</p>`
-        : geo?.geoPhase === 'guess' && ctxHelpers.isActiveThisRound?.(run, json)
-          ? `<button type="button" class="geo-btn-gold geo-confirm group-geo-confirm" id="group-geo-confirm" data-testid="group-geo-confirm"${!geo.pin ? ' disabled' : ''}>Festlegen</button>`
-          : '';
-
-    return `
-      <div class="group-geo-stage" data-testid="group-geo-stage">
-        <div class="geo-canvas-host group-geo-canvas-host" id="group-geo-canvas-host"></div>
-        <div class="geo-loading group-geo-loading" id="group-geo-loading"${geo?.globeReady ? ' hidden' : ''} aria-live="polite">
-          ${
-            geo?.loadError
-              ? '<p class="geo-loading__text">Globus konnte nicht geladen werden.</p>'
-              : '<span class="geo-loading__ring" aria-hidden="true"></span><p class="geo-loading__text">Globus wird geladen</p>'
-          }
-        </div>
-        ${cd}
-        <div class="group-geo-hud-bottom" data-testid="group-geo-hud">
-          ${
-            geo?.geoPhase === 'guess' || geo?.geoPhase === 'waiting'
-              ? `<div class="geo-timer group-geo-timer ${left <= 10000 ? 'is-low' : ''}" id="group-geo-timer" role="timer">
-              ${STOPWATCH_SVG}
-              <span class="geo-timer__value geo-num">${formatTimerClock(left)}</span>
-              <span class="geo-timer__unit">SEK</span>
-              <span class="geo-timer__line" aria-hidden="true"><span class="geo-timer__fill" style="transform:scaleX(${clamp01(left / GEO_GROUP_ROUND_MS)})"></span></span>
-            </div>`
-              : ''
-          }
-          <div class="group-geo-action">${action}</div>
-        </div>
-        ${
-          showTarget && p
-            ? `<div class="group-geo-target" data-testid="group-geo-target"><p class="geo-target__label">GESUCHTER ORT</p><p class="geo-target__name">${escapeHtml(p.name)}</p></div>`
-            : ''
-        }
-        ${ranking}
-      </div>`;
+    syncGeoDom(run, json);
   }
 
   /** @type {Record<string, unknown>} */
@@ -363,8 +458,8 @@ export function createGeoGroupController(opts = {}) {
     return canvasEl;
   }
 
-  function fitCanvasToHost(root) {
-    const host = root?.querySelector('#group-geo-canvas-host');
+  function fitCanvasToStage() {
+    const host = document.getElementById('group-geo-canvas-host');
     if (!host || !canvasEl) return;
     canvasEl.style.width = `${host.clientWidth}px`;
     canvasEl.style.height = `${host.clientHeight}px`;
@@ -376,21 +471,25 @@ export function createGeoGroupController(opts = {}) {
     const geo = run.geo;
     if (!geo || geo.loadStarted) return;
     geo.loadStarted = true;
+    tapRun = run;
     try {
       const { createGeoGlobe, worldData } = await loadGlobe();
       const canvas = ensureCanvas();
+      const json = ctx.stateJson;
       globe = createGeoGlobe(canvas, worldData, {
-        onTap: (ll) => onTap(run, ll),
+        onTap: (ll) => onTap(tapRun, ll, ctx.getStateJson?.() ?? json),
         radiusFactor: GLOBE_RADIUS_FACTOR,
       });
       globe.setLayout(measureGuessLayout());
       globe.setView({ rotate: [0, 18, 0], zoom: 1, shiftY: 0 });
       geo.globeReady = true;
-      enterGuessRound(run, ctx.stateJson);
-      ctx.requestRender(run);
+      enterGuessRound(run, ctx.getStateJson?.() ?? json);
+      fitCanvasToStage();
+      syncGeoDom(run, ctx.getStateJson?.() ?? json);
     } catch {
       geo.loadError = true;
-      ctx.render();
+      syncGeoDom(run, ctx.getStateJson?.() ?? {});
+      ctx.render?.();
     }
   }
 
@@ -398,26 +497,38 @@ export function createGeoGroupController(opts = {}) {
     const host = root.querySelector('#group-geo-canvas-host');
     const canvas = ensureCanvas();
     if (host && canvas && canvas.parentNode !== host) host.appendChild(canvas);
-    fitCanvasToHost(root);
-    if (typeof ResizeObserver === 'function' && observedHost !== host && host) {
+    fitCanvasToStage();
+    const stage = root.querySelector('#group-geo-stage');
+    if (typeof ResizeObserver === 'function' && stage && observedStage !== stage) {
       resizeObs?.disconnect();
-      resizeObs = new ResizeObserver(() => fitCanvasToHost(root));
-      resizeObs.observe(host);
-      observedHost = host;
+      resizeObs = new ResizeObserver(() => fitCanvasToStage());
+      resizeObs.observe(stage);
+      for (const id of ['group-geo-hud-top', 'group-geo-hud-bottom']) {
+        const el = root.querySelector(`#${id}`);
+        if (el) resizeObs.observe(el);
+      }
+      observedStage = stage;
     }
-    root.querySelector('#group-geo-confirm')?.addEventListener('click', () => {
-      void lockIn(run, ctx, (payload) => ctx.submitGeo(run, payload)).catch((e) => ctx.showToast(e));
-    });
+    if (!root.dataset.geoActionBound) {
+      root.dataset.geoActionBound = '1';
+      root.addEventListener('click', (e) => {
+        if (!e.target.closest('#group-geo-confirm')) return;
+        const json = ctx.getStateJson?.() ?? ctx.stateJson;
+        void lockIn(run, ctx, (payload) => ctx.submitGeo(run, payload), json).catch((err) =>
+          ctx.showToast(err),
+        );
+      });
+    }
     if (!run.geo?.loadStarted) void loadGlobeForRun(run, ctx);
+    syncGeoDom(run, ctx.getStateJson?.() ?? ctx.stateJson);
   }
 
   function cleanup() {
-    if (globeTickTimer) clearInterval(globeTickTimer);
-    globeTickTimer = null;
     runGeoRevealCleanup(null);
     resizeObs?.disconnect();
     resizeObs = null;
-    observedHost = null;
+    observedStage = null;
+    tapRun = null;
     globe?.destroy();
     globe = null;
     canvasEl?.remove();
@@ -438,12 +549,13 @@ export function createGeoGroupController(opts = {}) {
     if (run.geo) {
       run.geo.revealHistoryRound = null;
       enterGuessRound(run, json);
+      syncGeoDom(run, json);
     }
   }
 
   function metaLine(run) {
     const stufe = run.geo?.stufe || 'mittel';
-    return `Geo Guess · ${stufeLabel(stufe)} · Ort ${run.roundNo}`;
+    return `Geo Guess · ${stufeLabel(stufe)} · Runde ${run.roundNo}`;
   }
 
   return {
@@ -455,9 +567,9 @@ export function createGeoGroupController(opts = {}) {
     tickGeo,
     beginReveal,
     onRoundAdvanced,
-    renderGeoStage,
     bind,
     cleanup,
+    syncGeoDom,
     lockIn,
     timeLeftMs,
     place,

@@ -14,8 +14,15 @@ import { geoDuelPlaces } from '../src/games/geoDuel.js';
 import {
   bestGeoUserIdFromResults,
   formatGroupResultLabel,
+  GROUP_GEO_ROUND_FREEZE_MS,
+  groupRoundTransitionMs,
   shouldScheduleRoundTimeout,
 } from '../src/lib/groupRoomGame.js';
+import {
+  groupGeoScreenPhase,
+  renderGroupGeoStageShell,
+  shouldShowGeoTargetName,
+} from '../src/games/geoGroupRun.js';
 import { groupGameLabel } from '../src/lib/groupRoomDisplay.js';
 import { buildGroupRoundDetail, buildGroupEndscreenView } from '../src/lib/groupRoomEndscreen.js';
 import { renderGroupLobbyInRoom, renderGroupLobbyPreRoom } from '../src/ui/groupLobby.js';
@@ -72,6 +79,17 @@ function record(name, cond) {
     'formatGroupResultLabel Geo',
     formatGroupResultLabel({ distKm: 1200.4, timedOut: false }, { gameId: 'geoguess' }) === '1.200 km',
   );
+  record(
+    'vor Abgabe: – km statt Kein Tipp',
+    formatGroupResultLabel(null, { gameId: 'geoguess' }) === '– km' &&
+      formatGroupResultLabel({ timedOut: false }, { gameId: 'geoguess' }) === '– km',
+  );
+  record('nach Timeout: Kein Tipp', formatGroupResultLabel({ timedOut: true }, { gameId: 'geoguess' }) === 'Kein Tipp');
+  record('Geo Freeze >= 7.5 s', GROUP_GEO_ROUND_FREEZE_MS >= 7500);
+  record('Geo Transition', groupRoundTransitionMs('geoguess').freezeMs === GROUP_GEO_ROUND_FREEZE_MS);
+  record('gesuchter Ort in Ratephase', shouldShowGeoTargetName('guess', 'geo') && shouldShowGeoTargetName('waiting', 'geo'));
+  record('Zuschauer-Phase', groupGeoScreenPhase({ geo: { geoPhase: 'spectate' }, view: { phase: 'geo' } }, {}, { isSpectator: () => true }) === 'spectate');
+  record('Stage-Shell hat Canvas-Host', renderGroupGeoStageShell().includes('group-geo-canvas-host'));
   record('Timeout 30s Geo', shouldScheduleRoundTimeout(0, 29_999, 'geoguess') === false);
   record('Timeout 30s Geo erreicht', shouldScheduleRoundTimeout(0, 30_000, 'geoguess') === true);
   record('Reaktion 12s', shouldScheduleRoundTimeout(0, 12_000, 'reaktion') === true);

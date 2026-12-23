@@ -1,3 +1,4 @@
+import { renderGroupGeoStageShell } from '../games/geoGroupRun.js';
 import { renderLiveCrownE } from '../games/liveDuellScreens.js';
 import { renderInlineSignalCircle } from './inlineSignalCircle.js';
 import { renderLiveCountdown } from '../lib/liveCountdown.js';
@@ -93,8 +94,8 @@ function bottomCard(player) {
  * @param {ReturnType<import('../lib/groupRoomGame.js').createGroupGameViewModel>} view
  */
 /**
- * Geo Guess in der Gruppe: Globus im Zentrum, Spieler-Chips wie beim Signal-Spiel.
- * @param {ReturnType<import('../lib/groupRoomGame.js').createGroupGameViewModel> & { geoStageHtml?: string, geoMeta?: string }} view
+ * Geo Guess in der Gruppe: Vollbild-Globus wie 1v1, Chips & HUD als Overlay.
+ * @param {ReturnType<import('../lib/groupRoomGame.js').createGroupGameViewModel> & { geoMeta?: string }} view
  */
 export function renderGroupLiveGeoSpiel(view) {
   const mode = view.mode === 'lms' ? 'lms' : 'points';
@@ -106,13 +107,6 @@ export function renderGroupLiveGeoSpiel(view) {
   const topBarCountCls =
     topCount >= 4 && topCount <= 6 ? ` group-top-bar--n${topCount}` : topCount === 2 ? ' group-top-bar--n2' : '';
   const topChips = (view.topPlayers || []).map((p) => topChip(p, mode)).join('');
-  const gridCount = (view.bottomPlayers || []).length;
-  const gridCls =
-    gridCount <= 2
-      ? 'group-player-results group-player-results--row group-player-results--geo'
-      : gridCount === 3
-        ? 'group-player-results group-player-results--three group-player-results--geo'
-        : 'group-player-results group-player-results--geo';
 
   const leaveSheet = view.leaveSheetOpen
     ? `<div class="live-leave-scrim" id="group-spiel-leave-scrim" data-testid="group-leave-scrim"></div>
@@ -126,16 +120,15 @@ export function renderGroupLiveGeoSpiel(view) {
     : '';
 
   return `
-    <div class="screen group-live-spiel-screen group-live-spiel-screen--geo live-spiel-screen" data-screen="group-live-spiel" data-testid="group-live-spiel-geo" style="touch-action:manipulation">
-      <header class="live-spiel-head group-spiel-head group-spiel-head--geo" data-testid="group-spiel-head">
-        <button type="button" class="icon-btn live-spiel-close" id="close-game" data-testid="close-game" aria-label="Verlassen">×</button>
-        <div class="group-spiel-head__meta">${topBar}<p class="group-geo-meta" data-testid="group-geo-meta">${escapeHtml(view.geoMeta || '')}</p></div>
-        <span class="live-spiel-head__balance" aria-hidden="true"></span>
-      </header>
-      <div class="group-top-bar${topBarCountCls}" data-testid="group-top-bar">${topChips}</div>
-      <div class="group-spiel-center group-spiel-center--geo" data-testid="group-spiel-center">${view.geoStageHtml || ''}</div>
-      <div class="${gridCls}" data-testid="group-player-results">
-        ${(view.bottomPlayers || []).map((p) => bottomCard(p)).join('')}
+    <div class="screen game-screen geo-screen group-geo-screen group-live-spiel-screen--geo" data-screen="group-live-spiel" data-testid="group-live-spiel-geo" data-phase="loading" style="touch-action:manipulation">
+      ${renderGroupGeoStageShell()}
+      <div class="group-geo-chrome" id="group-geo-chrome">
+        <header class="live-spiel-head group-spiel-head group-spiel-head--geo" data-testid="group-spiel-head">
+          <button type="button" class="icon-btn live-spiel-close" id="close-game" data-testid="close-game" aria-label="Verlassen">×</button>
+          <div class="group-spiel-head__meta">${topBar}<p class="group-geo-meta" data-testid="group-geo-meta">${escapeHtml(view.geoMeta || '')}</p></div>
+          <span class="live-spiel-head__balance" aria-hidden="true"></span>
+        </header>
+        <div class="group-top-bar group-top-bar--geo${topBarCountCls}" data-testid="group-top-bar">${topChips}</div>
       </div>
       ${leaveSheet}
     </div>`;
