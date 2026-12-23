@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseHTML } from 'linkedom';
 import {
   geoGroupPayload,
@@ -29,6 +32,7 @@ import {
 import { groupGameLabel } from '../src/lib/groupRoomDisplay.js';
 import { buildGroupRoundDetail, buildGroupEndscreenView } from '../src/lib/groupRoomEndscreen.js';
 import { renderGroupLobbyInRoom, renderGroupLobbyPreRoom } from '../src/ui/groupLobby.js';
+import { renderGroupLiveGeoSpiel } from '../src/ui/groupGameScreen.js';
 import { createGroupRoomClient } from '../src/lib/groupRoomClient.js';
 
 function record(name, cond) {
@@ -169,6 +173,21 @@ function record(name, cond) {
   record('submit p_payload', calls[1].params.p_payload?.dist_km === 3);
   await client.rematchGroupRoom('r', { gameId: 'geoguess', stufe: 'leicht' });
   record('rematch game+stufe', calls[2].params.p_game_id === 'geoguess' && calls[2].params.p_stufe === 'leicht');
+}
+
+{
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const css = readFileSync(path.join(root, 'src/styles/main.css'), 'utf8');
+  record('CSS: Sternenhimmel auf .geo-screen', /\.geo-screen\s*\{[\s\S]*?geo-space-a\.webp/.test(css));
+  record('CSS: .group-geo-screen ohne Vollbild-Hintergrund', !/\.group-geo-screen\s*\{[^}]*background\s*:/.test(css));
+  const geoDom = parseHTML(
+    renderGroupLiveGeoSpiel({ mode: 'points', pointsSegments: [], topPlayers: [], geoMeta: '1/5' }),
+  ).window.document;
+  const shell = geoDom.querySelector('[data-testid="group-live-spiel-geo"]');
+  record(
+    'Gruppen-Geo: geo-screen + group-geo-screen',
+    shell?.classList.contains('geo-screen') && shell.classList.contains('group-geo-screen'),
+  );
 }
 
 console.log('geoGroup.test.mjs: alle Tests bestanden');
