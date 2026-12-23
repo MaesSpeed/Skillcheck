@@ -11,43 +11,19 @@ import {
   scoreGuess,
   useJoker,
 } from '../games/geoGuessGen.js';
-import {
-  formatDistanceKm,
-  haversineKm,
-  interpolateRotation,
-  normalizeLon,
-  revealCameraView,
-  spiralOffset,
-} from '../games/geoMath.js';
+import { formatDistanceKm, normalizeLon } from '../games/geoMath.js';
+import { animationsOff, clamp01, easeOutCubic, playTargetReveal, REVEAL } from './geoReveal.js';
 
 const ROUND_MS = GEO_GUESS_ROUND_SEC * 1000;
 const START_ZOOM = 1;
 /** Etwas Luft zwischen Kugel und Header/Bottom-Leiste bei Zoom 1. */
-const GLOBE_RADIUS_FACTOR = 0.96;
+export const GLOBE_RADIUS_FACTOR = 0.96;
 /** Fallback-Höhe von Block C (px), solange er nicht messbar ist. */
 const INFO_FALLBACK_PX = 220;
 
-/** Auflösung: Rauszoomen, Spiral-Anflug + Reinzoomen, Distanzlinie, Info-Block. */
-const REVEAL = {
-  outMs: 850,
-  flyMs: 2600,
-  flareMs: 560,
-  arcDelayMs: 120,
-  arcMs: 700,
-  infoDelayMs: 520,
-  countMs: 850,
-  nextViewMs: 700,
-  jokerMs: 750,
-};
+export const STOPWATCH_SVG = `<svg class="geo-timer__icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M7 5.4V8l1.7 1.1M5.6 1.5h2.8M7 1.5v1.5M11.2 3.6l.9-.9" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>`;
 
-const STOPWATCH_SVG = `<svg class="geo-timer__icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M7 5.4V8l1.7 1.1M5.6 1.5h2.8M7 1.5v1.5M11.2 3.6l.9-.9" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>`;
-
-const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
-const easeOutCubic = (t) => 1 - (1 - t) ** 3;
-const easeInOutSine = (t) => -(Math.cos(Math.PI * t) - 1) / 2;
-const clamp01 = (t) => Math.max(0, Math.min(1, t));
-
-function escapeHtml(s) {
+export function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
@@ -56,10 +32,36 @@ export function formatTimerClock(msLeft) {
   return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
 }
 
-function animationsOff() {
-  if (typeof document === 'undefined') return true;
-  if (document.documentElement.classList.contains('no-anim')) return true;
-  return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+/**
+ * Freier Bereich für die Kugel bei Zoom 1: unter dem Ortsnamen, über Timer/Buttons.
+ * offset* statt getBoundingClientRect, damit Ein-/Ausblend-Transforms nicht mitzählen.
+ */
+export function measureGuessLayout(doc = document) {
+  const $ = (id) => doc.getElementById(id);
+  const target = $('geo-target');
+  const name = $('geo-target-name');
+  const hudBottom = $('geo-hud-bottom');
+  const bottom = $('geo-bottom');
+  // Lange Ortsnamen (2 Zeilen) dürfen über die Kugel ragen; die Kugel bleibt pro Runde gleich groß.
+  let extraLines = 0;
+  if (name?.offsetHeight && typeof getComputedStyle === 'function') {
+    const cs = getComputedStyle(name);
+    const lineH = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.15;
+    if (lineH > 0) extraLines = Math.max(0, name.offsetHeight - lineH * 1.05);
+  }
+  const top = target ? (target.offsetTop || 0) + (target.offsetHeight || 0) - extraLines : 0;
+  const bottomInset = hudBottom && bottom ? (hudBottom.offsetHeight || 0) - (bottom.offsetTop || 0) : 0;
+  return { top: top + 4, bottom: Math.max(0, bottomInset) + 6 };
+}
+
+/** Freier Bereich in der Auflösung: unter der Kopfzeile, über dem Info-Block (#geo-info). */
+export function measureRevealArea(size, doc = document) {
+  const topBar = doc.getElementById('geo-top');
+  const info = doc.getElementById('geo-info');
+  const top = topBar ? (topBar.offsetTop || 0) + (topBar.offsetHeight || 0) + 8 : 48;
+  const infoTop = info?.offsetHeight ? info.offsetTop : size.height - INFO_FALLBACK_PX;
+  const bottom = Math.max(top + 120, Math.min(size.height, infoTop - 10));
+  return { top, bottom, centerY: (top + bottom) / 2, radius: Math.min(size.width, bottom - top) / 2 };
 }
 
 /**
@@ -92,10 +94,9 @@ export function createGeoGuessScreen(deps) {
       roundEndsAt: 0,
       timeLeftMs: ROUND_MS,
       timerRaf: 0,
-      revealRaf: 0,
+      revealCancel: null,
       lastRound: null,
       shownTotalKm: 0,
-      token: 0,
     };
   }
 
@@ -255,37 +256,6 @@ export function createGeoGuessScreen(deps) {
     canvasEl.style.height = `${host.clientHeight}px`;
     globe?.resize();
     globe?.setLayout(measureGuessLayout());
-  }
-
-  /**
-   * Freier Bereich für die Kugel bei Zoom 1: unter dem Ortsnamen, über Timer/Buttons.
-   * offset* statt getBoundingClientRect, damit Ein-/Ausblend-Transforms nicht mitzählen.
-   */
-  function measureGuessLayout() {
-    const target = $('geo-target');
-    const name = $('geo-target-name');
-    const hudBottom = $('geo-hud-bottom');
-    const bottom = $('geo-bottom');
-    // Lange Ortsnamen (2 Zeilen) dürfen über die Kugel ragen; die Kugel bleibt pro Runde gleich groß.
-    let extraLines = 0;
-    if (name?.offsetHeight && typeof getComputedStyle === 'function') {
-      const cs = getComputedStyle(name);
-      const lineH = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.15;
-      if (lineH > 0) extraLines = Math.max(0, name.offsetHeight - lineH * 1.05);
-    }
-    const top = target ? (target.offsetTop || 0) + (target.offsetHeight || 0) - extraLines : 0;
-    const bottomInset = hudBottom && bottom ? (hudBottom.offsetHeight || 0) - (bottom.offsetTop || 0) : 0;
-    return { top: top + 4, bottom: Math.max(0, bottomInset) + 6 };
-  }
-
-  /** Freier Bereich in der Auflösung: unter der Kopfzeile, über Block C. */
-  function measureRevealArea(size) {
-    const topBar = $('geo-top');
-    const info = $('geo-info');
-    const top = topBar ? (topBar.offsetTop || 0) + (topBar.offsetHeight || 0) + 8 : 48;
-    const infoTop = info?.offsetHeight ? info.offsetTop : size.height - INFO_FALLBACK_PX;
-    const bottom = Math.max(top + 120, Math.min(size.height, infoTop - 10));
-    return { top, bottom, centerY: (top + bottom) / 2, radius: Math.min(size.width, bottom - top) / 2 };
   }
 
   function bind(root) {
@@ -449,127 +419,30 @@ export function createGeoGuessScreen(deps) {
 
   function playReveal() {
     const sess = s;
-    const token = ++sess.token;
-    const place = currentPlace(sess.run);
     const round = sess.lastRound;
-    const target = place.coord;
+    const target = currentPlace(sess.run).coord;
     const guess = round.guess;
     const instant = animationsOff();
-    const T = (ms) => (instant ? 0 : ms);
 
     if (!globe) {
       showInfo(sess, instant);
       return;
     }
 
-    const size = globe.getSize();
     // Block C vorab (unsichtbar) befüllen, damit seine Höhe für die Kamera messbar ist.
     const infoEl = $('geo-info');
     if (infoEl && !infoEl.innerHTML.trim()) infoEl.innerHTML = infoHtml();
-    const area = measureRevealArea(size);
-    const startView = globe.getView();
-    const endShift = area.centerY - size.center[1];
-    const outRot = [target[0], Math.max(-60, Math.min(60, target[1])), 0];
-    const fit = revealCameraView(guess, target, { baseScale: size.baseScale, focusRadiusPx: area.radius });
-    const fitZoom = fit.zoom;
-    const visibleKm = 6371 * Math.asin(Math.min(1, area.radius / (size.baseScale * fitZoom)));
-    const focus = guess && haversineKm(fit.rotate, guess) <= visibleKm ? [target, guess] : [target];
-    const labels = globe.countryLabelsNear(focus, {
-      radiusKm: Math.max(500, Math.min(3600, visibleKm * 1.2)),
-      anchorMaxKm: visibleKm * 0.55,
-      limit: 14,
-    });
-    globe.setLabels(labels, { bounds: { top: area.top, bottom: area.bottom } });
-    globe.setLabelOpacity(0);
     globe.setDistanceArc(null);
-
-    const outMs = T(REVEAL.outMs);
-    const flyMs = T(REVEAL.flyMs);
-    const landAt = outMs + flyMs;
-    const flareMs = T(REVEAL.flareMs);
-    const arcStart = landAt + T(REVEAL.arcDelayMs);
-    const arcMs = T(REVEAL.arcMs);
-    const infoAt = landAt + T(REVEAL.infoDelayMs);
-    const endAt = Math.max(landAt + flareMs, arcStart + arcMs, infoAt) + 16;
-    const spiralR = Math.min(size.width, size.height) * 0.36;
     const arcLabel = guess ? formatDistanceKm(round.km) : null;
-    let infoShown = false;
-    const t0 = performance.now();
-
-    const frame = (now) => {
-      if (s !== sess || sess.token !== token || !globe) return;
-      const t = instant ? endAt : now - t0;
-
-      // 1) Rauszoomen auf die volle Kugel und Richtung Ziel drehen
-      if (t < outMs) {
-        const e = easeInOutCubic(clamp01(t / outMs));
-        globe.setView({
-          rotate: interpolateRotation(startView.rotate, outRot, e),
-          zoom: startView.zoom + (1 - startView.zoom) * e,
-          shiftY: startView.shiftY * (1 - e),
-        });
-      } else {
-        // 2) Gleichzeitig: Reinzoomen auf Ziel + Pin (Mitte über Block C), Labels einblenden, Spiral-Anflug
-        const k = flyMs > 0 ? clamp01((t - outMs) / flyMs) : 1;
-        const e = easeInOutCubic(k);
-        globe.setView({
-          rotate: interpolateRotation(outRot, fit.rotate, e),
-          zoom: 1 + (fitZoom - 1) * e,
-          shiftY: endShift * e,
-        });
-        globe.setLabelOpacity(easeInOutSine(clamp01((k - 0.3) / 0.5)) * 0.9);
-      }
-
-      const kFly = flyMs > 0 ? clamp01((t - outMs) / flyMs) : t >= outMs ? 1 : 0;
-      const landed = t >= landAt;
-      const pinOpts = { alpha: 0 };
-      if (t >= outMs) {
-        const spiralK = easeInOutSine(kFly);
-        let [dx, dy] = spiralOffset(spiralK, spiralR);
-        const p = globe.project(target);
-        if (p && !landed) {
-          const m = 14;
-          dx = Math.max(m, Math.min(size.width - m, p[0] + dx)) - p[0];
-          dy = Math.max(m, Math.min(size.height - m, p[1] + dy)) - p[1];
-        }
-        const flareK = flareMs > 0 ? clamp01((t - landAt) / flareMs) : landed ? 1 : 0;
-        Object.assign(pinOpts, {
-          alpha: easeOutCubic(clamp01(kFly / 0.12)),
-          offsetX: landed ? 0 : dx,
-          offsetY: landed ? 0 : dy,
-          scale: landed ? 1 + 0.28 * Math.sin(flareK * Math.PI) : 1.08,
-          ringAlpha: landed ? 0.9 - 0.5 * flareK : 0.9 * easeOutCubic(clamp01(kFly / 0.2)),
-          ringProgress: spiralK,
-          ringRotation: (t - outMs) * 0.0024,
-          flareProgress: landed && flareK < 1 ? flareK : null,
-        });
-      }
-      globe.setTargetPin(target, pinOpts);
-
-      // 3) Distanzlinie mit km-Badge
-      if (guess && t >= arcStart) {
-        const ka = arcMs > 0 ? clamp01((t - arcStart) / arcMs) : 1;
-        globe.setDistanceArc(guess, target, { progress: easeOutCubic(ka), label: arcLabel });
-      }
-
-      // 4) Info-Block C
-      if (!infoShown && t >= infoAt) {
-        infoShown = true;
-        showInfo(sess, instant);
-      }
-
-      if (t < endAt) {
-        sess.revealRaf = requestAnimationFrame(frame);
-      } else {
-        sess.revealRaf = 0;
-        globe.setTargetPin(target, { alpha: 1, ringAlpha: 0.4, ringProgress: 1 });
-        if (guess) globe.setDistanceArc(guess, target, { progress: 1, label: arcLabel });
-        globe.setLabelOpacity(0.9);
-        globe.setInteractive(true);
-      }
-    };
-    if (instant) frame(performance.now());
-    else sess.revealRaf = requestAnimationFrame(frame);
+    sess.revealCancel?.();
+    sess.revealCancel = playTargetReveal(globe, {
+      target,
+      guesses: guess ? [guess] : [],
+      area: measureRevealArea(globe.getSize()),
+      instant,
+      onArc: guess ? (k) => globe.setDistanceArc(guess, target, { progress: k, label: arcLabel }) : null,
+      onInfo: () => showInfo(sess, instant),
+    });
   }
 
   function showInfo(sess, instant) {
@@ -621,8 +494,8 @@ export function createGeoGuessScreen(deps) {
       deps.onFinish(result);
       return;
     }
-    if (s.revealRaf) cancelAnimationFrame(s.revealRaf);
-    s.revealRaf = 0;
+    s.revealCancel?.();
+    s.revealCancel = null;
     if (globe) {
       const view = { rotate: [randomStartLon(), 18, 0], zoom: START_ZOOM, shiftY: 0 };
       if (animationsOff()) globe.setView(view);
@@ -634,9 +507,8 @@ export function createGeoGuessScreen(deps) {
   function cleanup() {
     if (s) {
       stopTimer();
-      if (s.revealRaf) cancelAnimationFrame(s.revealRaf);
+      s.revealCancel?.();
       if (s.countRaf) cancelAnimationFrame(s.countRaf);
-      s.token++;
     }
     resizeObs?.disconnect();
     resizeObs = null;
