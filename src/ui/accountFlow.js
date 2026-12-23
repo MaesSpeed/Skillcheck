@@ -1,7 +1,8 @@
 import { formatLiveMmr } from '../lib/liveDuellDisplay.js';
-import { isPlausibleEmail, mapOtpError, OTP_RESEND_COOLDOWN_SEC } from '../lib/accountAuth.js';
+import { initialsFromName, isPlausibleEmail, mapOtpError, OTP_RESEND_COOLDOWN_SEC } from '../lib/accountAuth.js';
 import {
   accountButtonHtml,
+  spielmodusAccountButtonHtml as spielmodusAccountFabHtml,
   mountAccountSheet,
   updateAccountSheet,
   updateAccountResendButton,
@@ -118,6 +119,11 @@ export function createAccountFlow(ctx) {
   function patchAccountFab() {
     const fab = document.getElementById('account-fab');
     if (!fab) return;
+    const initialText = fab.querySelector('.account-fab__initial text');
+    if (initialText) {
+      initialText.textContent = initialsFromName(playerName());
+      return;
+    }
     const dot = fab.querySelector('[data-testid="account-fab-dot"]');
     if (!dot) return;
     if (state.accountAuth.connected) {
@@ -362,7 +368,7 @@ export function createAccountFlow(ctx) {
   }
 
   function spielmodusAccountButtonHtml() {
-    return accountButtonHtml(state.accountAuth);
+    return spielmodusAccountFabHtml(playerName());
   }
 
   return {

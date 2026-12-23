@@ -575,7 +575,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   screen.start(3, { places: placesForTier(3).slice(0, 5) });
   app.innerHTML = screen.renderHtml();
   const html = app.innerHTML;
-  record('Header: Geo Guess + Level · Ort · km', html.includes('Geo Guess') && /Level 3 · Ort 1\/5 · .*0.* \/ 2\.500 km/.test(document.getElementById('geo-meta').textContent));
+  record('Header: Geo Guess + Ort · km', html.includes('Geo Guess') && /1\/5 · .*0.* \/ 2\.500 km/.test(document.getElementById('geo-meta').textContent));
   record('Gesuchter Ort sichtbar', document.getElementById('geo-target-name').textContent === placesForTier(3)[0].name);
   record('Aktionsleiste: Joker 2 · Festlegen', document.getElementById('geo-joker').textContent.includes('Joker') && document.getElementById('geo-joker-count').textContent === '2' && document.getElementById('geo-confirm').textContent === 'Festlegen');
   record('kein „Land-Joker“-Text', !html.includes('Land-Joker'));

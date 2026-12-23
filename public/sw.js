@@ -1,9 +1,10 @@
-const CACHE = 'skillcheck-v2';
+const CACHE = 'skillcheck-v3';
 
 const PRECACHE = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './geo-space-a.webp',
   './fonts/sora-latin-400.woff2',
   './fonts/sora-latin-600.woff2',
   './fonts/geist-latin-400.woff2',

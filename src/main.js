@@ -543,7 +543,7 @@ function patchDuellOnlineHalf() {
   } else {
     btn.disabled = false;
     btn.removeAttribute('aria-busy');
-    title.textContent = 'Online';
+    title.textContent = 'Asynchron';
   }
 }
 
@@ -610,7 +610,7 @@ function renderSpielmodus() {
   const badge = state.remoteMenuBadgeLabel
     ? `<span class="duell-split__badge duell-split__badge--counts" data-testid="duell-online-badge" aria-label="${state.remoteMenuBadgeLabel}">${state.remoteMenuBadgeLabel}</span>`
     : '';
-  const onlineTitle = state.remoteOnlineBusy ? '…' : 'Online';
+  const onlineTitle = state.remoteOnlineBusy ? '…' : 'Asynchron';
   const onlineDisabled = state.remoteOnlineBusy ? ' disabled aria-busy="true"' : '';
   return `
     <div class="screen spielmodus-screen" data-screen="spielmodus">
@@ -627,18 +627,15 @@ function renderSpielmodus() {
           <p class="mode-card__kicker">DUELL</p>
           <div class="duell-split duell-split--triple" role="group" aria-label="Duell">
             <button type="button" class="duell-split__half" id="duell-local" data-testid="duell-local">
-              <span class="duell-split__dot" aria-hidden="true"></span>
               <span class="duell-split__title">Lokal</span>
             </button>
             <button type="button" class="duell-split__half duell-split__half--online" id="duell-online" data-testid="duell-online"${onlineDisabled}>
-              <span class="duell-split__dot duell-split__dot--online" aria-hidden="true"></span>
               <span class="duell-split__label-row">
                 <span class="duell-split__title">${onlineTitle}</span>
                 ${badge}
               </span>
             </button>
             <button type="button" class="duell-split__half duell-split__half--live" id="duell-live" data-testid="duell-live"${state.liveOnlineBusy ? ' disabled aria-busy="true"' : ''}>
-              <span class="duell-split__dot duell-split__dot--live" aria-hidden="true"></span>
               <span class="duell-split__title">${state.liveOnlineBusy ? '…' : 'Live'}</span>
             </button>
           </div>
@@ -3789,14 +3786,9 @@ function renderRangliste() {
         <button type="button" class="nav-back" id="crumb-spielmodus">&lt; SPIELMODUS</button>
       </div>
       <h1 class="screen-title">Rangliste</h1>
-      <p class="rangliste-intro">Endlos: so lange du kannst. Ein Fehler ist frei, der zweite beendet den Lauf. Tippe ein Spiel, es startet sofort.</p>
       <div class="rangliste-cards">
         ${renderRanglisteGameCard('simon')}
         ${renderRanglisteGameCard('rechenketten')}
-      </div>
-      <div class="rangliste-foot">
-        <p class="rangliste-local"><span class="rangliste-local__text">Highscores nur auf diesem Gerät</span></p>
-        <p class="rangliste-tab" aria-hidden="true">RANGLISTE</p>
       </div>
     </div>`;
 }
