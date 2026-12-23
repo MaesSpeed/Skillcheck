@@ -10,6 +10,7 @@ import {
   classifyGroupReaction,
   sortSubmissionsForPoints,
 } from './groupRoomRules.js';
+import { GEO_GROUP_TIMEOUT_MS, geoGroupResultLabel } from '../games/geoGroup.js';
 import {
   computeServerOffsetMs,
   toServerMs,
@@ -22,6 +23,9 @@ export const GROUP_COUNTDOWN_STEPS = ['3', '2', '1'];
 export const GROUP_COUNTDOWN_TOTAL_MS = GROUP_COUNTDOWN_STEPS.length * LIVE_COUNTDOWN_STEP_MS;
 export const GROUP_ROUND_FREEZE_MS = 2000;
 export const GROUP_DUST_MS = 900;
+/** Geo-Guess-Auflösung: Pins ~1 s, Orbital-Spirale B, Zoom & Ranking (~8 s gesamt). */
+export const GROUP_GEO_ROUND_FREEZE_MS = 8_000;
+export const GROUP_GEO_DUST_MS = 600;
 export const GROUP_POST_START_BUFFER_MS = 80;
 
 /** @typedef {'idle' | 'countdown' | 'wait' | 'signal' | 'freeze' | 'dust' | 'ended'} GroupPlayPhase */
@@ -67,6 +71,13 @@ export function initialGroupGameCountdownDone(roundNo, roundStartedAtMs, serverN
  * @param {{ hidden?: boolean }} [opts]
  */
 export function formatGroupResultLabel(sub, opts = {}) {
+  if (opts.gameId === 'geoguess') {
+    if (opts.hidden) return '– km';
+    if (!sub) return '– km';
+    if (sub.timedOut) return 'Kein Tipp';
+    if (sub.distKm == null) return '– km';
+    return geoGroupResultLabel(sub.distKm);
+  }
   if (opts.hidden) return '– ms';
   if (!sub) return '– ms';
   if (sub.falseStart) return 'zu früh';
@@ -75,23 +86,44 @@ export function formatGroupResultLabel(sub, opts = {}) {
   return `${Math.round(sub.ms)} ms`;
 }
 
-/** @param {Record<string, unknown> | null | undefined} raw */
-export function parseGroupRoundSubmissions(raw) {
-  /** @type {Record<string, { ms: number | null, falseStart: boolean, timedOut: boolean }>} */
+/** @param {Record<string, unknown> | null | undefined} raw @param {string} [gameId] */
+export function parseGroupRoundSubmissions(raw, gameId) {
+  /** @type {Record<string, { ms: number | null, falseStart: boolean, timedOut: boolean, distKm?: number | null }>} */
   const out = {};
   if (!raw || typeof raw !== 'object') return out;
   for (const [uid, val] of Object.entries(raw)) {
     const v = /** @type {Record<string, unknown>} */ (val);
     const falseStart = Boolean(v.false_start);
+    if (gameId === 'geoguess') {
+      if (v.submitted === true && v.timeout !== true) {
+        out[uid] = { ms: null, falseStart: false, timedOut: false };
+        continue;
+      }
+      if (v.timeout === true) {
+        out[uid] = { ms: null, falseStart: false, timedOut: true };
+        continue;
+      }
+    }
     const msRaw = v.ms != null ? Number(v.ms) : null;
     const timedOut = msRaw === GROUP_TIMEOUT_SORT_MS;
     out[uid] = {
       ms: falseStart ? null : timedOut ? null : msRaw,
       falseStart,
-      timedOut: timedOut || (!falseStart && msRaw == null),
+      timedOut: timedOut || (!falseStart && msRaw == null && gameId !== 'geoguess'),
     };
   }
   return out;
+}
+
+/**
+ * Freeze- und Dust-Dauer nach Spiel (Geo Guess braucht längere Reveal-Phase).
+ * @param {string} gameId
+ */
+export function groupRoundTransitionMs(gameId) {
+  if (gameId === 'geoguess') {
+    return { freezeMs: GROUP_GEO_ROUND_FREEZE_MS, dustMs: GROUP_GEO_DUST_MS };
+  }
+  return { freezeMs: GROUP_ROUND_FREEZE_MS, dustMs: GROUP_DUST_MS };
 }
 
 /**
@@ -106,6 +138,26 @@ export function fastestUserIdFromResults(results) {
     const ms = Number(r.ms);
     if (ms < bestMs) {
       bestMs = ms;
+      bestId = String(r.user_id);
+    }
+  }
+  return bestId;
+}
+
+/**
+ * Kleinste Distanz in einer aufgelösten Geo-Gruppenrunde.
+ * @param {Array<Record<string, unknown>>} results
+ * @returns {string | null}
+ */
+export function bestGeoUserIdFromResults(results) {
+  let bestId = null;
+  let bestKm = Infinity;
+  for (const r of results || []) {
+    if (r.timeout === true || r.dist_km == null) continue;
+    const km = Number(r.dist_km);
+    if (!Number.isFinite(km) || km >= 1e8) continue;
+    if (km < bestKm) {
+      bestKm = km;
       bestId = String(r.user_id);
     }
   }
@@ -208,6 +260,7 @@ export function buildGroupSpielRenderKey(view) {
     view.leaveSheetOpen ? 1 : 0,
     view.canTap ? 1 : 0,
     view.showOwnBallResult ? 1 : 0,
+    view.gameId ?? '',
   ].join('§');
 }
 
@@ -225,8 +278,9 @@ export function countLmsRemaining(players, activeIds, mode) {
 }
 
 /** @param {number} signalAtPerf @param {number} nowPerf */
-export function shouldScheduleRoundTimeout(roundStartedServerMs, nowServerMs) {
-  return nowServerMs - roundStartedServerMs >= GROUP_ROUND_TIMEOUT_MS;
+export function shouldScheduleRoundTimeout(roundStartedServerMs, nowServerMs, gameId = 'reaktion') {
+  const ms = gameId === 'geoguess' ? GEO_GROUP_TIMEOUT_MS : GROUP_ROUND_TIMEOUT_MS;
+  return nowServerMs - roundStartedServerMs >= ms;
 }
 
 /**

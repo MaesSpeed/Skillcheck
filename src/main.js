@@ -217,6 +217,8 @@ const state = {
   liveEntryMode: 'duel',
   groupRoom: null,
   groupModePref: 'points',
+  groupGamePref: 'reaktion',
+  groupStufePref: 'mittel',
   groupJoinCode: '',
   groupJoinError: '',
   groupLobbyError: '',

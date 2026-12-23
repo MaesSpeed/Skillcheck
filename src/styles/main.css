@@ -6534,6 +6534,150 @@ html.no-anim .board-frame {
   flex-shrink: 0;
   min-height: 120px;
 }
+.group-geo-screen {
+  padding: 0;
+  overflow: hidden;
+}
+.group-geo-screen .group-geo-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+.group-geo-screen .group-geo-canvas-host {
+  position: absolute;
+  inset: 0;
+}
+.group-geo-screen .group-geo-canvas-host .geo-canvas {
+  display: block;
+}
+.group-geo-screen .group-geo-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.group-geo-screen .group-geo-loading[hidden] {
+  display: none;
+}
+.group-geo-chrome {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.group-geo-chrome .live-spiel-close {
+  pointer-events: auto;
+}
+.group-geo-screen .group-geo-hud--top {
+  padding-top: calc(86px + var(--safe-top));
+}
+.group-geo-screen .geo-timer[hidden] {
+  display: none;
+}
+.group-geo-screen .group-geo-hud--bottom {
+  padding-bottom: calc(12px + var(--safe-bottom));
+}
+.group-geo-screen .group-geo-target {
+  margin-top: 4px;
+  text-align: center;
+  transition: opacity 0.45s ease, transform 0.45s ease;
+}
+.group-geo-screen .group-geo-target--faded {
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+}
+.group-geo-screen[data-phase='reveal'] .group-geo-hud--top::before,
+.group-geo-screen[data-phase='guess'] .group-geo-hud--bottom::before {
+  opacity: 0.85;
+}
+.group-top-bar--geo {
+  padding: 4px 12px 0;
+  pointer-events: none;
+}
+.group-geo-screen .group-spiel-head {
+  pointer-events: none;
+}
+.group-geo-action {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  min-height: 48px;
+  align-items: center;
+}
+.group-geo-action .group-geo-confirm {
+  pointer-events: auto;
+}
+.group-geo-wait,
+.group-geo-spectator {
+  margin: 0;
+  font-size: 0.82rem;
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text-muted);
+}
+.group-geo-spectator {
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+}
+.group-geo-countdown {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.group-geo-countdown[hidden] {
+  display: none;
+}
+.group-geo-rank {
+  width: min(100%, 360px);
+  margin: 0 auto;
+  padding: 10px 12px;
+  list-style: none;
+  border-radius: 12px;
+  background: rgba(5, 10, 18, 0.88);
+  font-size: 0.74rem;
+  max-height: min(28vh, 200px);
+  overflow-y: auto;
+  text-align: left;
+}
+.group-geo-rank[hidden] {
+  display: none;
+}
+.group-geo-rank__row {
+  padding: 3px 0;
+}
+.group-geo-meta {
+  margin: 2px 0 0;
+  font-size: 0.62rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  text-align: center;
+}
+.group-lobby-setup-hint {
+  margin: 0 0 10px;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+.group-game-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.group-player-results--geo {
+  flex-shrink: 0;
+}
 .group-live-spiel-screen .group-spiel-center .live-spiel-signal {
   width: min(46vw, 168px);
 }

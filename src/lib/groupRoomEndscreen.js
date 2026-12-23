@@ -5,6 +5,8 @@ import {
 } from './groupRoomRules.js';
 import { groupPlayerColorHex, sortGroupPlayers } from './groupRoomDisplay.js';
 import { formatEndscreenStatMs } from './liveDuellEndscreen.js';
+import { geoGroupDistanceStats, geoGroupResultLabel } from '../games/geoGroup.js';
+import { formatDistanceKm } from '../games/geoMath.js';
 
 /**
  * @param {number | null | undefined} roundNo
@@ -34,12 +36,16 @@ export function buildGroupEndscreenView(stateJson, myUserId, opts = {}) {
     /** @type {Array<Record<string, unknown>>} */ (stateJson.players || []),
   ).filter((p) => !p.left_at);
   const history = /** @type {Array<Record<string, unknown>>} */ (room.rounds_history || []);
-  const stats = computeReactionStats(players, history);
+  const isGeo = room.game_id === 'geoguess';
+  const geoStats = isGeo ? geoGroupDistanceStats(players, history) : null;
+  const stats = isGeo ? {} : computeReactionStats(players, history);
   const podium = sortPodium(players, history, mode);
   const winnerId = room.winner_id != null ? String(room.winner_id) : null;
   const winner = podium.find((p) => String(p.user_id) === winnerId) ?? podium[0] ?? null;
 
-  const myStats = stats[myUserId] ?? { avgMs: null, bestMs: null };
+  const myStats = isGeo
+    ? geoStats?.[myUserId] ?? { best: null, average: null }
+    : stats[myUserId] ?? { avgMs: null, bestMs: null };
   const roundCount =
     mode === 'points' ? Number(room.total_rounds) || GROUP_POINTS_ROUNDS : history.length;
 
@@ -52,7 +58,7 @@ export function buildGroupEndscreenView(stateJson, myUserId, opts = {}) {
   const selectedRoundNo = opts.selectedRoundNo ?? null;
   const selectedRound =
     selectedRoundNo != null
-      ? buildGroupRoundDetail(selectedRoundNo, history, players, mode)
+      ? buildGroupRoundDetail(selectedRoundNo, history, players, mode, room.game_id)
       : null;
 
   const title =
@@ -79,9 +85,18 @@ export function buildGroupEndscreenView(stateJson, myUserId, opts = {}) {
     players,
     history,
     stats: {
-      fastest: formatEndscreenStatMs(myStats.bestMs),
-      average: formatEndscreenStatMs(myStats.avgMs),
+      fastest: isGeo
+        ? myStats.best != null
+          ? formatDistanceKm(myStats.best)
+          : '– km'
+        : formatEndscreenStatMs(myStats.bestMs),
+      average: isGeo
+        ? myStats.average != null
+          ? formatDistanceKm(myStats.average)
+          : '– km'
+        : formatEndscreenStatMs(myStats.avgMs),
     },
+    isGeo,
     bubbles,
     selectedRoundNo,
     selectedRound,
@@ -122,7 +137,7 @@ export function toggleGroupEndscreenRound(selectedRoundNo, tappedNo) {
  * @param {Array<Record<string, unknown>>} players
  * @param {'points' | 'lms'} mode
  */
-export function buildGroupRoundDetail(roundNo, history, players, mode) {
+export function buildGroupRoundDetail(roundNo, history, players, mode, gameId = 'reaktion') {
   const entry = history.find((h) => Number(h.round) === roundNo);
   if (!entry) return null;
   const byId = new Map(players.map((p) => [String(p.user_id), p]));
@@ -133,10 +148,16 @@ export function buildGroupRoundDetail(roundNo, history, players, mode) {
       const p = byId.get(uid);
       const name = String(p?.display_name || 'Spieler').trim() || 'Spieler';
       const falseStart = r.false_start === true;
-      const msVal =
+      let msVal =
         !falseStart && r.ms != null && Number(r.ms) < 9999 ? Math.round(Number(r.ms)) : null;
-      const msLabel =
+      let msLabel =
         falseStart ? 'zu früh' : msVal != null ? `${msVal} ms` : '– ms';
+      if (gameId === 'geoguess') {
+        msVal =
+          r.dist_km != null && r.timeout !== true ? Math.round(Number(r.dist_km) * 10) / 10 : null;
+        msLabel =
+          r.timeout === true || r.dist_km == null ? 'Kein Tipp' : geoGroupResultLabel(msVal);
+      }
       const pointsAwarded =
         mode === 'points' && r.points_awarded != null ? Number(r.points_awarded) : null;
       const pts = pointsAwarded != null ? `+${pointsAwarded}` : null;

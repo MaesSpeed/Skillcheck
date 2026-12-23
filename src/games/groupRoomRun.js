@@ -12,12 +12,13 @@ import {
 import {
   GROUP_COUNTDOWN_TOTAL_MS,
   GROUP_DUST_MS,
-  GROUP_ROUND_FREEZE_MS,
+  groupRoundTransitionMs,
   buildGroupSpielRenderKey,
   computeGroupSignalAtServerMs,
   computeServerOffsetMs,
   countLmsRemaining,
   createGroupGameViewModel,
+  bestGeoUserIdFromResults,
   fastestUserIdFromResults,
   formatGroupResultLabel,
   formatLmsStatusPill,
@@ -34,8 +35,10 @@ import {
 } from '../lib/groupRoomGame.js';
 import { groupPlayerColorHex } from '../lib/groupRoomDisplay.js';
 import { leaveScrimCloseAllowed } from './liveDuellRun.js';
-import { renderGroupLiveErgebnis, renderGroupLiveSpiel } from '../ui/groupGameScreen.js';
+import { renderGroupLiveErgebnis, renderGroupLiveGeoSpiel, renderGroupLiveSpiel } from '../ui/groupGameScreen.js';
 import { attachSwipeDismiss } from '../ui/attachSwipeDismiss.js';
+import { createGeoGroupController } from './geoGroupRun.js';
+import { geoGroupPayload, geoGroupResultRow } from './geoGroup.js';
 
 const LEAVE_SHEET_GUARD_MS = 300;
 
@@ -59,6 +62,11 @@ export function createGroupRoomRun(ctx) {
   const perfNow = ctx.perfNow ?? (() => performance.now());
   const setTimeoutImpl = ctx.setTimeout ?? setTimeout;
   const clearTimeoutImpl = ctx.clearTimeout ?? clearTimeout;
+  const geoCtrl = createGeoGroupController({
+    now,
+    setTimeout: setTimeoutImpl,
+    clearTimeout: clearTimeoutImpl,
+  });
 
   /** @type {ReturnType<typeof setInterval> | null} */
   let tickTimer = null;
@@ -96,6 +104,7 @@ export function createGroupRoomRun(ctx) {
       run._timeouts.forEach(clearTimeoutImpl);
       run._timeouts = [];
     }
+    geoCtrl.cleanup();
     setRun(null);
     rematchBusy = false;
   }
@@ -136,13 +145,18 @@ export function createGroupRoomRun(ctx) {
     return !run.ownSubmitted;
   }
 
+  function roomGameId(json) {
+    return json?.room?.game_id === 'geoguess' ? 'geoguess' : 'reaktion';
+  }
+
   function rebuildViewFromJson(run, json) {
     const room = json?.room || {};
+    const gameId = roomGameId(json);
     const mode = room.mode === 'lms' ? 'lms' : 'points';
     const rs = room.round_state || {};
     const roundNo = Number(rs.round_number) || Number(room.current_round) || 1;
     const players = (json?.players || []).filter((p) => !p.left_at);
-    const submissions = parseGroupRoundSubmissions(rs.submissions);
+    const submissions = parseGroupRoundSubmissions(rs.submissions, gameId);
     const activeIds = (rs.active_player_ids || []).map(String);
     const hideOthers = antiSpoilerHides(run, json);
 
@@ -176,9 +190,14 @@ export function createGroupRoomRun(ctx) {
     }
 
     const fastestId =
-      freezeResults != null ? fastestUserIdFromResults(freezeResults) : null;
+      freezeResults != null
+        ? gameId === 'geoguess'
+          ? bestGeoUserIdFromResults(freezeResults)
+          : fastestUserIdFromResults(freezeResults)
+        : null;
 
-    const bottomPlayers = bottomSource.map((p) => {
+    const geoHideBottom = gameId === 'geoguess';
+    const bottomPlayers = (geoHideBottom ? [] : bottomSource).map((p) => {
       const uid = String(p.user_id);
       const name = String(p.display_name || 'Spieler').trim() || 'Spieler';
       const color = groupPlayerColorHex(p.color_index);
@@ -189,11 +208,21 @@ export function createGroupRoomRun(ctx) {
       if (freezeResults) {
         const fr = freezeResults.find((r) => String(r.user_id) === uid);
         if (fr) {
-          sub = {
-            ms: fr.ms != null ? Number(fr.ms) : null,
-            falseStart: Boolean(fr.false_start),
-            timedOut: fr.ms == null && !fr.false_start,
-          };
+          if (gameId === 'geoguess') {
+            const row = geoGroupResultRow(fr);
+            sub = {
+              ms: null,
+              falseStart: false,
+              timedOut: row.timeout,
+              distKm: row.distKm,
+            };
+          } else {
+            sub = {
+              ms: fr.ms != null ? Number(fr.ms) : null,
+              falseStart: Boolean(fr.false_start),
+              timedOut: fr.ms == null && !fr.false_start,
+            };
+          }
           if (mode === 'points' && fr.points_awarded != null) {
             pointBadge = `+${Number(fr.points_awarded)}`;
           }
@@ -206,7 +235,10 @@ export function createGroupRoomRun(ctx) {
               else dust = 'v2';
             }
           }
-          if (uid === fastestId && !sub.falseStart && sub.ms != null) crown = true;
+          if (uid === fastestId) {
+            if (gameId === 'geoguess' && sub.distKm != null) crown = true;
+            else if (!sub.falseStart && sub.ms != null) crown = true;
+          }
         }
       } else if (mode === 'points' && run.view.phase === 'freeze' && run.pointBadges?.[uid]) {
         pointBadge = run.pointBadges[uid];
@@ -217,7 +249,7 @@ export function createGroupRoomRun(ctx) {
         userId: uid,
         name,
         color,
-        label: formatGroupResultLabel(sub, { hidden }),
+        label: formatGroupResultLabel(sub, { hidden, gameId }),
         hidden,
         crown,
         dust,
@@ -258,12 +290,15 @@ export function createGroupRoomRun(ctx) {
     run.view.bottomPlayers = bottomPlayers;
     run.view.myUserId = myUserId();
     run.view.canTap =
+      gameId !== 'geoguess' &&
       isActiveThisRound(run, json) &&
       !run.view.leaveSheetOpen &&
       run.view.phase !== 'freeze' &&
       run.view.phase !== 'dust' &&
       run.view.phase !== 'countdown' &&
       !run.ownSubmitted;
+    run.view.gameId = gameId;
+    run.view.geoMeta = gameId === 'geoguess' ? geoCtrl.metaLine(run) : '';
   }
 
   function ingestStateJson(json) {
@@ -271,11 +306,25 @@ export function createGroupRoomRun(ctx) {
     if (!run || !json?.room) return;
 
     ctx.state.groupRoom.stateJson = json;
+    if (geoCtrl.isGeo(json) && json.my_submission?.lat != null && json.my_submission?.lon != null) {
+      geoCtrl.ensureGeoState(run, json);
+      run.geo.pin = [Number(json.my_submission.lon), Number(json.my_submission.lat)];
+      run.ownSubmitted = true;
+      run.geo.submitted = true;
+    }
     const room = json.room;
     const rs = room.round_state || {};
     const roundNo = Number(rs.round_number) || 1;
     const history = /** @type {Array<Record<string, unknown>>} */ (room.rounds_history || []);
     const pendingFreeze = findPendingFreezeHistoryEntry(history, run.lastFreezeRound);
+
+    if (geoCtrl.isGeo(json)) {
+      const lastHist = history[history.length - 1];
+      const revRound = lastHist ? Number(lastHist.round) : 0;
+      if (lastHist && run.geo?.revealHistoryRound !== revRound) {
+        geoCtrl.beginReveal(run, json, lastHist);
+      }
+    }
 
     if (pendingFreeze && !run.freezeScheduled && !run.resolvingRound) {
       beginFreezeFromResolved(pendingFreeze, json);
@@ -300,6 +349,7 @@ export function createGroupRoomRun(ctx) {
 
   function syncRoundTiming(run, json) {
     const rs = json.room.round_state || {};
+    const gameId = roomGameId(json);
     const timingRound = Number(rs.round_number) || run.roundNo || 1;
     if (run.scheduledTimeoutRound !== timingRound) {
       run.timeoutScheduled = false;
@@ -309,15 +359,22 @@ export function createGroupRoomRun(ctx) {
     const delay = Number(rs.signal_delay_ms) || 0;
     if (startedMs == null || !Number.isFinite(startedMs)) return;
     run.roundStartedAtMs = startedMs;
-    run.signalAtServerMs = computeGroupSignalAtServerMs(
-      startedMs,
-      delay,
-      !run.gameCountdownDone && run.roundNo <= 1 && run.view.phase !== 'ended',
-    );
+    if (gameId === 'geoguess') {
+      geoCtrl.ensureGeoState(run, json);
+      geoCtrl.syncGuessTiming(run, json);
+      run.signalAtServerMs = null;
+    } else {
+      run.signalAtServerMs = computeGroupSignalAtServerMs(
+        startedMs,
+        delay,
+        !run.gameCountdownDone && run.roundNo <= 1 && run.view.phase !== 'ended',
+      );
+    }
     if (!run.timeoutScheduled) {
       run.timeoutScheduled = true;
       const serverNow = toServerMs(now(), run.offsetMs);
-      const wait = Math.max(0, startedMs + 12_000 - serverNow);
+      const timeoutMs = gameId === 'geoguess' ? geoCtrl.GEO_GROUP_TIMEOUT_MS : 12_000;
+      const wait = Math.max(0, startedMs + timeoutMs - serverNow);
       schedule(run, () => void tryAdvanceTimeout(), run._testFast ? 5 : wait);
     }
   }
@@ -332,7 +389,8 @@ export function createGroupRoomRun(ctx) {
     const roundNo = Number(rs.round_number) || run.roundNo;
     const startedMs = run.roundStartedAtMs;
     const serverNow = toServerMs(now(), run.offsetMs);
-    if (startedMs == null || !shouldScheduleRoundTimeout(startedMs, serverNow)) return;
+    const gameId = roomGameId(json);
+    if (startedMs == null || !shouldScheduleRoundTimeout(startedMs, serverNow, gameId)) return;
     try {
       run.resolvingRound = true;
       const next = await advanceGroupRoundTimeout(roomId, roundNo);
@@ -363,9 +421,10 @@ export function createGroupRoomRun(ctx) {
       }
     }
 
+    const { freezeMs, dustMs } = groupRoundTransitionMs(roomGameId(json));
     const serverMs = toServerMs(now(), run.offsetMs);
-    run.freezeUntilServerMs = serverMs + GROUP_ROUND_FREEZE_MS;
-    run.dustUntilServerMs = run.freezeUntilServerMs + GROUP_DUST_MS;
+    run.freezeUntilServerMs = serverMs + freezeMs;
+    run.dustUntilServerMs = run.freezeUntilServerMs + dustMs;
 
     run.view.phase = 'freeze';
     run.view.centerMode = 'wait';
@@ -384,7 +443,7 @@ export function createGroupRoomRun(ctx) {
         rebuildViewFromJson(run, json);
         requestRender(run);
       },
-      run._testFast ? 1 : GROUP_ROUND_FREEZE_MS,
+      run._testFast ? 1 : freezeMs,
     );
   }
 
@@ -425,6 +484,7 @@ export function createGroupRoomRun(ctx) {
         const rs = json.room.round_state || {};
         r.roundNo = Number(rs.round_number) || r.roundNo + 1;
         r.resolvingRound = false;
+        if (geoCtrl.isGeo(json)) geoCtrl.onRoundAdvanced(r, json);
         syncRoundTiming(r, json);
         rebuildViewFromJson(r, json);
         requestRender(r);
@@ -466,6 +526,7 @@ export function createGroupRoomRun(ctx) {
     const localMs = now();
     const serverMs = toServerMs(localMs, run.offsetMs);
     const json = ctx.state.groupRoom?.stateJson;
+    const gameId = roomGameId(json);
 
     if (run.freezeUntilServerMs != null && serverMs < run.freezeUntilServerMs) {
       run.view.phase = 'freeze';
@@ -476,7 +537,12 @@ export function createGroupRoomRun(ctx) {
       run.freezeUntilServerMs = null;
       advanceAfterDust();
       return;
-    } else if (!run.gameCountdownDone && run.roundNo === 1 && run.countdownStartedAtServerMs != null) {
+    } else if (
+      !run.gameCountdownDone &&
+      run.roundNo === 1 &&
+      run.countdownStartedAtServerMs != null &&
+      (gameId !== 'geoguess' || !run.geo?.globeReady)
+    ) {
       const cdElapsed = serverMs - run.countdownStartedAtServerMs;
       if (!groupCountdownFinished(cdElapsed)) {
         run.view.phase = 'countdown';
@@ -485,7 +551,7 @@ export function createGroupRoomRun(ctx) {
       } else {
         run.gameCountdownDone = true;
         run.view.countdownLabel = null;
-        if (serverMs < (run.signalAtServerMs ?? Infinity)) {
+        if (gameId !== 'geoguess' && serverMs < (run.signalAtServerMs ?? Infinity)) {
           run.view.phase = 'wait';
           run.view.centerMode = 'wait';
           run.view.signalActive = false;
@@ -493,7 +559,22 @@ export function createGroupRoomRun(ctx) {
       }
     }
 
-    if (
+    if (gameId === 'geoguess' && run.view.phase !== 'freeze' && run.view.phase !== 'dust') {
+      geoCtrl.ensureGeoState(run, json);
+      if (run.roundNo === 1 && !run.gameCountdownDone && run.countdownStartedAtServerMs != null) {
+        const cdElapsed = serverMs - run.countdownStartedAtServerMs;
+        if (!groupCountdownFinished(cdElapsed)) {
+          run.view.phase = 'countdown';
+          if (run.geo) run.geo.geoPhase = 'countdown';
+        } else {
+          run.gameCountdownDone = true;
+        }
+      } else {
+        run.view.phase = 'geo';
+        run.view.centerMode = 'geo';
+      }
+      geoCtrl.tickGeo(run, json, geoCtx);
+    } else if (
       run.gameCountdownDone &&
       run.signalAtServerMs != null &&
       run.view.phase !== 'freeze' &&
@@ -519,13 +600,40 @@ export function createGroupRoomRun(ctx) {
       }
     }
 
-    if (run.ownSubmitted && run.ownResultLabel && run.view.phase !== 'countdown') {
+    if (
+      gameId !== 'geoguess' &&
+      run.ownSubmitted &&
+      run.ownResultLabel &&
+      run.view.phase !== 'countdown'
+    ) {
       run.view.showOwnBallResult = true;
       run.view.centerBallText = run.ownResultLabel;
     }
 
     rebuildViewFromJson(run, json);
+    if (gameId === 'geoguess') geoCtrl.syncGeoDom(run, json);
     requestRender(run);
+  }
+
+  async function submitGeo(run, payload) {
+    const roomId = ctx.state.groupRoom?.roomId;
+    if (!run || !roomId || run.ownSubmitted) throw new Error('skip');
+    const json = await submitGroupRoundResult(roomId, run.roundNo, payload ? { payload } : { timeout: true });
+    run.ownSubmitted = true;
+    if (run.geo) {
+      run.geo.submitted = true;
+      if (payload) {
+        const target = geoCtrl.place(run, run.roundNo)?.coord;
+        const distKm = target ? geoGroupPayload(run.geo.pin, target).dist_km : null;
+        run.ownResultLabel = formatGroupResultLabel(
+          { distKm, timedOut: false, falseStart: false, ms: null },
+          { gameId: 'geoguess' },
+        );
+      } else {
+        run.ownResultLabel = 'Kein Tipp';
+      }
+    }
+    return json;
   }
 
   async function submitOwn({ falseStart, ms }) {
@@ -602,7 +710,12 @@ export function createGroupRoomRun(ctx) {
       _testFast: false,
     };
 
-    run.view.phase = 'countdown';
+    if (roomGameId(json) === 'geoguess') {
+      geoCtrl.ensureGeoState(run, json);
+      run.view.phase = 'geo';
+    } else {
+      run.view.phase = 'countdown';
+    }
     setRun(run);
     syncRoundTiming(run, json);
     rebuildViewFromJson(run, json);
@@ -619,6 +732,7 @@ export function createGroupRoomRun(ctx) {
   function renderPlay() {
     const run = getRun();
     if (!run) return renderGroupLiveSpiel(createGroupGameViewModel());
+    if (run.view.gameId === 'geoguess') return renderGroupLiveGeoSpiel(run.view);
     return renderGroupLiveSpiel(run.view);
   }
 
@@ -713,6 +827,8 @@ export function createGroupRoomRun(ctx) {
         code: String(json.room.code || ''),
         codeExpiresAt: json.room.expires_at != null ? String(json.room.expires_at) : null,
         mode: json.room.mode === 'lms' ? 'lms' : 'points',
+        gameId: json.room.game_id === 'geoguess' ? 'geoguess' : 'reaktion',
+        stufe: json.room.stufe === 'leicht' || json.room.stufe === 'schwer' ? String(json.room.stufe) : 'mittel',
         status: String(json.room.status || 'lobby'),
         hostId: String(json.room.host_id || ''),
         stateJson: json,
@@ -737,6 +853,8 @@ export function createGroupRoomRun(ctx) {
   }
 
   function bind(root) {
+    const run = getRun();
+    if (run?.view.gameId === 'geoguess') geoCtrl.bind(root, run, geoCtx);
     const leaveSheet = root.querySelector('[data-testid="group-leave-sheet"]');
     if (leaveSheet) {
       attachSwipeDismiss(leaveSheet, () => closeLeaveSheet(), {
@@ -759,6 +877,22 @@ export function createGroupRoomRun(ctx) {
       });
     });
   }
+
+  const geoCtx = {
+    isActiveThisRound,
+    isSpectator,
+    myUserId,
+    submitGeo,
+    ingestStateJson,
+    requestRender,
+    render: ctx.render,
+    getStateJson: () => ctx.state.groupRoom?.stateJson,
+    get stateJson() {
+      return ctx.state.groupRoom?.stateJson;
+    },
+    showToast: (e) => ctx.showAppToast(mapGroupRoomRpcError(e), 'bottom'),
+  };
+  geoCtrl.setCtxHelpers(geoCtx);
 
   return {
     start,

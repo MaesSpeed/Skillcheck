@@ -51,6 +51,10 @@ export function mapGroupRoomRpcError(e) {
     'Timeout noch nicht erreicht',
     'Spiel ist noch nicht beendet',
     'Name muss 1–12 Zeichen haben',
+    'Ungültiges Spiel',
+    'Ungültige Stufe',
+    'Nur der Gastgeber kann das Spiel ändern',
+    'Ungültiger Tipp',
   ];
   if (known.some((k) => msg.includes(k))) return msg;
 
@@ -137,8 +141,17 @@ export function createGroupRoomClient(sb, opts = {}) {
     return sb.rpc(name, params);
   }
 
-  async function createGroupRoom({ mode = 'points', displayName = null } = {}) {
-    const params = { p_mode: mode === 'lms' ? 'lms' : 'points' };
+  async function createGroupRoom({
+    mode = 'points',
+    displayName = null,
+    gameId = 'reaktion',
+    stufe = 'mittel',
+  } = {}) {
+    const params = {
+      p_mode: mode === 'lms' ? 'lms' : 'points',
+      p_game_id: gameId === 'geoguess' ? 'geoguess' : 'reaktion',
+      p_stufe: stufe === 'leicht' || stufe === 'schwer' ? stufe : 'mittel',
+    };
     if (displayName != null) params.p_display_name = displayName;
     return rpcCall('create_group_room', params);
   }
@@ -157,6 +170,14 @@ export function createGroupRoomClient(sb, opts = {}) {
     });
   }
 
+  async function setGroupRoomGame(roomId, gameId, stufe = 'mittel') {
+    return rpcCall('set_group_room_game', {
+      p_room_id: roomId,
+      p_game_id: gameId === 'geoguess' ? 'geoguess' : 'reaktion',
+      p_stufe: stufe === 'leicht' || stufe === 'schwer' ? stufe : 'mittel',
+    });
+  }
+
   async function leaveGroupRoom(roomId) {
     return rpcCall('leave_group_room', { p_room_id: roomId });
   }
@@ -165,13 +186,19 @@ export function createGroupRoomClient(sb, opts = {}) {
     return rpcCall('start_group_room', { p_room_id: roomId });
   }
 
-  async function submitGroupRoundResult(roomId, roundNo, { ms = null, falseStart = false } = {}) {
+  async function submitGroupRoundResult(
+    roomId,
+    roundNo,
+    { ms = null, falseStart = false, payload = null, timeout = false } = {},
+  ) {
     const params = {
       p_room_id: roomId,
       p_round: roundNo,
       p_false_start: !!falseStart,
     };
-    if (!falseStart && ms != null) params.p_ms = ms;
+    if (payload != null) params.p_payload = payload;
+    else if (timeout) params.p_payload = { timeout: true };
+    else if (!falseStart && ms != null) params.p_ms = ms;
     return rpcCall('submit_group_round_result', params);
   }
 
@@ -182,8 +209,11 @@ export function createGroupRoomClient(sb, opts = {}) {
     });
   }
 
-  async function rematchGroupRoom(roomId) {
-    return rpcCall('rematch_group_room', { p_room_id: roomId });
+  async function rematchGroupRoom(roomId, { gameId = null, stufe = null } = {}) {
+    const params = { p_room_id: roomId };
+    if (gameId != null) params.p_game_id = gameId === 'geoguess' ? 'geoguess' : 'reaktion';
+    if (stufe != null) params.p_stufe = stufe;
+    return rpcCall('rematch_group_room', params);
   }
 
   async function getGroupRoomState(roomId) {
@@ -485,6 +515,7 @@ export function createGroupRoomClient(sb, opts = {}) {
     createGroupRoom,
     joinGroupRoom,
     setGroupRoomMode,
+    setGroupRoomGame,
     leaveGroupRoom,
     startGroupRoom,
     submitGroupRoundResult,
@@ -502,6 +533,7 @@ export const {
   createGroupRoom,
   joinGroupRoom,
   setGroupRoomMode,
+  setGroupRoomGame,
   leaveGroupRoom,
   startGroupRoom,
   submitGroupRoundResult,
