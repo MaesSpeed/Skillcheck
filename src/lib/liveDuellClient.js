@@ -8,8 +8,8 @@ import {
   SUPABASE_PUBLISHABLE_KEY,
 } from './supabaseClient.js';
 import { rpcListRows } from './rpcList.js';
-import { LIVE_DISCONNECT_GRACE_MS } from './liveDuellRules.js';
-import { normalizeGame, normalizeStufe } from '../games/remoteGames.js';
+import { LIVE_DISCONNECT_GRACE_MS, normalizeLiveGame } from './liveDuellRules.js';
+import { normalizeStufe } from '../games/remoteGames.js';
 
 const REALTIME_HEARTBEAT_MS = 25_000;
 const REALTIME_TOKEN_REFRESH_MS = 30 * 60 * 1000;
@@ -41,6 +41,7 @@ export function mapLiveDuellRpcError(e) {
     'Duell ist nicht aktiv',
     'Ungültiges Ergebnis',
     'Ungültige Rundenzeit',
+    'Ungültiger Tipp',
     'Falsche Runde',
     'Runde bereits abgegeben',
     'Gegner ist noch verbunden',
@@ -66,16 +67,19 @@ export function prepareLiveRoundForDisplay(round, mySide) {
   const ownKey = `${own}_outcome`;
   const oppOutcomeKey = `${opp}_outcome`;
   const oppMsKey = `${opp}_ms`;
+  const oppPayloadKey = `${opp}_payload`;
   const ownSubmitted = round[ownKey] != null;
   const resolved = round.resolved_at != null;
   const opponentRevealed = resolved || ownSubmitted;
 
-  return {
+  const out = {
     ...round,
     opponentRevealed,
     [oppOutcomeKey]: opponentRevealed ? round[oppOutcomeKey] ?? null : null,
     [oppMsKey]: opponentRevealed ? round[oppMsKey] ?? null : null,
   };
+  if (oppPayloadKey in round) out[oppPayloadKey] = opponentRevealed ? round[oppPayloadKey] ?? null : null;
+  return out;
 }
 
 /** Zustandshilfe für die 15-Sekunden-Regel bei Gegner-Disconnect (ohne UI). */
@@ -157,7 +161,7 @@ export function createLiveDuellClient(sb, opts = {}) {
 
   async function createLiveDuel({ game = 'signal', stufe = 'mittel' } = {}) {
     return rpcCall('create_live_duel', {
-      p_game: normalizeGame(game),
+      p_game: normalizeLiveGame(game),
       p_stufe: normalizeStufe(stufe),
     });
   }
@@ -170,7 +174,7 @@ export function createLiveDuellClient(sb, opts = {}) {
   async function challengeLiveOpponent(opponentId, { game = 'signal', stufe = 'mittel' } = {}) {
     return rpcCall('challenge_live_opponent', {
       p_opponent_id: opponentId,
-      p_game: normalizeGame(game),
+      p_game: normalizeLiveGame(game),
       p_stufe: normalizeStufe(stufe),
     });
   }
@@ -179,9 +183,11 @@ export function createLiveDuellClient(sb, opts = {}) {
     return rpcCall('respond_live_invite', { p_duel_id: duelId, p_accept: !!accept });
   }
 
-  async function submitLiveRound(duelId, roundNo, outcome, ms = null) {
+  /** `payload` nur bei Geo Guess: `{ lat, lon, dist_km }` statt `ms`. */
+  async function submitLiveRound(duelId, roundNo, outcome, ms = null, payload = null) {
     const params = { p_duel_id: duelId, p_round_no: roundNo, p_outcome: outcome };
-    if (outcome === 'valid') params.p_ms = ms;
+    if (payload != null) params.p_payload = payload;
+    else if (outcome === 'valid') params.p_ms = ms;
     return rpcCall('submit_live_round', params);
   }
 

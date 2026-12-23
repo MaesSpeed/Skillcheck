@@ -5,6 +5,13 @@
  */
 
 export const LIVE_DUEL_ROUNDS = 5;
+/** Im 1v1-Live-Duell spielbare Spiele (Spalte `live_duels.game`). */
+export const LIVE_GAMES = ['signal', 'geoguess'];
+
+export function normalizeLiveGame(raw) {
+  const g = String(raw ?? '').toLowerCase();
+  return LIVE_GAMES.includes(g) ? g : 'signal';
+}
 /** Best-of-5: 3 Punkte zum Sieg (wie lokales Duell `winsNeeded`). */
 export const LIVE_WINS_NEEDED = Math.floor(LIVE_DUEL_ROUNDS / 2) + 1;
 
