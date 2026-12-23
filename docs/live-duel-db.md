@@ -55,6 +55,20 @@ Gilt für das 1v1-Live-Duell (`game = 'geoguess'`) und die Gruppen-Räume (`game
 - **Runde:** kleinere Distanz gewinnt. Timeout verliert gegen jeden Pin. Beide Timeout oder gleiche km → kein Punkt. Ø-Reaktionszeit zählt nur Signal-Runden.
 - **Gruppe:** `group_rooms.seed`, `stufe` (`leicht`/`mittel`/`schwer`). `create_group_room(p_mode, p_display_name, p_game_id default 'reaktion', p_stufe default 'mittel')`, `set_group_room_game(p_room_id, p_game_id, p_stufe)` (Gastgeber, Lobby), `rematch_group_room(p_room_id, p_game_id default null, p_stufe default null)` (ohne Angabe: Spiel und Stufe des alten Raums), `submit_group_round_result(..., p_payload jsonb default null)`. Pins liegen bis zur Auflösung verdeckt in `group_round_pins` (für Clients gesperrt); `round_state.submissions` zeigt nur `{ submitted: true }`, `get_group_room_state` liefert den eigenen Pin als `my_submission`. Wertung: Punkte `max(0, n − Rang)` nach Distanz, LMS wirft die größte Distanz (Timeout zuerst) raus. Timeout 30 s (Reaktion 12 s) ab `round_state.started_at`, das bei Geo auf das Ende des Countdowns zeigt.
 
+## Codes, Wertung, Verlassen (Migration `20261224120000_live_fairness_and_codes.sql`)
+
+Abwärtskompatibel: bestehende RPCs behalten Signatur und Rückgabe, die laufende App funktioniert vor und nach dem Einspielen.
+
+- **Codes:** `create_live_duel`, `create_group_room` und `rematch_group_room` vergeben nur Codes, die weder in `live_duels`, `group_rooms` noch `duels` vorkommen.
+- **Ein Codefeld:** `join_live_code(p_code, p_display_name default null)` liefert `{ kind: 'group', state }` (Gruppen-Lobby oder Raum, in dem man schon ist), `{ kind: 'duel', duel }` (1v1 beigetreten) oder `NULL` (unbekannt, zählt einmal als Fehlversuch).
+- **Wertung Gruppe:** „Kein Tipp“ bzw. keine Reaktion gibt immer 0 Punkte. Gleichstand (Punkte-Sieger, LMS-Ausscheiden, Reihenfolge) entscheidet ein Tie-Break pro Raum und Runde statt des Sitzplatzes.
+- **Verlassen:** `leave_group_room` nimmt den Spieler aus der laufenden Runde; haben alle Übrigen abgegeben, wird sofort aufgelöst.
+- **Geo-Vorlauf:** Runde 1 startet 4 s nach `start_group_room` (Versus-Bild + Countdown).
+
+## Einspielen
+
+Nach dem Test den Inhalt von `supabase/migrations/20261224120000_live_fairness_and_codes.sql` im Supabase-Dashboard (SQL Editor) ausführen oder `supabase db push`. Die Datei ist idempotent und kann erneut laufen.
+
 ## Lokal testen
 
 ```bash
@@ -69,7 +83,10 @@ psql -d live_duel_test -f supabase/migrations/20261219180000_fix_group_rooms_rls
 psql -d live_duel_test -f supabase/migrations/20261221120000_live_duel_early_win.sql
 psql -d live_duel_test -f supabase/migrations/20261223010000_geoguess_live_and_group_duel.sql
 psql -d live_duel_test -f supabase/migrations/20261223010000_geoguess_live_and_group_duel.sql   # Idempotenz
+psql -d live_duel_test -f supabase/migrations/20261224120000_live_fairness_and_codes.sql
+psql -d live_duel_test -f supabase/migrations/20261224120000_live_fairness_and_codes.sql   # Idempotenz
 psql -d live_duel_test -f supabase/tests/remote_duel_test.sql
 psql -d live_duel_test -f supabase/tests/live_duel_test.sql
 psql -d live_duel_test -f supabase/tests/geoguess_live_group_test.sql
+psql -d live_duel_test -f supabase/tests/live_fairness_test.sql
 ```

@@ -217,7 +217,7 @@ begin
   v_state := public.set_group_room_game(v_room, 'geoguess', 'mittel');
   v_state := public.start_group_room(v_room);
   v_ts := (v_state->'room'->'round_state'->>'started_at')::timestamptz;
-  if v_ts <> now() + interval '3 seconds' or (v_state->'room'->'round_state'->>'guess_ms')::int <> 25000 then
+  if v_ts <> now() + interval '4 seconds' or (v_state->'room'->'round_state'->>'guess_ms')::int <> 25000 then
     raise exception 'Geo-Runde 1: Ratezeit ab Countdown-Ende erwartet: %', v_state->'room'->'round_state';
   end if;
 
@@ -265,7 +265,7 @@ begin
     raise exception 'Geo-Runde 2: Ratezeit nach der Auflösung erwartet: %', v_state->'room'->'round_state';
   end if;
 
-  -- Timeout: erst nach 30 s ab Beginn der Ratezeit; alle ohne Pin teilen sich den Rang
+  -- Timeout: erst nach 30 s ab Beginn der Ratezeit; alle ohne Pin bekommen 0 Punkte
   begin
     perform public.advance_group_round_timeout(v_room, 2);
     raise exception 'Timeout zu früh';
@@ -287,8 +287,9 @@ begin
   perform pg_temp.act(v_a);
   v_state := public.advance_group_round_timeout(v_room, 2);
   v_res := v_state->'room'->'rounds_history'->1->'results';
+  -- „Kein Tipp“ bekommt nie Punkte, auch nicht als geteilter Rang (Migration 20261224120000).
   if (v_res->0->>'user_id')::uuid <> v_c or (v_res->0->>'points_awarded')::int <> 2
-     or (v_res->1->>'points_awarded')::int <> 1 or (v_res->2->>'points_awarded')::int <> 1
+     or (v_res->1->>'points_awarded')::int <> 0 or (v_res->2->>'points_awarded')::int <> 0
      or (v_res->1->>'timeout')::boolean is not true then
     raise exception 'Geo-Timeout-Wertung falsch: %', v_res;
   end if;
