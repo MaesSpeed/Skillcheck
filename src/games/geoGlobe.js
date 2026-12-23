@@ -33,6 +33,7 @@ export const LABEL_SAFE_RADIUS = 0.92;
 const LOD_MAX_ZOOM = 1.6;
 const LOD_TOLERANCE_DEG = 0.2;
 const HIGHLIGHT_FADE_MS = 280;
+const BADGE_FONT = '600 11px system-ui, sans-serif';
 
 /**
  * Strichstärken-Faktor: leicht kräftiger beim mittleren Zoom, ab ~3× gedämpft,
@@ -46,6 +47,76 @@ export function strokeScaleForZoom(z) {
 /** Pins werden bei hohem Zoom etwas kleiner, damit sie präzise bleiben. */
 export function pinScaleForZoom(z) {
   return Math.max(0.8, 1 - 0.0125 * (Math.max(1, z) - 1));
+}
+
+const BADGE_GAP = 5;
+
+function boxesOverlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+function overlapArea(a, b) {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+/**
+ * Platziert Namens-Badges neben ihren Pins, ohne dass sich Badges, Pins und Hindernisse überdecken.
+ * Gierig in Eingabereihenfolge; findet sich kein freier Platz, gewinnt die Stelle mit der kleinsten Überdeckung.
+ * @param {Array<{ x: number, y: number, w: number, h: number, r?: number }>} anchors Pin-Mitte (px) und Badge-Größe
+ * @param {{ left?: number, top?: number, right: number, bottom: number }} bounds
+ * @param {Array<{ x: number, y: number, w: number, h: number }>} [obstacles]
+ * @returns {Array<{ x: number, y: number, w: number, h: number }>} Badge-Boxen (links oben)
+ */
+export function layoutPinBadges(anchors, bounds, obstacles = []) {
+  const left = bounds.left ?? 0;
+  const top = bounds.top ?? 0;
+  const pins = anchors.map((a) => {
+    const r = (a.r ?? 6) + 2;
+    return { x: a.x - r, y: a.y - r, w: r * 2, h: r * 2 };
+  });
+  const placed = [];
+  return anchors.map((a) => {
+    const r = (a.r ?? 6) + BADGE_GAP;
+    const { w, h } = a;
+    const spots = [];
+    for (const ring of [0, 1, 2]) {
+      const d = ring * (h + 3);
+      spots.push(
+        [a.x - w / 2, a.y - r - h - d],
+        [a.x - w / 2, a.y + r + d],
+        [a.x + r + d, a.y - h / 2],
+        [a.x - r - w - d, a.y - h / 2],
+        [a.x + r * 0.6 + d, a.y - r - h - d * 0.6],
+        [a.x - r * 0.6 - w - d, a.y - r - h - d * 0.6],
+        [a.x + r * 0.6 + d, a.y + r + d * 0.6],
+        [a.x - r * 0.6 - w - d, a.y + r + d * 0.6],
+      );
+    }
+    let best = null;
+    let bestCost = Infinity;
+    for (const [sx, sy] of spots) {
+      const box = {
+        x: Math.max(left, Math.min(bounds.right - w, sx)),
+        y: Math.max(top, Math.min(bounds.bottom - h, sy)),
+        w,
+        h,
+      };
+      let cost = 0;
+      for (const o of [...placed, ...pins, ...obstacles]) cost += overlapArea(box, o);
+      if (cost === 0) {
+        best = box;
+        break;
+      }
+      if (cost < bestCost) {
+        bestCost = cost;
+        best = box;
+      }
+    }
+    placed.push(best);
+    return best;
+  });
 }
 
 function polygonsOf(features) {
@@ -164,6 +235,9 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
   let targetPin = null;
   let targetPinOpts = {};
   let distanceArc = null;
+  /** Mehrspieler-Tipps: `{ id, lonLat, label, color, distKm, isSelf, isWinner }`. */
+  let guessPins = [];
+  let guessPinOpts = { alpha: 1, lineProgress: 0, showDistance: false };
   let labels = [];
   let labelBounds = null;
   let labelOpacity = 1;
@@ -422,8 +496,16 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
       reserved.push({ x: targetP[0] - h, y: targetP[1] - h, w: h * 2, h: h * 2 });
     }
 
+    const pinLayout = guessPins.length && guessPinOpts.alpha > 0 ? layoutGuessPins(ctx, ps, reserved) : null;
+    if (pinLayout) {
+      for (const g of pinLayout) {
+        reserved.push({ x: g.p[0] - g.r, y: g.p[1] - g.r, w: g.r * 2, h: g.r * 2 }, g.badge);
+      }
+    }
+
     if (targetPin) drawTargetRing(ctx, targetPin, targetPinOpts);
     if (arcLayout) drawArcLine(ctx, arcLayout);
+    if (pinLayout && targetPin && guessPinOpts.lineProgress > 0) drawGuessLines(ctx, pinLayout);
     if (labels.length && labelOpacity > 0) {
       drawLabels(ctx, labels, labelOpacity, reserved, { cx, cy, r });
     }
@@ -438,9 +520,130 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     ctx.stroke();
     ctx.restore();
 
+    if (pinLayout) drawGuessDots(ctx, pinLayout);
     if (userPin) drawUserPin(ctx, userPin, userPinOpts, ps);
     if (targetPin) drawTargetPin(ctx, targetPin, targetPinOpts, ps);
     if (arcLayout?.pill) drawKmPill(ctx, arcLayout.pill);
+    if (pinLayout) drawGuessBadges(ctx, pinLayout);
+  }
+
+  function guessBadgeText(pin) {
+    const name = String(pin.label ?? '').trim().slice(0, 12) || 'Spieler';
+    if (!guessPinOpts.showDistance || !Number.isFinite(pin.distKm)) return name;
+    return `${name} · ${formatDistanceKm(pin.distKm)}`;
+  }
+
+  /** Sichtbare Mehrspieler-Pins mit kollisionsfreien Namens-Badges (eigener Pin und Sieger zuerst). */
+  function layoutGuessPins(ctx, ps, obstacles) {
+    const visible = [];
+    for (const pin of guessPins) {
+      const p = projectVisible(pin.lonLat);
+      if (p) visible.push({ pin, p });
+    }
+    if (!visible.length) return null;
+    const priority = (pin) => (pin.isSelf ? 2 : 0) + (pin.isWinner ? 1 : 0);
+    visible.sort((a, b) => priority(b.pin) - priority(a.pin));
+    ctx.save();
+    ctx.font = BADGE_FONT;
+    const items = visible.map(({ pin, p }) => {
+      const text = guessBadgeText(pin);
+      const r = (pin.isSelf ? 7 : 6) * ps;
+      return { pin, p, text, r, w: ctx.measureText(text).width + 14, h: 18 };
+    });
+    ctx.restore();
+    const boxes = layoutPinBadges(
+      items.map((it) => ({ x: it.p[0], y: it.p[1], w: it.w, h: it.h, r: it.r })),
+      {
+        left: 2,
+        top: (labelBounds?.top ?? 0) + 2,
+        right: width - 2,
+        bottom: (labelBounds?.bottom ?? height) - 2,
+      },
+      obstacles,
+    );
+    return items.map((it, i) => ({ ...it, badge: boxes[i] }));
+  }
+
+  function drawGuessLines(ctx, layout) {
+    const k = Math.max(0, Math.min(1, guessPinOpts.lineProgress));
+    ctx.save();
+    ctx.globalAlpha = guessPinOpts.alpha;
+    ctx.setLineDash([5, 5]);
+    ctx.lineWidth = 1.6;
+    for (const { pin } of layout) {
+      const pts = greatCirclePoints(pin.lonLat, targetPin, 64);
+      const visible = pts.slice(0, Math.max(2, Math.floor((pts.length - 1) * k) + 1));
+      ctx.strokeStyle = pin.color;
+      ctx.beginPath();
+      let pen = false;
+      for (const pt of visible) {
+        const p = projectVisible(pt);
+        if (!p) {
+          pen = false;
+          continue;
+        }
+        if (!pen) ctx.moveTo(p[0], p[1]);
+        else ctx.lineTo(p[0], p[1]);
+        pen = true;
+      }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  function drawGuessDots(ctx, layout) {
+    ctx.save();
+    ctx.globalAlpha = guessPinOpts.alpha;
+    for (const { pin, p, r } of layout) {
+      if (pin.isWinner) {
+        ctx.strokeStyle = COLORS.targetPin;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], r + 4, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = pin.color;
+      ctx.shadowColor = pin.color;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawGuessBadges(ctx, layout) {
+    ctx.save();
+    ctx.globalAlpha = guessPinOpts.alpha;
+    ctx.font = BADGE_FONT;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const { pin, p, r, text, badge } of layout) {
+      const bx = Math.max(badge.x, Math.min(badge.x + badge.w, p[0]));
+      const by = Math.max(badge.y, Math.min(badge.y + badge.h, p[1]));
+      if (Math.hypot(bx - p[0], by - p[1]) > r + BADGE_GAP + 2) {
+        ctx.strokeStyle = pin.color;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(p[0], p[1]);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(11, 15, 32, 0.9)';
+      ctx.strokeStyle = pin.isWinner ? COLORS.targetPin : pin.color;
+      ctx.lineWidth = pin.isWinner ? 1.6 : 1;
+      roundRect(ctx, badge.x, badge.y, badge.w, badge.h, badge.h / 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pin.isWinner ? 'rgba(255, 226, 150, 0.98)' : 'rgba(244, 246, 251, 0.96)';
+      ctx.fillText(text, badge.x + badge.w / 2, badge.y + badge.h / 2 + 0.5);
+    }
+    ctx.restore();
   }
 
   function highlightAlpha(now) {
@@ -747,10 +950,6 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     ctx.restore();
   }
 
-  function rectsOverlap(a, b) {
-    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
-  }
-
   /** Label liegt komplett im sicheren Innenkreis der Kugel und im Canvas. */
   function labelFits(box, sphere) {
     const tx = box.x + box.w / 2;
@@ -781,7 +980,7 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
       for (const dy of [0, 16, -16, 30, -30]) {
         const cand = { x: p[0] - w / 2, y: p[1] + dy - h / 2, w, h };
         if (sphere && !labelFits(cand, sphere)) continue;
-        if (!placed.some((r) => rectsOverlap(cand, r))) {
+        if (!placed.some((r) => boxesOverlap(cand, r))) {
           box = cand;
           break;
         }
@@ -945,9 +1144,10 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
       const dy = next.y - prev.y;
       if (Math.abs(dx) + Math.abs(dy) > 0.5) {
         const k = dragSensitivity();
+        // Globus folgt dem Finger: rechts wischen zeigt mehr Westen, runter wischen mehr Norden.
         rotate = [
-          normalizeLon(rotate[0] + dx * k),
-          Math.max(-85, Math.min(85, rotate[1] - dy * k)),
+          normalizeLon(rotate[0] - dx * k),
+          Math.max(-85, Math.min(85, rotate[1] + dy * k)),
           rotate[2] ?? 0,
         ];
         applyProjection();
@@ -1163,6 +1363,33 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
         distanceArc = { from: [...fromLonLat], to: [...toLonLat], ...opts };
       }
       scheduleRender();
+    },
+    /**
+     * Tipps mehrerer Spieler mit Namens-Badge; Distanzlinien zum Ziel-Pin ab `lineProgress > 0`.
+     * @param {Array<{ id?: string, lat: number, lon: number, label?: string, color?: string, distKm?: number | null, isSelf?: boolean, isWinner?: boolean }>} pins
+     * @param {{ alpha?: number, lineProgress?: number, showDistance?: boolean }} [opts]
+     */
+    setGuessPins(pins, opts = {}) {
+      guessPins = (Array.isArray(pins) ? pins : [])
+        .filter((p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lon))
+        .map((p, i) => ({
+          id: p.id ?? String(i),
+          lonLat: [p.lon, p.lat],
+          label: p.label ?? '',
+          color: p.color || COLORS.userPin,
+          distKm: Number.isFinite(p.distKm) ? p.distKm : null,
+          isSelf: !!p.isSelf,
+          isWinner: !!p.isWinner,
+        }));
+      guessPinOpts = {
+        alpha: Math.max(0, Math.min(1, opts.alpha ?? 1)),
+        lineProgress: Math.max(0, Math.min(1, opts.lineProgress ?? 0)),
+        showDistance: !!opts.showDistance,
+      };
+      scheduleRender();
+    },
+    getGuessPins() {
+      return guessPins.map((p) => ({ ...p, lonLat: [...p.lonLat] }));
     },
     /** `bounds`: sichtbarer Bildbereich (px), z. B. über Block C. */
     setLabels(items, opts = {}) {

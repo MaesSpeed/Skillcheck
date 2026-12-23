@@ -126,6 +126,7 @@ import {
 } from './games/liveDuellScreens.js';
 import { createLiveDuellHub } from './games/liveDuellHub.js';
 import { createLiveDuellRun } from './games/liveDuellRun.js';
+import { createGeoDuelRun } from './games/geoDuelRun.js';
 import { createGroupRoomHub } from './games/groupRoomHub.js';
 import { createGroupRoomRun } from './games/groupRoomRun.js';
 import { renderLiveEntrySegment } from './ui/groupLobby.js';
@@ -270,6 +271,9 @@ function navigate(route, opts = {}) {
   if (prevRoute === 'live-duell-spiel' && route !== 'live-duell-spiel') {
     liveRun.cleanup();
   }
+  if (prevRoute === 'live-duell-geo' && route !== 'live-duell-geo') {
+    geoDuel.cleanup();
+  }
   if (prevRoute === 'live-duell-ergebnis' && route !== 'live-duell-ergebnis') {
     liveRun.cleanupErgebnis();
   }
@@ -289,6 +293,7 @@ function navigate(route, opts = {}) {
   ) {
     liveRun.cleanup();
     liveRun.cleanupErgebnis();
+    geoDuel.cleanup();
     groupRun.cleanup();
     groupRun.cleanupErgebnis();
     liveHub.clearLiveSession();
@@ -335,6 +340,11 @@ function navigate(route, opts = {}) {
   if (route === 'live-duell-spiel' && prevRoute !== 'live-duell-spiel') {
     liveHub.detachDuelSubscription();
     void liveRun.start();
+  }
+  if (route === 'live-duell-geo' && prevRoute !== 'live-duell-geo') {
+    liveHub.detachDuelSubscription();
+    geoDuel.start();
+    render();
   }
   if (route === 'live-duell-ergebnis' && prevRoute !== 'live-duell-ergebnis') {
     liveRun.startErgebnis();
@@ -1042,6 +1052,15 @@ const liveRun = createLiveDuellRun({
   showAppToast,
   enterVersus: (json) => liveHub.enterVersus(json),
   detachHubSubscription: () => liveHub.detachDuelSubscription(),
+});
+
+const geoDuel = createGeoDuelRun({
+  state,
+  render,
+  navigate,
+  loadRemotePlayer,
+  armUiClickShield,
+  showAppToast,
 });
 
 /** @type {ReturnType<typeof createGroupRoomHub>} */
@@ -4527,6 +4546,9 @@ function render() {
     case 'live-duell-spiel':
       html = liveRun.renderPlay();
       break;
+    case 'live-duell-geo':
+      html = geoDuel.renderHtml();
+      break;
     case 'live-duell-ergebnis':
       html = liveRun.renderErgebnis();
       break;
@@ -4655,6 +4677,9 @@ function render() {
       break;
     case 'live-duell-spiel':
       liveRun.bind(app);
+      break;
+    case 'live-duell-geo':
+      geoDuel.bind(app);
       break;
     case 'live-duell-ergebnis':
       liveRun.bindErgebnis(app);

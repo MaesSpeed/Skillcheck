@@ -30,7 +30,7 @@ Kein direktes Schreiben für `authenticated`/`anon`; nur `SELECT` mit RLS.
 | `join_live_duel_by_code(p_code text)` → `live_duels` oder **NULL** | Erfolg: `active`, Countdown kann starten. Unbekannt/abgelaufen/eigener Code: NULL. Rate-Limit wie `join_by_code` (gemeinsame `code_attempts`) |
 | `challenge_live_opponent(p_opponent_id uuid, p_game, p_stufe)` → `live_duels` | Nur bisherige Gegner (`duels` oder `live_duels`), die online sind (45 s). Status `invited`. Fordern sich beide, wird die Gegen-Einladung `active` |
 | `respond_live_invite(p_duel_id uuid, p_accept boolean)` → `live_duels` | Nur Eingeladener. `active` / `cancelled`; abgelaufen → Zeile mit `expired` |
-| `submit_live_round(p_duel_id uuid, p_round_no int, p_outcome text, p_ms int default null)` → Status-JSON | Eine Abgabe je Spieler und Runde, nur die nächste offene Runde. Nach beiden Abgaben: `winner_side`, Stand, nach Runde `rounds` Abschluss inkl. Elo |
+| `submit_live_round(p_duel_id uuid, p_round_no int, p_outcome text, p_ms int default null, p_payload jsonb default null)` → Status-JSON | Eine Abgabe je Spieler und Runde, nur die nächste offene Runde. Nach beiden Abgaben: `winner_side`, Stand, nach Runde `rounds` Abschluss inkl. Elo |
 | `forfeit_live_duel(p_duel_id uuid)` → `live_duels` | `open`/`invited` → `cancelled` (ohne Wertung). `active` → Gegner gewinnt (`forfeit`) |
 | `claim_live_disconnect_win(p_duel_id uuid)` → `live_duels` | Sieg (`disconnect`), wenn das letzte Lebenszeichen des Gegners im Duell älter als 15 s ist |
 | `request_live_rematch(p_duel_id uuid)` → `live_duels` | Erster Tipp: Einladung (`rematch_duel_id`). Tipp des anderen: `active` |
@@ -46,6 +46,15 @@ Kein direktes Schreiben für `authenticated`/`anon`; nur `SELECT` mit RLS.
 - **players:** zusätzliche Policy `players_select_live_shared` für Live-Gegner (bestehende Policy unverändert).
 - Realtime: `live_duels` und `live_duel_rounds` in `supabase_realtime`.
 
+## Geo Guess (Migration `20261223010000_geoguess_live_and_group_duel.sql`)
+
+Gilt für das 1v1-Live-Duell (`game = 'geoguess'`) und die Gruppen-Räume (`game_id = 'geoguess'`). Signal/Reaktion bleibt unverändert.
+
+- **Payload:** `{ lat, lon, dist_km }` (lat −90…90, lon −180…180, dist_km 0…20040; serverseitig auf 5 bzw. 1 Nachkommastelle gerundet). `*_ms` bleibt bei Geo `NULL`.
+- **1v1:** `live_duel_rounds.creator_payload` / `opponent_payload`. `submit_live_round(..., p_ms int default null, p_payload jsonb default null)`: `valid` = Pin gesetzt, `timeout` = kein Pin, kein `false_start`. Sichtbarkeit wie bei `*_ms` (eigener Pin sofort, gegnerischer erst nach Auflösung).
+- **Runde:** kleinere Distanz gewinnt. Timeout verliert gegen jeden Pin. Beide Timeout oder gleiche km → kein Punkt. Ø-Reaktionszeit zählt nur Signal-Runden.
+- **Gruppe:** `group_rooms.seed`, `stufe` (`leicht`/`mittel`/`schwer`). `create_group_room(p_mode, p_display_name, p_game_id default 'reaktion', p_stufe default 'mittel')`, `set_group_room_game(p_room_id, p_game_id, p_stufe)` (Gastgeber, Lobby), `rematch_group_room(p_room_id, p_game_id default null, p_stufe default null)` (ohne Angabe: Spiel und Stufe des alten Raums), `submit_group_round_result(..., p_payload jsonb default null)`. Pins liegen bis zur Auflösung verdeckt in `group_round_pins` (für Clients gesperrt); `round_state.submissions` zeigt nur `{ submitted: true }`, `get_group_room_state` liefert den eigenen Pin als `my_submission`. Wertung: Punkte `max(0, n − Rang)` nach Distanz, LMS wirft die größte Distanz (Timeout zuerst) raus. Timeout 30 s (Reaktion 12 s) ab `round_state.started_at`, das bei Geo auf das Ende des Countdowns zeigt.
+
 ## Lokal testen
 
 ```bash
@@ -55,6 +64,12 @@ psql -d live_duel_test -f supabase/migrations/20261211b_remote_duel_creator_subm
 psql -d live_duel_test -f supabase/migrations/20261214153930_spielwahl_game_stufe.sql
 psql -d live_duel_test -f supabase/migrations/20261218120000_live_duel.sql
 psql -d live_duel_test -f supabase/migrations/20261218120000_live_duel.sql   # Idempotenz
+psql -d live_duel_test -f supabase/migrations/20261219140000_group_live_rooms.sql
+psql -d live_duel_test -f supabase/migrations/20261219180000_fix_group_rooms_rls_recursion.sql
+psql -d live_duel_test -f supabase/migrations/20261221120000_live_duel_early_win.sql
+psql -d live_duel_test -f supabase/migrations/20261223010000_geoguess_live_and_group_duel.sql
+psql -d live_duel_test -f supabase/migrations/20261223010000_geoguess_live_and_group_duel.sql   # Idempotenz
 psql -d live_duel_test -f supabase/tests/remote_duel_test.sql
 psql -d live_duel_test -f supabase/tests/live_duel_test.sql
+psql -d live_duel_test -f supabase/tests/geoguess_live_group_test.sql
 ```

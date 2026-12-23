@@ -1,6 +1,13 @@
 import { formatLiveResultLabel } from './liveDuellGame.js';
 import { MMR_START } from './liveDuellRules.js';
 import {
+  GEO_DUEL_GAME,
+  geoDuelDistanceStats,
+  geoDuelResultLabel,
+  geoDuelSide,
+} from '../games/geoDuel.js';
+import { formatDistanceKm } from '../games/geoMath.js';
+import {
   LIVE_VS_CREATOR_COLOR,
   LIVE_VS_OPPONENT_COLOR,
   buildVersusDisplay,
@@ -103,7 +110,8 @@ export function liveEndscreenBubbleTone(winnerSide, resolved) {
  * @param {string} creatorName
  * @param {string} opponentName
  */
-export function buildLiveRoundDetail(round, creatorName, opponentName) {
+export function buildLiveRoundDetail(round, creatorName, opponentName, game = 'signal') {
+  if (game === GEO_DUEL_GAME) return buildGeoRoundDetail(round, creatorName, opponentName);
   const no = Number(round?.round_no) || 0;
   const winner = round?.winner_side;
   const creatorLabel = formatEndscreenReaction(round?.creator_outcome, round?.creator_ms);
@@ -147,6 +155,32 @@ export function buildLiveRoundDetail(round, creatorName, opponentName) {
     pointTone,
     deltaLabel,
   };
+}
+
+function buildGeoRoundDetail(round, creatorName, opponentName) {
+  const c = geoDuelSide(round, 'creator');
+  const o = geoDuelSide(round, 'opponent');
+  const winner = round?.winner_side;
+  const point =
+    winner === 'creator' || winner === 'opponent'
+      ? { pointLabel: `Punkt ${winner === 'creator' ? creatorName : opponentName}`, pointTone: winner }
+      : { pointLabel: round?.resolved_at ? 'Kein Punkt' : null, pointTone: 'neutral' };
+  const d = c.distKm != null && o.distKm != null ? o.distKm - c.distKm : 0;
+  return {
+    roundNo: Number(round?.round_no) || 0,
+    creatorName,
+    opponentName,
+    creatorLabel: geoDuelResultLabel(c.distKm),
+    opponentLabel: geoDuelResultLabel(o.distKm),
+    creatorWin: winner === 'creator',
+    opponentWin: winner === 'opponent',
+    ...point,
+    deltaLabel: Math.round(d) !== 0 ? `${d > 0 ? '+' : '−'}${formatDistanceKm(Math.abs(d))}` : null,
+  };
+}
+
+function formatStatKm(km) {
+  return km == null ? '—' : formatDistanceKm(km);
 }
 
 /**
@@ -234,7 +268,9 @@ export function buildLiveEndscreenView(stateJson, myNameFallback = 'Spieler', op
   const playedRounds = rounds
     .filter((r) => r?.resolved_at)
     .sort((a, b) => Number(a.round_no) - Number(b.round_no));
+  const game = duel.game === GEO_DUEL_GAME ? GEO_DUEL_GAME : 'signal';
   const stats = computeLiveDuelReactionStats(playedRounds);
+  const geoStats = game === GEO_DUEL_GAME ? geoDuelDistanceStats(playedRounds) : null;
 
   const byNo = new Map(rounds.map((r) => [Number(r.round_no), r]));
   const bubbles = playedRounds.map((row) => ({
@@ -245,7 +281,7 @@ export function buildLiveEndscreenView(stateJson, myNameFallback = 'Spieler', op
   const selectedRoundNo = opts.selectedRoundNo ?? null;
   const selectedRound =
     selectedRoundNo != null && byNo.has(selectedRoundNo)
-      ? buildLiveRoundDetail(byNo.get(selectedRoundNo), versus.creator.name, versus.opponent.name)
+      ? buildLiveRoundDetail(byNo.get(selectedRoundNo), versus.creator.name, versus.opponent.name, game)
       : null;
 
   return {
@@ -265,16 +301,24 @@ export function buildLiveEndscreenView(stateJson, myNameFallback = 'Spieler', op
       mmr: formatLiveMmrAfterLine(duel.opponent_mmr_before, duel.opponent_mmr_delta),
       color: LIVE_VS_OPPONENT_COLOR,
     },
-    stats: {
-      fastest: {
-        creator: formatEndscreenStatMs(stats.creatorFastest),
-        opponent: formatEndscreenStatMs(stats.opponentFastest),
-      },
-      average: {
-        creator: formatEndscreenStatMs(stats.creatorAverage),
-        opponent: formatEndscreenStatMs(stats.opponentAverage),
-      },
-    },
+    game,
+    stats: geoStats
+      ? {
+          fastestLabel: 'Bester Tipp',
+          fastest: { creator: formatStatKm(geoStats.creator.best), opponent: formatStatKm(geoStats.opponent.best) },
+          average: { creator: formatStatKm(geoStats.creator.average), opponent: formatStatKm(geoStats.opponent.average) },
+        }
+      : {
+          fastestLabel: 'Schnellste Zeit',
+          fastest: {
+            creator: formatEndscreenStatMs(stats.creatorFastest),
+            opponent: formatEndscreenStatMs(stats.opponentFastest),
+          },
+          average: {
+            creator: formatEndscreenStatMs(stats.creatorAverage),
+            opponent: formatEndscreenStatMs(stats.opponentAverage),
+          },
+        },
     bubbles,
     selectedRoundNo,
     selectedRound,

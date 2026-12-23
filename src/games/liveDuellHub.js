@@ -17,9 +17,37 @@ import {
   sortLiveOpponents,
 } from '../lib/liveDuellDisplay.js';
 
-const LIVE_GAME = 'signal';
-const LIVE_STUFE = 'mittel';
+import { normalizeLiveGame } from '../lib/liveDuellRules.js';
+import { normalizeStufe } from './remoteGames.js';
+
 const VERSUS_HOLD_MS = 2200;
+const LIVE_CHOICE_STORAGE_KEY = 'skillcheck-live-game-v1';
+
+/** Spielscreen-Route je Live-Spiel. */
+export function liveSpielRoute(game) {
+  return normalizeLiveGame(game) === 'geoguess' ? 'live-duell-geo' : 'live-duell-spiel';
+}
+
+export function isLivePlayRoute(route) {
+  return route === 'live-duell-spiel' || route === 'live-duell-geo';
+}
+
+function loadLiveChoice() {
+  try {
+    const raw = JSON.parse(globalThis.localStorage?.getItem(LIVE_CHOICE_STORAGE_KEY) ?? 'null');
+    return { game: normalizeLiveGame(raw?.game), stufe: normalizeStufe(raw?.stufe) };
+  } catch {
+    return { game: 'signal', stufe: 'mittel' };
+  }
+}
+
+function saveLiveChoice(choice) {
+  try {
+    globalThis.localStorage?.setItem(LIVE_CHOICE_STORAGE_KEY, JSON.stringify(choice));
+  } catch {
+    /* optional */
+  }
+}
 
 export function createLiveDuellHub(ctx) {
   const {
@@ -37,6 +65,22 @@ export function createLiveDuellHub(ctx) {
   let lobbyBusy = false;
   /** @type {{ unsubscribe: () => void } | null} */
   let duelSub = null;
+
+  function gameChoice() {
+    if (!state.liveGameChoice) state.liveGameChoice = loadLiveChoice();
+    return state.liveGameChoice;
+  }
+
+  function setGameChoice(patch) {
+    if (lobbyBusy || (state.liveDuel?.duelId && liveDuelIsWaiting(state.liveDuel.status))) return;
+    const next = {
+      game: normalizeLiveGame(patch.game ?? gameChoice().game),
+      stufe: normalizeStufe(patch.stufe ?? gameChoice().stufe),
+    };
+    state.liveGameChoice = next;
+    saveLiveChoice(next);
+    render();
+  }
   /** @type {ReturnType<typeof setTimeout> | null} */
   let versusTimer = null;
 
@@ -61,8 +105,8 @@ export function createLiveDuellHub(ctx) {
       opponentId: data.opponentId ?? state.liveDuel?.opponentId ?? null,
       opponentName: data.opponentName ?? state.liveDuel?.opponentName ?? null,
       stateJson: data.stateJson ?? state.liveDuel?.stateJson ?? null,
-      game: LIVE_GAME,
-      stufe: LIVE_STUFE,
+      game: normalizeLiveGame(data.stateJson?.duel?.game ?? data.game ?? state.liveDuel?.game),
+      stufe: normalizeStufe(data.stateJson?.duel?.stufe ?? data.stufe ?? state.liveDuel?.stufe),
     };
   }
 
@@ -88,7 +132,7 @@ export function createLiveDuellHub(ctx) {
       versusTimer = null;
       if (!state.liveDuel?.duelId) return;
       armUiClickShield?.(320);
-      navigate('live-duell-spiel');
+      navigate(liveSpielRoute(state.liveDuel.game));
     }, VERSUS_HOLD_MS);
   }
 
@@ -143,7 +187,7 @@ export function createLiveDuellHub(ctx) {
             : stateJson.creator?.name ?? null,
       });
       if (liveDuelReadyForVersus(status)) {
-        if (state.route !== 'live-duell-versus' && state.route !== 'live-duell-spiel') {
+        if (state.route !== 'live-duell-versus' && !isLivePlayRoute(state.route)) {
           goVersus(stateJson);
         } else {
           render();
@@ -180,7 +224,7 @@ export function createLiveDuellHub(ctx) {
         if (status === 'finished') {
           if (
             state.liveDuel?.duelId === duelId &&
-            (state.route === 'live-duell-spiel' || state.route === 'live-duell-ergebnis')
+            (isLivePlayRoute(state.route) || state.route === 'live-duell-ergebnis')
           ) {
             return;
           }
@@ -235,7 +279,8 @@ export function createLiveDuellHub(ctx) {
     state.liveJoinError = '';
     render();
     try {
-      const row = await createLiveDuel({ game: LIVE_GAME, stufe: LIVE_STUFE });
+      const choice = gameChoice();
+      const row = await createLiveDuel(choice);
       const duelId = row?.id;
       const code = row?.code;
       if (!duelId || !code) throw new Error('Duell konnte nicht erstellt werden');
@@ -246,6 +291,8 @@ export function createLiveDuellHub(ctx) {
         status: row.status ?? 'open',
         role: 'creator',
         mySide: 'creator',
+        game: row.game ?? choice.game,
+        stufe: row.stufe ?? choice.stufe,
       });
       attachDuelSubscription(duelId);
       await refreshOpponents();
@@ -283,6 +330,8 @@ export function createLiveDuellHub(ctx) {
         role: 'opponent',
         mySide: 'opponent',
         opponentId: row.creator_id ?? null,
+        game: row.game,
+        stufe: row.stufe,
       });
       attachDuelSubscription(row.id);
       const json = await getLiveDuelState(row.id);
@@ -303,7 +352,7 @@ export function createLiveDuellHub(ctx) {
     state.liveLobbyError = '';
     render();
     try {
-      const row = await challengeLiveOpponent(opponentId, { game: LIVE_GAME, stufe: LIVE_STUFE });
+      const row = await challengeLiveOpponent(opponentId, gameChoice());
       const duelId = row?.id;
       if (!duelId) throw new Error('Duell konnte nicht erstellt werden');
       ensureLiveDuelSession({
@@ -392,6 +441,8 @@ export function createLiveDuellHub(ctx) {
     if (state.liveDuel?.duelId === duelId) return;
     if (state.liveIncomingInvite?.duelId === duelId) return;
     const creatorId = row.creator_id;
+    const game = normalizeLiveGame(row.game);
+    const stufe = normalizeStufe(row.stufe);
     void getLiveDuelState(duelId)
       .then((json) => {
         const creator = json?.creator;
@@ -400,6 +451,8 @@ export function createLiveDuellHub(ctx) {
           creatorId,
           creatorName: creator?.name || 'Gegner',
           mmrLabel: formatLiveMmr(creator?.mmr),
+          game,
+          stufe,
         };
         render();
       })
@@ -409,6 +462,8 @@ export function createLiveDuellHub(ctx) {
           creatorId,
           creatorName: 'Gegner',
           mmrLabel: '',
+          game,
+          stufe,
         };
         render();
       });
@@ -448,6 +503,8 @@ export function createLiveDuellHub(ctx) {
       opponents: state.liveOpponents ?? [],
       challengeBusyId: state.liveChallengeBusyId,
       blockActions: Boolean(duel?.duelId && waiting),
+      game: waiting ? duel.game : gameChoice().game,
+      stufe: waiting ? duel.stufe : gameChoice().stufe,
     };
   }
 
@@ -466,6 +523,12 @@ export function createLiveDuellHub(ctx) {
       navigate('spielmodus');
     });
     root.querySelector('#live-create-code')?.addEventListener('click', () => void createCode());
+    root.querySelectorAll('[data-live-game]').forEach((btn) => {
+      btn.addEventListener('click', () => setGameChoice({ game: btn.dataset.liveGame }));
+    });
+    root.querySelectorAll('[data-live-stufe]').forEach((btn) => {
+      btn.addEventListener('click', () => setGameChoice({ stufe: btn.dataset.liveStufe }));
+    });
     root.querySelector('#live-code-copy')?.addEventListener('click', () => {
       const code = state.liveDuel?.code;
       if (!code) return;
@@ -525,6 +588,7 @@ export function createLiveDuellHub(ctx) {
     clearLiveSession,
     leaveLiveSpielPlaceholder,
     lobbyViewModel,
+    setGameChoice,
     bindLobby,
     bindInviteBanner,
     enterVersus,

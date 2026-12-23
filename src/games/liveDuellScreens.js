@@ -6,6 +6,8 @@ import {
 } from '../lib/liveDuellDisplay.js';
 import { renderLiveCountdown } from '../lib/liveCountdown.js';
 import { renderInlineSignalCircle } from '../ui/inlineSignalCircle.js';
+import { normalizeLiveGame } from '../lib/liveDuellRules.js';
+import { stufeLabel } from './remoteGames.js';
 
 
 function escapeHtml(s) {
@@ -36,13 +38,22 @@ function liveOpponentRow(o, { challengeBusyId = null, actionsBlocked = false } =
     </div>`;
 }
 
+/** Kurzbeschreibung des Live-Spiels, z. B. „Geo Guess · Mittel“. */
+export function liveGameLabel(game, stufe) {
+  return normalizeLiveGame(game) === 'geoguess' ? `Geo Guess · ${stufeLabel(stufe)}` : 'Signal';
+}
+
 export function renderLiveInviteBanner(invite) {
   if (!invite?.duelId) return '';
   const name = escapeHtml(invite.creatorName || 'Gegner');
   const mmr = escapeHtml(invite.mmrLabel || '');
+  const game =
+    normalizeLiveGame(invite.game) === 'geoguess'
+      ? `<span class="live-invite-banner__game" data-testid="live-invite-game">${escapeHtml(liveGameLabel(invite.game, invite.stufe))}</span>`
+      : '';
   return `
     <div class="live-invite-banner" data-testid="live-invite-banner" role="region" aria-label="Eingehende Live-Einladung">
-      <p class="live-invite-banner__text"><strong>${name}</strong> fordert dich heraus${mmr ? ` · ${mmr}` : ''}</p>
+      <p class="live-invite-banner__text"><strong>${name}</strong> fordert dich heraus${mmr ? ` · ${mmr}` : ''}${game}</p>
       <div class="live-invite-banner__actions">
         <button type="button" class="btn-secondary btn-secondary--compact" id="live-invite-decline" data-testid="live-invite-decline">Ablehnen</button>
         <button type="button" class="btn-primary btn-primary--compact" id="live-invite-accept" data-testid="live-invite-accept">Annehmen</button>
@@ -64,8 +75,26 @@ export function renderLiveDuellLobby({
   blockActions = false,
   entrySegment = '',
   slideIn = false,
+  game = 'signal',
+  stufe = 'mittel',
 }) {
   const norm = normalizeLiveCodeInput(joinCode);
+  const isGeo = normalizeLiveGame(game) === 'geoguess';
+  const pickLocked = busy || waiting ? ' disabled' : '';
+  const pickBtn = (attr, value, label, active, testId) =>
+    `<button type="button" class="group-mode-toggle__btn${active ? ' group-mode-toggle__btn--active' : ''}" ${attr}="${value}" data-testid="${testId}"${active ? ' aria-pressed="true"' : ' aria-pressed="false"'}${pickLocked}>${label}</button>`;
+  const gamePick = `
+      <div class="group-mode-toggle live-game-pick" role="group" aria-label="Spiel" data-testid="live-game-pick">
+        ${pickBtn('data-live-game', 'signal', 'Signal', !isGeo, 'live-game-signal')}
+        ${pickBtn('data-live-game', 'geoguess', 'Geo Guess', isGeo, 'live-game-geoguess')}
+      </div>
+      ${
+        isGeo
+          ? `<div class="group-mode-toggle live-stufe-pick" role="group" aria-label="Stufe" data-testid="live-stufe-pick">
+        ${['leicht', 'mittel', 'schwer'].map((s) => pickBtn('data-live-stufe', s, stufeLabel(s), stufe === s, `live-stufe-${s}`)).join('')}
+      </div>`
+          : ''
+      }`;
   const validity = code ? liveCodeValidityLabel(codeExpiresAt) : null;
   const codeBlock = code
     ? `<div class="live-lobby-code" data-testid="live-lobby-code">
@@ -108,7 +137,8 @@ export function renderLiveDuellLobby({
       </header>
       ${entrySegment}
       <h1 class="screen-title">Gegner einladen</h1>
-      <p class="live-lobby-kicker" data-testid="live-lobby-game">Signal · Best of 5</p>
+      <p class="live-lobby-kicker" data-testid="live-lobby-game">${escapeHtml(liveGameLabel(game, stufe))} · Best of 5</p>
+      ${gamePick}
       ${lobbyErr}
       ${codeBlock}
       <div class="live-lobby-join" data-testid="live-lobby-join">
@@ -137,15 +167,19 @@ export function renderLiveDuellVersus(stateJson, myNameFallback) {
   });
   const cColor = escapeHtml(view.creator.color);
   const oColor = escapeHtml(view.opponent.color);
+  const geo = normalizeLiveGame(stateJson?.duel?.game) === 'geoguess';
 
   function playerCol(side, p, testId) {
     const color = side === 'creator' ? cColor : oColor;
+    const stat = geo
+      ? `<span class="live-versus__reaktion">GEO GUESS · ${escapeHtml(stufeLabel(stateJson?.duel?.stufe).toUpperCase())}</span>`
+      : `<span class="live-versus__avg" data-testid="live-versus-${side}-avg">${escapeHtml(p.avgLabel)}</span>
+      <span class="live-versus__reaktion">REAKTION</span>`;
     return `<div class="live-versus__player live-versus__player--${side}" data-testid="${testId}">
       <span class="live-versus__avatar live-versus__avatar--${side}" aria-hidden="true">${escapeHtml(p.initial)}</span>
       <span class="live-versus__name" style="color:${color}">${escapeHtml(p.name)}</span>
       <span class="live-versus__mmr" style="color:${color}" data-testid="live-versus-${side}-mmr">${escapeHtml(p.mmrLabel)}</span>
-      <span class="live-versus__avg" data-testid="live-versus-${side}-avg">${escapeHtml(p.avgLabel)}</span>
-      <span class="live-versus__reaktion">REAKTION</span>
+      ${stat}
     </div>`;
   }
 
@@ -407,8 +441,8 @@ export function renderLiveDuellErgebnis(view, opts = {}) {
   const rematchBusy = opts.rematchBusy ? ' disabled aria-busy="true"' : '';
   const rematchDis = opts.rematchBusy || opts.rematchWaiting ? ' disabled' : '';
 
-  const statRow = (label, creatorVal, opponentVal) => `
-    <div class="live-ergebnis-stat-row" data-testid="live-ergebnis-stat-${label === 'Schnellste Zeit' ? 'fastest' : 'avg'}">
+  const statRow = (key, label, creatorVal, opponentVal) => `
+    <div class="live-ergebnis-stat-row" data-testid="live-ergebnis-stat-${key}">
       <span class="live-ergebnis-stat-row__v" style="color:${escapeHtml(c.color)}">${escapeHtml(creatorVal)}</span>
       <span class="live-ergebnis-stat-row__label">${escapeHtml(label)}</span>
       <span class="live-ergebnis-stat-row__v" style="color:${escapeHtml(o.color)}">${escapeHtml(opponentVal)}</span>
@@ -442,8 +476,8 @@ export function renderLiveDuellErgebnis(view, opts = {}) {
         <div class="live-ergebnis-bubbles" data-testid="live-ergebnis-bubbles">${bubbleMarkup(view.bubbles, view.selectedRoundNo)}</div>
         ${roundDetailHtml(view.selectedRound)}
         <div class="live-ergebnis-stats" data-testid="live-ergebnis-stats">
-          ${statRow('Schnellste Zeit', view.stats.fastest.creator, view.stats.fastest.opponent)}
-          ${statRow('Durchschnitt', view.stats.average.creator, view.stats.average.opponent)}
+          ${statRow('fastest', view.stats.fastestLabel ?? 'Schnellste Zeit', view.stats.fastest.creator, view.stats.fastest.opponent)}
+          ${statRow('avg', 'Durchschnitt', view.stats.average.creator, view.stats.average.opponent)}
         </div>
         ${waitBlock}
         <button type="button" class="btn-primary live-ergebnis-rematch" id="live-ergebnis-rematch" data-testid="live-ergebnis-rematch"${rematchDis}${rematchBusy}>Revanche</button>

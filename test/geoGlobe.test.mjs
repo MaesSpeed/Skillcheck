@@ -5,7 +5,14 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
-import { createGeoGlobe, TAP_MAX_MS, TAP_MOVE_PX, ZOOM_MAX, ZOOM_MIN } from '../src/games/geoGlobe.js';
+import {
+  createGeoGlobe,
+  layoutPinBadges,
+  TAP_MAX_MS,
+  TAP_MOVE_PX,
+  ZOOM_MAX,
+  ZOOM_MIN,
+} from '../src/games/geoGlobe.js';
 import { loadWorld50m } from '../src/games/geoGlobeLoader.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -162,6 +169,103 @@ canvas.dispatch(
   pointerEvent('pointerup', canvas, { x: center[0] + TAP_MOVE_PX + 4, y: center[1] }),
 );
 record('Drag über Schwelle kein Tap', tapCount === 0);
+
+function dragBy(g, c, from, dx, dy) {
+  const steps = 4;
+  c.dispatch('pointerdown', pointerEvent('pointerdown', c, { x: from[0], y: from[1] }));
+  for (let i = 1; i <= steps; i++) {
+    c.dispatch(
+      'pointermove',
+      pointerEvent('pointermove', c, { x: from[0] + (dx * i) / steps, y: from[1] + (dy * i) / steps }),
+    );
+  }
+  c.dispatch('pointerup', pointerEvent('pointerup', c, { x: from[0] + dx, y: from[1] + dy }));
+}
+
+{
+  globe.setView({ zoom: 1, rotate: [0, 0, 0] });
+  const mid = globe.project([0, 0]);
+  const grabbed = globe.invert(mid[0], mid[1]);
+  dragBy(globe, canvas, mid, 40, 0);
+  const afterH = globe.project(grabbed);
+  record('Wischen nach rechts zeigt mehr Westen', globe.getView().rotate[0] < -1);
+  record(
+    'Horizontal: Punkt unter dem Finger wandert mit',
+    afterH && afterH[0] > mid[0] + 25 && afterH[0] < mid[0] + 55 && Math.abs(afterH[1] - mid[1]) < 4,
+  );
+
+  globe.setView({ zoom: 1, rotate: [0, 0, 0] });
+  dragBy(globe, canvas, mid, 0, 40);
+  const afterV = globe.project(grabbed);
+  record('Wischen nach unten zeigt mehr Norden', globe.getView().rotate[1] > 1);
+  record(
+    'Vertikal: Punkt unter dem Finger wandert mit',
+    afterV && afterV[1] > mid[1] + 25 && afterV[1] < mid[1] + 55 && Math.abs(afterV[0] - mid[0]) < 4,
+  );
+}
+
+{
+  const anchors = [
+    { x: 160, y: 160, w: 70, h: 18 },
+    { x: 166, y: 158, w: 64, h: 18 },
+    { x: 154, y: 166, w: 80, h: 18 },
+    { x: 162, y: 170, w: 58, h: 18 },
+    { x: 170, y: 164, w: 72, h: 18 },
+    { x: 150, y: 156, w: 66, h: 18 },
+  ];
+  const bounds = { left: 0, top: 0, right: 320, bottom: 320 };
+  for (const n of [2, 4, 6]) {
+    const boxes = layoutPinBadges(anchors.slice(0, n), bounds);
+    let overlaps = 0;
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i];
+        const b = boxes[j];
+        if (a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y) overlaps++;
+      }
+    }
+    const inside = boxes.every((b) => b.x >= 0 && b.y >= 0 && b.x + b.w <= 320 && b.y + b.h <= 320);
+    record(`Badges für ${n} gedrängte Pins überlappen nicht`, overlaps === 0 && inside);
+  }
+  const edge = layoutPinBadges([{ x: 316, y: 4, w: 80, h: 18 }], bounds)[0];
+  record('Badge am Rand bleibt im Bild', edge.x + edge.w <= 320 && edge.y >= 0);
+}
+
+{
+  const pinCanvas = createMockCanvas(320, 320);
+  const texts = [];
+  pinCanvas._ctx.fillText = (t) => texts.push(String(t));
+  const pinGlobe = createGeoGlobe(pinCanvas, world);
+  pinGlobe.setView({ zoom: 1.4, rotate: [10, 50, 0] });
+  pinGlobe.setTargetPin([2.35, 48.86]);
+  pinGlobe.setGuessPins(
+    [
+      { id: 'a', lat: 52.52, lon: 13.4, label: 'Maximilian der Große', color: '#4fc3f7', distKm: 878.4, isSelf: true },
+      { id: 'b', lat: 41.9, lon: 12.5, label: 'Tom', color: '#ff7043', distKm: 1105.2 },
+      { id: 'c', lat: 51.5, lon: -0.12, label: 'Lea', color: '#9ccc65', distKm: 343.6, isWinner: true },
+      { id: 'x', lat: Number.NaN, lon: 0, label: 'Kaputt' },
+    ],
+    { lineProgress: 1, showDistance: true },
+  );
+  const pins = pinGlobe.getGuessPins();
+  record(
+    'setGuessPins übernimmt gültige Pins',
+    pins.length === 3 && pins[0].lonLat[0] === 13.4 && pins[2].isWinner && pins[0].isSelf,
+  );
+  pinGlobe.render();
+  record('Badge kürzt lange Namen', texts.some((t) => t.startsWith('Maximilian d ·')));
+  record('Badge zeigt Distanz', texts.includes('Lea · 344 km') || texts.some((t) => t.startsWith('Lea · 34')));
+  record('Alle Pins beschriftet', ['Maximilian', 'Tom', 'Lea'].every((n) => texts.some((t) => t.startsWith(n))));
+  texts.length = 0;
+  pinGlobe.setGuessPins([{ lat: 52.52, lon: 13.4, label: 'Tom' }]);
+  pinGlobe.render();
+  record('Ohne showDistance nur Name', texts.includes('Tom'));
+  texts.length = 0;
+  pinGlobe.setGuessPins([]);
+  pinGlobe.render();
+  record('Leere Liste zeichnet keine Badges', !texts.includes('Tom'));
+  pinGlobe.destroy();
+}
 
 {
   const drawStats = {};

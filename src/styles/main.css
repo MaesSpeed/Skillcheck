@@ -7384,6 +7384,151 @@ html.no-anim .board-frame {
   background: rgba(255, 255, 255, 0.04);
 }
 
+/* ——— Geo Guess im Live-Duell ——— */
+.geo-duel .geo-back {
+  pointer-events: auto;
+}
+
+.geo-duel-score {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(16, 20, 38, 0.62);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.geo-duel-score__sep {
+  color: var(--text-dim);
+}
+
+.geo-duel-disc {
+  margin-top: 6px;
+  text-align: center;
+  font-size: 0.72rem;
+  color: #ffb4a0;
+}
+
+.geo-duel-countdown {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.geo-duel-action {
+  width: 100%;
+  min-height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.geo-duel-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 200, 87, 0.3);
+  background: rgba(16, 20, 38, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  font-size: 0.88rem;
+  animation: geoPillIn 0.3s ease both;
+}
+
+.geo-duel-wait .geo-loading__ring {
+  width: 16px;
+  height: 16px;
+}
+
+.geo-duel-verdict {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.geo-duel-verdict.is-point {
+  border-color: rgba(255, 200, 87, 0.45);
+  color: #ffd27a;
+}
+
+.geo-duel-rows {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.geo-duel-row {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.geo-duel-row.is-winner {
+  border-color: rgba(255, 200, 87, 0.45);
+  background: rgba(255, 200, 87, 0.08);
+}
+
+.geo-duel-row__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--player-color);
+  box-shadow: 0 0 10px var(--player-color);
+}
+
+.geo-duel-row__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--player-color);
+}
+
+.geo-duel-row__you {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.geo-duel-row__km {
+  font-size: 1rem;
+}
+
+.geo-duel-row.is-winner .geo-duel-row__km {
+  color: #ffd27a;
+}
+
+.live-stufe-pick {
+  flex-direction: row;
+  margin-top: -8px;
+}
+
+.live-invite-banner__game {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.72rem;
+  color: rgba(255, 200, 87, 0.85);
+}
+
 @media (max-height: 640px) {
   .geo-target__name {
     font-size: 1.3rem;
