@@ -1,11 +1,13 @@
 import { GROUP_MAX_PLAYERS, GROUP_MIN_PLAYERS } from '../lib/groupRoomRules.js';
 import {
   groupCodeValidityLabel,
+  groupGameLabel,
   groupModeLabel,
   groupPlayerColorHex,
   normalizeGroupCodeInput,
   sortGroupPlayers,
 } from '../lib/groupRoomDisplay.js';
+import { stufeLabel } from '../games/remoteGames.js';
 
 function escapeHtml(s) {
   return String(s)
@@ -30,6 +32,32 @@ export function renderLiveEntrySegment(active, opts = {}) {
     <div class="live-entry-segment" data-testid="live-entry-segment" role="tablist" aria-label="Live-Modus">
       <button type="button" class="${duelCls}" id="live-entry-duel" data-live-entry="duel" role="tab"${duelSel}${locked} data-testid="live-entry-duel">1 gegen 1</button>
       <button type="button" class="${groupCls}" id="live-entry-group" data-live-entry="group" role="tab"${groupSel}${locked} data-testid="live-entry-group">Gruppe (3–6)</button>
+    </div>`;
+}
+
+function gamePickMarkup({ gameId, stufe, isHost, busy, testIdPrefix = 'group' }) {
+  const isGeo = gameId === 'geoguess';
+  const disabled = busy ? ' disabled' : '';
+  const pickBtn = (attr, value, label, active, testId) =>
+    `<button type="button" class="group-mode-toggle__btn${active ? ' group-mode-toggle__btn--active' : ''}" ${attr}="${value}" data-testid="${testId}"${active ? ' aria-pressed="true"' : ' aria-pressed="false"'}${disabled}>${label}</button>`;
+  if (isHost) {
+    return `
+      <div class="group-mode-toggle live-game-pick" role="group" aria-label="Spiel" data-testid="${testIdPrefix}-game-pick">
+        ${pickBtn('data-group-game', 'reaktion', 'Reaktion (Signal)', !isGeo, `${testIdPrefix}-game-reaktion`)}
+        ${pickBtn('data-group-game', 'geoguess', 'Geo Guess', isGeo, `${testIdPrefix}-game-geoguess`)}
+      </div>
+      ${
+        isGeo
+          ? `<div class="group-mode-toggle live-stufe-pick" role="group" aria-label="Stufe" data-testid="${testIdPrefix}-stufe-pick">
+        ${['leicht', 'mittel', 'schwer'].map((s) => pickBtn('data-group-stufe', s, stufeLabel(s), stufe === s, `${testIdPrefix}-stufe-${s}`)).join('')}
+      </div>`
+          : ''
+      }`;
+  }
+  return `
+    <div class="group-game-status" data-testid="${testIdPrefix}-game-status">
+      <span class="group-mode-status__label">Spiel</span>
+      <span class="group-mode-status__value">${escapeHtml(groupGameLabel(gameId, stufe))}</span>
     </div>`;
 }
 
@@ -81,6 +109,8 @@ function emptySlot(seatIndex) {
  */
 export function renderGroupLobbyPreRoom({
   modePref = 'points',
+  gamePref = 'reaktion',
+  stufePref = 'mittel',
   joinCode = '',
   joinError = '',
   lobbyError = '',
@@ -99,8 +129,9 @@ export function renderGroupLobbyPreRoom({
 
   return `
     <div class="group-lobby-pre" data-testid="group-lobby-pre">
-      <p class="live-lobby-kicker" data-testid="group-lobby-kicker">Signal · Gruppe</p>
+      <p class="live-lobby-kicker" data-testid="group-lobby-kicker">${escapeHtml(groupGameLabel(gamePref, stufePref))} · Gruppe</p>
       ${err}
+      ${gamePickMarkup({ gameId: gamePref, stufe: stufePref, isHost: true, busy, testIdPrefix: 'group-pref' })}
       <div class="group-mode-toggle group-mode-toggle--pre" data-testid="group-mode-pref" role="group" aria-label="Spielmodus">
         <button type="button" class="group-mode-toggle__btn${pointsActive ? ' group-mode-toggle__btn--active' : ''}" data-group-pref-mode="points" data-testid="group-pref-points"${busy ? ' disabled' : ''}${pointsActive ? ' aria-pressed="true"' : ''}>Punkte (5 Runden)</button>
         <button type="button" class="group-mode-toggle__btn${lmsActive ? ' group-mode-toggle__btn--active' : ''}" data-group-pref-mode="lms" data-testid="group-pref-lms"${busy ? ' disabled' : ''}${lmsActive ? ' aria-pressed="true"' : ''}>Last Man Standing</button>
@@ -126,6 +157,8 @@ export function renderGroupLobbyInRoom({
   code = '',
   codeExpiresAt = null,
   mode = 'points',
+  gameId = 'reaktion',
+  stufe = 'mittel',
   hostId = '',
   players = [],
   myUserId = '',
@@ -164,7 +197,9 @@ export function renderGroupLobbyInRoom({
         </div>
         ${validity ? `<p class="live-lobby-code__valid" data-testid="group-code-validity">${escapeHtml(validity)}</p>` : ''}
       </div>
+      ${gamePickMarkup({ gameId, stufe, isHost, busy })}
       ${modeToggleMarkup({ mode, isHost, busy })}
+      <p class="group-lobby-setup-hint" data-testid="group-lobby-setup-hint">${escapeHtml(groupGameLabel(gameId, stufe))} · ${escapeHtml(groupModeLabel(mode))}</p>
       <div class="group-player-grid" data-testid="group-player-grid">${slots.join('')}</div>
       ${startBlock}
       <button type="button" class="btn-link group-lobby-leave" id="group-leave-room" data-testid="group-leave-room"${busy ? ' disabled' : ''}>Verlassen</button>

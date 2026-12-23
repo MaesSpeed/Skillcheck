@@ -10,6 +10,7 @@ import {
   classifyGroupReaction,
   sortSubmissionsForPoints,
 } from './groupRoomRules.js';
+import { GEO_GROUP_TIMEOUT_MS, geoGroupResultLabel } from '../games/geoGroup.js';
 import {
   computeServerOffsetMs,
   toServerMs,
@@ -67,6 +68,12 @@ export function initialGroupGameCountdownDone(roundNo, roundStartedAtMs, serverN
  * @param {{ hidden?: boolean }} [opts]
  */
 export function formatGroupResultLabel(sub, opts = {}) {
+  if (opts.gameId === 'geoguess') {
+    if (opts.hidden) return '– km';
+    if (!sub) return 'Kein Tipp';
+    if (sub.timedOut || sub.distKm == null) return 'Kein Tipp';
+    return geoGroupResultLabel(sub.distKm);
+  }
   if (opts.hidden) return '– ms';
   if (!sub) return '– ms';
   if (sub.falseStart) return 'zu früh';
@@ -106,6 +113,26 @@ export function fastestUserIdFromResults(results) {
     const ms = Number(r.ms);
     if (ms < bestMs) {
       bestMs = ms;
+      bestId = String(r.user_id);
+    }
+  }
+  return bestId;
+}
+
+/**
+ * Kleinste Distanz in einer aufgelösten Geo-Gruppenrunde.
+ * @param {Array<Record<string, unknown>>} results
+ * @returns {string | null}
+ */
+export function bestGeoUserIdFromResults(results) {
+  let bestId = null;
+  let bestKm = Infinity;
+  for (const r of results || []) {
+    if (r.timeout === true || r.dist_km == null) continue;
+    const km = Number(r.dist_km);
+    if (!Number.isFinite(km) || km >= 1e8) continue;
+    if (km < bestKm) {
+      bestKm = km;
       bestId = String(r.user_id);
     }
   }
@@ -208,6 +235,9 @@ export function buildGroupSpielRenderKey(view) {
     view.leaveSheetOpen ? 1 : 0,
     view.canTap ? 1 : 0,
     view.showOwnBallResult ? 1 : 0,
+    view.gameId ?? '',
+    (view.geoStageHtml ?? '').length,
+    view.geoMeta ?? '',
   ].join('§');
 }
 
@@ -225,8 +255,9 @@ export function countLmsRemaining(players, activeIds, mode) {
 }
 
 /** @param {number} signalAtPerf @param {number} nowPerf */
-export function shouldScheduleRoundTimeout(roundStartedServerMs, nowServerMs) {
-  return nowServerMs - roundStartedServerMs >= GROUP_ROUND_TIMEOUT_MS;
+export function shouldScheduleRoundTimeout(roundStartedServerMs, nowServerMs, gameId = 'reaktion') {
+  const ms = gameId === 'geoguess' ? GEO_GROUP_TIMEOUT_MS : GROUP_ROUND_TIMEOUT_MS;
+  return nowServerMs - roundStartedServerMs >= ms;
 }
 
 /**

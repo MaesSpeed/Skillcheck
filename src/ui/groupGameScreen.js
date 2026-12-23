@@ -92,6 +92,55 @@ function bottomCard(player) {
 /**
  * @param {ReturnType<import('../lib/groupRoomGame.js').createGroupGameViewModel>} view
  */
+/**
+ * Geo Guess in der Gruppe: Globus im Zentrum, Spieler-Chips wie beim Signal-Spiel.
+ * @param {ReturnType<import('../lib/groupRoomGame.js').createGroupGameViewModel> & { geoStageHtml?: string, geoMeta?: string }} view
+ */
+export function renderGroupLiveGeoSpiel(view) {
+  const mode = view.mode === 'lms' ? 'lms' : 'points';
+  const topBar =
+    mode === 'points'
+      ? `<div class="group-round-seg" data-testid="group-round-segments" aria-hidden="true">${pointsSegmentMarkup(view.pointsSegments)}</div>`
+      : `<p class="group-lms-pill" data-testid="group-lms-pill">${escapeHtml(view.lmsStatusPill || '')}</p>`;
+  const topCount = (view.topPlayers || []).length;
+  const topBarCountCls =
+    topCount >= 4 && topCount <= 6 ? ` group-top-bar--n${topCount}` : topCount === 2 ? ' group-top-bar--n2' : '';
+  const topChips = (view.topPlayers || []).map((p) => topChip(p, mode)).join('');
+  const gridCount = (view.bottomPlayers || []).length;
+  const gridCls =
+    gridCount <= 2
+      ? 'group-player-results group-player-results--row group-player-results--geo'
+      : gridCount === 3
+        ? 'group-player-results group-player-results--three group-player-results--geo'
+        : 'group-player-results group-player-results--geo';
+
+  const leaveSheet = view.leaveSheetOpen
+    ? `<div class="live-leave-scrim" id="group-spiel-leave-scrim" data-testid="group-leave-scrim"></div>
+    <div class="live-leave-sheet modal-sheet" role="dialog" aria-labelledby="group-leave-title" data-testid="group-leave-sheet">
+      <div class="live-leave-sheet__handle" aria-hidden="true"></div>
+      <h2 class="live-leave-sheet__title" id="group-leave-title">Gruppe verlassen?</h2>
+      <p class="live-leave-sheet__sub">Das laufende Spiel wird beendet.</p>
+      <button type="button" class="btn-primary live-leave-sheet__primary" id="group-spiel-continue" data-testid="group-spiel-continue">Weiterspielen</button>
+      <button type="button" class="btn-secondary live-leave-sheet__forfeit" id="group-spiel-leave" data-testid="group-spiel-leave">Verlassen</button>
+    </div>`
+    : '';
+
+  return `
+    <div class="screen group-live-spiel-screen group-live-spiel-screen--geo live-spiel-screen" data-screen="group-live-spiel" data-testid="group-live-spiel-geo" style="touch-action:manipulation">
+      <header class="live-spiel-head group-spiel-head group-spiel-head--geo" data-testid="group-spiel-head">
+        <button type="button" class="icon-btn live-spiel-close" id="close-game" data-testid="close-game" aria-label="Verlassen">×</button>
+        <div class="group-spiel-head__meta">${topBar}<p class="group-geo-meta" data-testid="group-geo-meta">${escapeHtml(view.geoMeta || '')}</p></div>
+        <span class="live-spiel-head__balance" aria-hidden="true"></span>
+      </header>
+      <div class="group-top-bar${topBarCountCls}" data-testid="group-top-bar">${topChips}</div>
+      <div class="group-spiel-center group-spiel-center--geo" data-testid="group-spiel-center">${view.geoStageHtml || ''}</div>
+      <div class="${gridCls}" data-testid="group-player-results">
+        ${(view.bottomPlayers || []).map((p) => bottomCard(p)).join('')}
+      </div>
+      ${leaveSheet}
+    </div>`;
+}
+
 export function renderGroupLiveSpiel(view) {
   const mode = view.mode === 'lms' ? 'lms' : 'points';
   const topBar =
@@ -271,14 +320,16 @@ export function renderGroupLiveErgebnis(view, opts = {}) {
     return `<div class="screen group-ergebnis-screen" data-testid="group-ergebnis-screen"><p class="live-ergebnis-loading">Laden …</p></div>`;
   }
   const rematchBusy = opts.rematchBusy ? ' disabled aria-busy="true"' : '';
+  const fastLabel = view.isGeo ? 'Beste Distanz' : 'Schnellste Zeit';
+  const avgLabel = view.isGeo ? 'Ø Distanz' : 'Durchschnitt';
   const stats = `
     <div class="group-ergebnis-stats" data-testid="group-ergebnis-stats">
       <div class="group-ergebnis-stat">
-        <span class="group-ergebnis-stat__label">Schnellste Zeit</span>
+        <span class="group-ergebnis-stat__label">${fastLabel}</span>
         <span class="group-ergebnis-stat__value" data-testid="group-stat-fastest">${escapeHtml(view.stats.fastest)}</span>
       </div>
       <div class="group-ergebnis-stat">
-        <span class="group-ergebnis-stat__label">Durchschnitt</span>
+        <span class="group-ergebnis-stat__label">${avgLabel}</span>
         <span class="group-ergebnis-stat__value" data-testid="group-stat-avg">${escapeHtml(view.stats.average)}</span>
       </div>
     </div>`;

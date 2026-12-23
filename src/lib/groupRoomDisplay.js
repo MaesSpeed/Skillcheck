@@ -1,4 +1,5 @@
 import { liveCodeValidityLabel, normalizeLiveCodeInput } from './liveDuellDisplay.js';
+import { stufeLabel } from '../games/remoteGames.js';
 
 /** @type {readonly string[]} color_index 0..5 */
 export const GROUP_PLAYER_COLOR_HEX = Object.freeze([
@@ -20,6 +21,12 @@ export { liveCodeValidityLabel as groupCodeValidityLabel };
 export function groupModeLabel(mode) {
   if (mode === 'lms') return 'Last Man Standing';
   return 'Punkte (5 Runden)';
+}
+
+/** @param {string | null | undefined} gameId @param {string | null | undefined} stufe */
+export function groupGameLabel(gameId, stufe) {
+  if (gameId === 'geoguess') return `Geo Guess · ${stufeLabel(stufe || 'mittel')}`;
+  return 'Reaktion (Signal)';
 }
 
 /** @param {string | null | undefined} code */
