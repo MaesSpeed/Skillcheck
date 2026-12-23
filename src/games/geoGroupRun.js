@@ -82,6 +82,64 @@ export function geoTargetFaded(geoPhase) {
  * @param {object} json
  * @param {{ isSpectator?: (r: object, j: object) => boolean }} helpers
  */
+/**
+ * @param {object} run
+ * @param {object} json
+ * @param {{ isSpectator?: (r: object, j: object) => boolean, isActiveThisRound?: (r: object, j: object) => boolean }} helpers
+ * @returns {{ mode: 'spectate' | 'waiting' | 'guess' | 'empty', waitLabel?: string, pin?: boolean }}
+ */
+export function groupGeoActionMode(run, json, helpers = {}) {
+  if (helpers.isSpectator?.(run, json)) return { mode: 'spectate' };
+  const geo = run.geo;
+  if (!geo) return { mode: 'empty' };
+  if (geo.geoPhase === 'waiting') return { mode: 'waiting', waitLabel: geo.waitLabel || '' };
+  if (geo.geoPhase === 'guess' && helpers.isActiveThisRound?.(run, json)) {
+    return { mode: 'guess', pin: !!geo.pin };
+  }
+  return { mode: 'empty' };
+}
+
+/**
+ * Aktualisiert #group-geo-action ohne den Festlegen-Button bei jedem Tick neu zu erzeugen.
+ * @param {HTMLElement | null | undefined} el
+ * @param {{ mode: string, waitLabel?: string, pin?: boolean }} state
+ */
+export function syncGroupGeoActionDom(el, state) {
+  if (!el) return;
+  if (state.mode === 'guess') {
+    if (el.dataset.mode !== 'guess') {
+      el.dataset.mode = 'guess';
+      el.innerHTML =
+        '<button type="button" class="geo-btn-gold geo-confirm group-geo-confirm" id="group-geo-confirm" data-testid="group-geo-confirm" disabled>Festlegen</button>';
+    }
+    const btn = el.querySelector('#group-geo-confirm');
+    if (btn) btn.disabled = !state.pin;
+    return;
+  }
+  if (state.mode === 'spectate') {
+    if (el.dataset.mode !== 'spectate') {
+      el.dataset.mode = 'spectate';
+      el.innerHTML =
+        '<p class="group-geo-spectator" data-testid="group-geo-spectator">Ausgeschieden · Du schaust zu</p>';
+    }
+    return;
+  }
+  if (state.mode === 'waiting') {
+    const waitLabel = state.waitLabel || '';
+    if (el.dataset.mode !== 'waiting' || el.dataset.waitLabel !== waitLabel) {
+      el.dataset.mode = 'waiting';
+      el.dataset.waitLabel = waitLabel;
+      el.innerHTML = `<p class="group-geo-wait" data-testid="group-geo-wait"><span class="geo-loading__ring" aria-hidden="true"></span>${escapeHtml(waitLabel)}</p>`;
+    }
+    return;
+  }
+  if (el.dataset.mode !== 'empty') {
+    el.dataset.mode = 'empty';
+    el.dataset.waitLabel = '';
+    el.innerHTML = '';
+  }
+}
+
 export function groupGeoScreenPhase(run, json, helpers = {}) {
   const geo = run.geo;
   const viewPhase = run.view?.phase;
@@ -238,24 +296,9 @@ export function createGeoGroupController(opts = {}) {
   }
 
   function updateAction(run, json) {
-    const geo = run.geo;
+    if (!run?.geo) return;
     const el = document.getElementById('group-geo-action');
-    if (!el || !geo) return;
-    if (ctxHelpers.isSpectator?.(run, json)) {
-      el.innerHTML =
-        '<p class="group-geo-spectator" data-testid="group-geo-spectator">Ausgeschieden · Du schaust zu</p>';
-      return;
-    }
-    if (geo.geoPhase === 'waiting') {
-      el.innerHTML = `<p class="group-geo-wait" data-testid="group-geo-wait"><span class="geo-loading__ring" aria-hidden="true"></span>${escapeHtml(geo.waitLabel || '')}</p>`;
-      return;
-    }
-    if (geo.geoPhase === 'guess' && ctxHelpers.isActiveThisRound?.(run, json)) {
-      const disabled = !geo.pin ? ' disabled' : '';
-      el.innerHTML = `<button type="button" class="geo-btn-gold geo-confirm group-geo-confirm" id="group-geo-confirm" data-testid="group-geo-confirm"${disabled}>Festlegen</button>`;
-      return;
-    }
-    el.innerHTML = '';
+    syncGroupGeoActionDom(el, groupGeoActionMode(run, json, ctxHelpers));
   }
 
   function updateTimer(run) {
@@ -292,8 +335,12 @@ export function createGeoGroupController(opts = {}) {
     const cdWrap = document.getElementById('group-geo-countdown-wrap');
     if (cdWrap) {
       const showCd = geo.geoPhase === 'countdown' && geo.countdownLabel;
+      const cdKey = showCd ? String(geo.countdownLabel) : '';
       cdWrap.hidden = !showCd;
-      cdWrap.innerHTML = showCd ? renderLiveCountdown(geo.countdownLabel, { testId: 'group-countdown' }) : '';
+      if (cdWrap.dataset.cdKey !== cdKey) {
+        cdWrap.dataset.cdKey = cdKey;
+        cdWrap.innerHTML = showCd ? renderLiveCountdown(geo.countdownLabel, { testId: 'group-countdown' }) : '';
+      }
     }
 
     updateTimer(run);
@@ -304,7 +351,15 @@ export function createGeoGroupController(opts = {}) {
       run.view?.phase === 'freeze' || run.view?.phase === 'dust' || geo.geoPhase === 'revealed';
     if (rank) {
       rank.hidden = !showRank;
-      if (showRank) rank.innerHTML = rankingListHtml(run, json);
+      const rankKey = showRank ? String(run.freezeRoundNo ?? run.roundNo ?? '') : '';
+      if (showRank && rank.dataset.rankRound !== rankKey) {
+        rank.dataset.rankRound = rankKey;
+        rank.innerHTML = rankingListHtml(run, json);
+      }
+      if (!showRank && rank.dataset.rankRound) {
+        rank.dataset.rankRound = '';
+        rank.innerHTML = '';
+      }
     }
 
     const loading = document.getElementById('group-geo-loading');

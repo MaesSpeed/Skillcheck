@@ -19,9 +19,12 @@ import {
   shouldScheduleRoundTimeout,
 } from '../src/lib/groupRoomGame.js';
 import {
+  createGeoGroupController,
+  groupGeoActionMode,
   groupGeoScreenPhase,
   renderGroupGeoStageShell,
   shouldShowGeoTargetName,
+  syncGroupGeoActionDom,
 } from '../src/games/geoGroupRun.js';
 import { groupGameLabel } from '../src/lib/groupRoomDisplay.js';
 import { buildGroupRoundDetail, buildGroupEndscreenView } from '../src/lib/groupRoomEndscreen.js';
@@ -90,6 +93,20 @@ function record(name, cond) {
   record('gesuchter Ort in Ratephase', shouldShowGeoTargetName('guess', 'geo') && shouldShowGeoTargetName('waiting', 'geo'));
   record('Zuschauer-Phase', groupGeoScreenPhase({ geo: { geoPhase: 'spectate' }, view: { phase: 'geo' } }, {}, { isSpectator: () => true }) === 'spectate');
   record('Stage-Shell hat Canvas-Host', renderGroupGeoStageShell().includes('group-geo-canvas-host'));
+  record('geoCtrl exportiert syncGeoDom', typeof createGeoGroupController({}).syncGeoDom === 'function');
+  const actionMode = groupGeoActionMode(
+    { geo: { geoPhase: 'guess', pin: { lat: 1, lon: 2 } } },
+    {},
+    { isActiveThisRound: () => true },
+  );
+  record('groupGeoActionMode guess', actionMode.mode === 'guess' && actionMode.pin);
+  const { document: actionDoc } = parseHTML('<div class="group-geo-action" id="group-geo-action"></div>');
+  const actionEl = actionDoc.getElementById('group-geo-action');
+  syncGroupGeoActionDom(actionEl, { mode: 'guess', pin: false });
+  const btnA = actionEl.querySelector('#group-geo-confirm');
+  syncGroupGeoActionDom(actionEl, { mode: 'guess', pin: true });
+  const btnB = actionEl.querySelector('#group-geo-confirm');
+  record('Festlegen-Button bleibt im DOM', btnA === btnB && btnB && !btnB.disabled);
   record('Timeout 30s Geo', shouldScheduleRoundTimeout(0, 29_999, 'geoguess') === false);
   record('Timeout 30s Geo erreicht', shouldScheduleRoundTimeout(0, 30_000, 'geoguess') === true);
   record('Reaktion 12s', shouldScheduleRoundTimeout(0, 12_000, 'reaktion') === true);

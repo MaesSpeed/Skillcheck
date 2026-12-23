@@ -6557,7 +6557,10 @@ html.no-anim .board-frame {
   pointer-events: auto;
 }
 .group-geo-screen .group-geo-hud--top {
-  padding-top: calc(72px + var(--safe-top));
+  padding-top: calc(86px + var(--safe-top));
+}
+.group-geo-screen .geo-timer[hidden] {
+  display: none;
 }
 .group-geo-screen .group-geo-hud--bottom {
   padding-bottom: calc(12px + var(--safe-bottom));

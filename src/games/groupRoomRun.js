@@ -611,7 +611,7 @@ export function createGroupRoomRun(ctx) {
     }
 
     rebuildViewFromJson(run, json);
-    if (gameId === 'geoguess') geoCtrl.syncDom(run, json);
+    if (gameId === 'geoguess') geoCtrl.syncGeoDom(run, json);
     requestRender(run);
   }
 
