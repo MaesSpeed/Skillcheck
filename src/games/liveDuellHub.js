@@ -19,6 +19,7 @@ import {
 
 import { normalizeLiveGame } from '../lib/liveDuellRules.js';
 import { normalizeStufe } from './remoteGames.js';
+import { resolveServerOffsetMs } from '../lib/serverClock.js';
 
 const VERSUS_HOLD_MS = 2200;
 const LIVE_CHOICE_STORAGE_KEY = 'skillcheck-live-game-v1';
@@ -126,14 +127,20 @@ export function createLiveDuellHub(ctx) {
     return 'Warte auf Gegner …';
   }
 
-  function scheduleVersusToSpiel() {
+  /** Versus-Bild bis `started_at` + Haltezeit (Server-Zeit), damit beide gleichzeitig ins Spiel wechseln. */
+  function scheduleVersusToSpiel(stateJson) {
     clearVersusTimer();
+    const startedMs = Date.parse(String(stateJson?.duel?.started_at ?? ''));
+    const serverNowMs = Date.now() + resolveServerOffsetMs(stateJson?.server_time);
+    const delay = Number.isFinite(startedMs)
+      ? Math.max(0, Math.min(VERSUS_HOLD_MS, startedMs + VERSUS_HOLD_MS - serverNowMs))
+      : VERSUS_HOLD_MS;
     versusTimer = setTimeout(() => {
       versusTimer = null;
       if (!state.liveDuel?.duelId) return;
       armUiClickShield?.(320);
       navigate(liveSpielRoute(state.liveDuel.game));
-    }, VERSUS_HOLD_MS);
+    }, delay);
   }
 
   function enterVersus(stateJson) {
@@ -160,9 +167,11 @@ export function createLiveDuellHub(ctx) {
     });
     state.liveIncomingInvite =
       state.liveIncomingInvite?.duelId === stateJson.duel.id ? null : state.liveIncomingInvite;
-    clearVersusTimer();
+    // Weitere Duell-Updates (z. B. Präsenz) dürfen die Versus-Haltezeit nicht neu starten.
+    if (isLivePlayRoute(state.route)) return;
+    if (state.route === 'live-duell-versus' && versusTimer) return;
     navigate('live-duell-versus');
-    scheduleVersusToSpiel();
+    scheduleVersusToSpiel(stateJson);
   }
 
   async function syncDuelState(duelId) {

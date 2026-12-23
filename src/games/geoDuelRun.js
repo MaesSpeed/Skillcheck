@@ -15,7 +15,6 @@ import {
   subscribeLiveDuel,
 } from '../lib/liveDuellClient.js';
 import {
-  computeServerOffsetMs,
   countdownLabelAt,
   LIVE_COUNTDOWN_TOTAL_MS,
   LIVE_POST_START_BUFFER_MS,
@@ -51,13 +50,33 @@ import {
 } from '../ui/geoGuessScreen.js';
 import { animationsOff, clamp01, playTargetReveal, REVEAL } from '../ui/geoReveal.js';
 import { leaveScrimCloseAllowed } from './liveDuellRun.js';
+import { resolveServerOffsetMs, serverClockOffsetMs } from '../lib/serverClock.js';
 
 /** Alle Pins mit Namen, bevor der Ziel-Pin einfliegt. */
 export const GEO_DUEL_PINS_MS = 900;
-/** Nächster Ort startet automatisch so lange nach der Auflösung (Server-Zeit). */
+/** Ratezeit des nächsten Orts beginnt für beide so lange nach der Auflösung (Server-Zeit). */
 export const GEO_DUEL_NEXT_MS = 12_000;
 const SUBMIT_RETRY_MS = 1500;
 const TICK_MS = 100;
+/** Abgleich im Spiel, falls Realtime-Pushes ausbleiben. */
+const RESYNC_POLL_MS = 4000;
+/** Kommt die Auflösung so spät an, wird sie ohne Animation gezeigt (sonst fehlt Ratezeit). */
+const REVEAL_MIN_MS = 5000;
+
+/**
+ * Beginn der Ratezeit (Server-ms) für Ort `roundNo`: Runde 1 nach Versus + Countdown ab `started_at`,
+ * danach fest ab der Auflösung des vorigen Orts. So starten beide Spieler gleichzeitig.
+ * @param {number} roundNo
+ * @param {number} startedAtMs
+ * @param {(no: number) => number | null} resolvedAtMs
+ */
+export function geoDuelGuessStartMs(roundNo, startedAtMs, resolvedAtMs) {
+  if (roundNo <= 1) {
+    return startedAtMs + LIVE_VERSUS_HOLD_MS + LIVE_POST_START_BUFFER_MS + LIVE_COUNTDOWN_TOTAL_MS;
+  }
+  const prev = resolvedAtMs(roundNo - 1);
+  return prev != null && Number.isFinite(prev) ? prev + GEO_DUEL_NEXT_MS : null;
+}
 
 /**
  * @param {{
@@ -133,13 +152,16 @@ export function createGeoDuelRun(ctx) {
       mySide: json.my_side,
       myNameFallback: ctx.loadRemotePlayer() || 'Spieler',
     });
-    const startedAtMs = duel.started_at ? Date.parse(duel.started_at) : now();
-    const offsetMs = computeServerOffsetMs(json.server_time, now());
+    const offsetMs = resolveServerOffsetMs(json.server_time, now());
+    const parsedStart = duel.started_at ? Date.parse(duel.started_at) : NaN;
+    const startedAtMs = Number.isFinite(parsedStart) ? parsedStart : now() + offsetMs;
+    const firstGuessMs = geoDuelGuessStartMs(1, startedAtMs, () => null);
     const rounds = Number(duel.rounds) || LIVE_DUEL_ROUNDS;
     g = {
       duelId: ld.duelId,
       mySide: json.my_side === 'opponent' ? 'opponent' : 'creator',
       offsetMs,
+      startedAtMs,
       stufe: duel.stufe || 'mittel',
       rounds,
       places: geoDuelPlaces(duel.seed, duel.stufe || 'mittel', rounds),
@@ -148,8 +170,8 @@ export function createGeoDuelRun(ctx) {
       scores: { creator: Number(duel.creator_score) || 0, opponent: Number(duel.opponent_score) || 0 },
       roundNo: 1,
       phase: 'loading',
-      countdownStartMs: startedAtMs + LIVE_VERSUS_HOLD_MS + 80,
-      guessStartMs: startedAtMs + LIVE_VERSUS_HOLD_MS + LIVE_POST_START_BUFFER_MS + LIVE_COUNTDOWN_TOTAL_MS,
+      countdownStartMs: firstGuessMs - LIVE_COUNTDOWN_TOTAL_MS,
+      guessStartMs: firstGuessMs,
       countdownLabel: null,
       pin: null,
       submitted: false,
@@ -173,6 +195,8 @@ export function createGeoDuelRun(ctx) {
       tickTimer: null,
       sub: null,
       presenceHb: null,
+      stopResync: null,
+      resyncBusy: false,
     };
     ingestStateJson(json);
     if (!g || g.ended) return;
@@ -184,6 +208,45 @@ export function createGeoDuelRun(ctx) {
     });
     disconnect.setOpponentLastSeen(g.mySide === 'creator' ? duel.opponent_last_seen_at : duel.creator_last_seen_at);
     g.tickTimer = setIntervalImpl(tick, TICK_MS);
+    g.stopResync = startResync(g);
+  }
+
+  /** Nach App-Wechsel, Netzwechsel und alle paar Sekunden: Zustand vom Server holen. */
+  function startResync(sess) {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+    const onVisible = () => {
+      if (document.visibilityState === 'hidden' || g !== sess) return;
+      void syncState();
+    };
+    const poll = setIntervalImpl(onVisible, RESYNC_POLL_MS);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      clearIntervalImpl(poll);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }
+
+  function resolvedAtMs(no) {
+    const r = g?.roundsByNo.get(no);
+    const ms = r?.resolved_at ? Date.parse(r.resolved_at) : NaN;
+    return Number.isFinite(ms) ? ms : null;
+  }
+
+  /** Startzeiten des aktuellen Orts aus dem Server-Zustand (gleich für beide Spieler). */
+  function syncRoundTiming() {
+    if (!g) return;
+    const guess = geoDuelGuessStartMs(g.roundNo, g.startedAtMs, resolvedAtMs) ?? serverNow();
+    g.guessStartMs = guess;
+    g.countdownStartMs = guess - LIVE_COUNTDOWN_TOTAL_MS;
+  }
+
+  /** Vor dem Countdown bleibt der nächste Ort verdeckt, damit niemand früher suchen kann. */
+  function targetPending() {
+    return !!g && g.phase === 'countdown' && g.countdownStartMs != null && serverNow() < g.countdownStartMs;
   }
 
   function ingestStateJson(json) {
@@ -192,11 +255,10 @@ export function createGeoDuelRun(ctx) {
     const rows = json.rounds || [];
     for (const r of rows) g.roundsByNo.set(Number(r.round_no), prepareLiveRoundForDisplay(r, g.mySide));
     const resolved = rows.filter((r) => r.resolved_at).length;
-    // Wiedereinstieg mitten im Duell: direkt beim nächsten offenen Ort weiter.
+    // Wiedereinstieg mitten im Duell: beim nächsten offenen Ort weiter, mit der gemeinsamen Startzeit.
     if (resolved >= g.roundNo && g.phase === 'loading' && resolved < g.rounds) {
       g.roundNo = resolved + 1;
-      g.guessStartMs = serverNow();
-      g.countdownStartMs = null;
+      syncRoundTiming();
     }
     if (json.duel.status === 'finished') onFinished(json);
   }
@@ -253,6 +315,7 @@ export function createGeoDuelRun(ctx) {
 
   function tick() {
     if (!g || g.ended) return;
+    g.offsetMs = serverClockOffsetMs(now()) ?? g.offsetMs;
     const t = serverNow();
 
     const disc = disconnect.evaluate();
@@ -277,7 +340,8 @@ export function createGeoDuelRun(ctx) {
     if (g.phase === 'countdown') {
       if (t >= g.guessStartMs) beginGuess();
       else {
-        const label = g.countdownStartMs != null ? countdownLabelAt(t - g.countdownStartMs) : null;
+        const label =
+          g.countdownStartMs != null && t >= g.countdownStartMs ? countdownLabelAt(t - g.countdownStartMs) : null;
         if (label !== g.countdownLabel) {
           g.countdownLabel = label;
           syncDom();
@@ -309,6 +373,7 @@ export function createGeoDuelRun(ctx) {
     g.retryAtMs = 0;
     g.revealRow = null;
     g.nextAtMs = null;
+    syncRoundTiming();
     if (globe) {
       globe.setUserPin(null);
       globe.setTargetPin(null);
@@ -399,13 +464,14 @@ export function createGeoDuelRun(ctx) {
 
   function beginReveal(row) {
     const sess = g;
+    stopReveal();
     sess.phase = 'reveal';
     sess.revealRow = row;
     sess.submitted = true;
     const resolvedAt = row.resolved_at ? Date.parse(row.resolved_at) : serverNow();
-    sess.nextAtMs = (Number.isFinite(resolvedAt) ? resolvedAt : serverNow()) + GEO_DUEL_NEXT_MS;
+    sess.nextAtMs = (Number.isFinite(resolvedAt) ? resolvedAt : serverNow()) + GEO_DUEL_NEXT_MS - LIVE_COUNTDOWN_TOTAL_MS;
     const pins = revealPins(row);
-    const instant = animationsOff();
+    const instant = animationsOff() || serverNow() > sess.nextAtMs - REVEAL_MIN_MS;
     if (globe) {
       globe.cancelAnimation?.();
       globe.setInteractive(false);
@@ -462,7 +528,6 @@ export function createGeoDuelRun(ctx) {
     }
     stopReveal();
     g.roundNo += 1;
-    g.guessStartMs = serverNow();
     if (globe) {
       const view = { rotate: [randomStartLon(), 18, 0], zoom: 1, shiftY: 0 };
       if (animationsOff()) globe.setView(view);
@@ -527,6 +592,7 @@ export function createGeoDuelRun(ctx) {
   function cleanup() {
     if (g) {
       stopReveal();
+      g.stopResync?.();
       if (g.tickTimer) clearIntervalImpl(g.tickTimer);
       g.sub?.unsubscribe();
       g.presenceHb?.stop();
@@ -624,9 +690,9 @@ export function createGeoDuelRun(ctx) {
             <div class="geo-duel-score" id="geo-duel-score" data-testid="geo-duel-score" aria-label="Stand">${scoreHtml()}</div>
           </div>
           <p class="geo-duel-disc" id="geo-duel-disc" data-testid="live-disconnect-grace"${g.disconnectRemainingMs == null ? ' hidden' : ''}>${g.disconnectRemainingMs == null ? '' : `Gegner offline · ${Math.ceil(g.disconnectRemainingMs / 1000)} s`}</p>
-          <div class="geo-target" id="geo-target">
+          <div class="geo-target${targetPending() ? ' is-pending' : ''}" id="geo-target">
             <p class="geo-target__label">GESUCHTER ORT</p>
-            <p class="geo-target__name" id="geo-target-name" data-testid="geo-target-name">${escapeHtml(p?.name ?? '')}</p>
+            <p class="geo-target__name" id="geo-target-name" data-testid="geo-target-name">${targetPending() ? '' : escapeHtml(p?.name ?? '')}</p>
           </div>
         </div>
         <div class="geo-duel-countdown" id="geo-duel-countdown" data-testid="geo-duel-countdown">${g.phase === 'countdown' && g.countdownLabel ? renderLiveCountdown(g.countdownLabel, { testId: 'live-countdown' }) : ''}</div>
@@ -650,6 +716,9 @@ export function createGeoDuelRun(ctx) {
     if (g.phase === 'waiting') {
       return `<p class="geo-duel-wait" data-testid="geo-duel-wait"><span class="geo-loading__ring" aria-hidden="true"></span>Warte auf ${escapeHtml(g.names[oppSide()])} …</p>`;
     }
+    if (targetPending()) {
+      return '<p class="geo-duel-wait" data-testid="geo-duel-next-wait"><span class="geo-loading__ring" aria-hidden="true"></span>Nächster Ort gleich …</p>';
+    }
     const disabled = g.phase !== 'guess' || !g.pin ? ' disabled' : '';
     return `<button type="button" class="geo-btn-gold geo-confirm" id="geo-confirm" data-testid="geo-confirm"${disabled}>Festlegen</button>`;
   }
@@ -666,7 +735,8 @@ export function createGeoDuelRun(ctx) {
     const score = $('geo-duel-score');
     if (score) score.innerHTML = scoreHtml();
     const name = $('geo-target-name');
-    if (name) name.textContent = place()?.name ?? '';
+    if (name) name.textContent = targetPending() ? '' : place()?.name ?? '';
+    $('geo-target')?.classList.toggle('is-pending', targetPending());
     const cd = $('geo-duel-countdown');
     if (cd) {
       cd.innerHTML =

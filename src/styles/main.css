@@ -7124,6 +7124,10 @@ html.no-anim .board-frame {
     transform 0.45s ease;
 }
 
+.geo-target.is-pending {
+  visibility: hidden;
+}
+
 .geo-target__label {
   font-size: 0.58rem;
   letter-spacing: 0.2em;
