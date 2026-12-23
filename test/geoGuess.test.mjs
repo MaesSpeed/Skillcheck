@@ -87,11 +87,37 @@ record('Level 1 = 3.500 km, Level 9 = 500 km', GEO_GUESS_LEVELS[0].limitKm === 3
 record('5 Orte, 60 s, 2 Joker, 5.000 km Strafe', GEO_GUESS_PLACES_PER_LEVEL === 5 && GEO_GUESS_ROUND_SEC === 60 && GEO_GUESS_JOKERS === 2 && GEO_GUESS_TIMEOUT_PENALTY_KM === 5000);
 
 /* ——— Orte-Pool ——— */
-record(`mind. 270 Orte (${GEO_PLACES.length})`, GEO_PLACES.length >= 270);
+record(`genau 432 Orte (${GEO_PLACES.length})`, GEO_PLACES.length === 432);
 record('IDs eindeutig', new Set(GEO_PLACES.map((p) => p.id)).size === GEO_PLACES.length);
 record('Namen eindeutig', new Set(GEO_PLACES.map((p) => p.name)).size === GEO_PLACES.length);
 for (let lvl = 1; lvl <= 9; lvl++) {
-  record(`Level ${lvl}: großer Pool (≥ 30 Orte)`, placesForTier(lvl).length >= 30);
+  record(`Level ${lvl}: genau 48 Orte (${placesForTier(lvl).length})`, placesForTier(lvl).length === 48);
+}
+{
+  const leicht = new Set([1, 2, 3].flatMap((t) => placesForTier(t).map((p) => p.name)));
+  const musts = [
+    'Eiffelturm',
+    'Pyramiden von Gizeh',
+    'Christusstatue in Rio',
+    'Mount Everest',
+    'Empire State Building',
+    'Berliner Mauer',
+    'Freiheitsstatue',
+    'Big Ben',
+    'Kolosseum',
+    'Taj Mahal',
+    'Opernhaus Sydney',
+    'Niagarafälle',
+    'Rom',
+    'Paris',
+    'Berlin',
+    'London',
+    'New York',
+  ];
+  const missing = musts.filter((n) => !leicht.has(n));
+  record(`Leicht (Level 1–3) enthält die Weltwahrzeichen und Weltstädte (${missing.join(', ') || 'ok'})`, missing.length === 0);
+  const level1 = new Set(placesForTier(1).map((p) => p.name));
+  record('die bekanntesten davon sind in Level 1', musts.every((n) => level1.has(n)));
 }
 for (const p of GEO_PLACES) {
   const [lon, lat] = p.coord;
@@ -193,9 +219,9 @@ for (let lvl = 1; lvl <= 9; lvl++) {
   record('Verlauf getrennt pro Level', saved[2].seen.length === 5 && saved[5].seen.length === 5 && !saved[3]);
   storage.setItem(GEO_SEEN_STORAGE_KEY, '{kaputt');
   record('kaputter Verlauf → leer, Ziehen funktioniert weiter', Object.keys(loadSeenPlaces(storage)).length === 0 && createGeoGuessRun(2, { storage }).places.length === 5);
-  storage.setItem(GEO_SEEN_STORAGE_KEY, JSON.stringify({ 2: { seen: ['gibt-es-nicht', 'tokio'], last: ['tokio'] } }));
+  storage.setItem(GEO_SEEN_STORAGE_KEY, JSON.stringify({ 2: { seen: ['gibt-es-nicht', 'kairo'], last: ['kairo'] } }));
   const next = createGeoGuessRun(2, { rng: mulberry32(3), storage }).places.map((p) => p.id);
-  record('veraltete IDs im Verlauf werden ignoriert, gespielte gemieden', !next.includes('tokio'));
+  record('veraltete IDs im Verlauf werden ignoriert, gespielte gemieden', placesForTier(2).some((p) => p.id === 'kairo') && !next.includes('kairo'));
   const pool = placesForTier(4);
   const almost = pickWithHistory(pool, { seen: pool.slice(0, pool.length - 2).map((p) => p.id), last: pool.slice(25, 30).map((p) => p.id) }, mulberry32(9));
   record(

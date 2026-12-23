@@ -226,7 +226,7 @@ export function createGeoGroupController(opts = {}) {
     let pending = 0;
     for (const id of active) {
       const p = players.find((pl) => String(pl.user_id) === id);
-      if (p?.eliminated_round != null) continue;
+      if (!p || p.left_at || p.eliminated_round != null) continue;
       if (id === myUserId) continue;
       if (!subs[id]) pending += 1;
     }
@@ -267,6 +267,22 @@ export function createGeoGroupController(opts = {}) {
       geo.geoPhase = 'guess';
     }
     geo.countdownLabel = null;
+    restoreOwnSubmission(run, json);
+  }
+
+  /** Reload/Wiedereinstieg nach eigener Abgabe: eigener Pin und Wartezustand statt erneutem Raten. */
+  function restoreOwnSubmission(run, json) {
+    const geo = run.geo;
+    const rs = json?.room?.round_state || {};
+    const me = String(ctxHelpers.myUserId?.() || '');
+    if (!geo || !me || Number(rs.round_number) !== run.roundNo || rs.resolved_at || !rs.submissions?.[me]) return;
+    geo.submitted = true;
+    const mine = json.my_submission;
+    if (mine?.lat != null && mine?.lon != null) {
+      geo.pin = [Number(mine.lon), Number(mine.lat)];
+      globe?.setUserPin(geo.pin);
+    }
+    if (geo.geoPhase === 'guess') geo.geoPhase = 'waiting';
   }
 
   function timeLeftMs(run) {
@@ -322,7 +338,9 @@ export function createGeoGroupController(opts = {}) {
     const geo = run.geo;
     const phase = groupGeoScreenPhase(run, json, ctxHelpers);
     screen.dataset.phase = phase;
-    const p = place(run, run.roundNo);
+    const inReveal =
+      geo.geoPhase === 'reveal' || geo.geoPhase === 'revealed' || run.view?.phase === 'freeze' || run.view?.phase === 'dust';
+    const p = place(run, inReveal && geo.revealHistoryRound != null ? geo.revealHistoryRound : run.roundNo);
     const target = document.getElementById('group-geo-target');
     const targetName = document.getElementById('group-geo-target-name');
     const showName = shouldShowGeoTargetName(geo.geoPhase, run.view?.phase) && p;
@@ -412,8 +430,10 @@ export function createGeoGroupController(opts = {}) {
 
   function beginReveal(run, json, historyEntry) {
     const geo = run.geo;
-    if (!geo || geo.revealHistoryRound === Number(historyEntry.round)) return;
-    geo.revealHistoryRound = Number(historyEntry.round);
+    const revealRound = Number(historyEntry.round);
+    if (!geo || geo.revealHistoryRound === revealRound) return;
+    runGeoRevealCleanup(run);
+    geo.revealHistoryRound = revealRound;
     geo.geoPhase = 'reveal';
     geo.submitted = true;
     const results = historyEntry.results || [];
@@ -434,7 +454,8 @@ export function createGeoGroupController(opts = {}) {
     }
     syncGeoDom(run, json);
     const fly = () => {
-      if (!run.geo || run.geo.geoPhase !== 'reveal' || !globe || !p) return;
+      if (!run.geo || run.geo.geoPhase !== 'reveal' || run.geo.revealHistoryRound !== revealRound) return;
+      if (!globe || !p) return;
       run.geo.revealTimer = null;
       run.geo.revealCancel = playTargetReveal(globe, {
         target: p.coord,
@@ -443,7 +464,7 @@ export function createGeoGroupController(opts = {}) {
         instant,
         onArc: (k) => globe.setGuessPins(pins, { lineProgress: k, showDistance: true }),
         onInfo: () => {
-          if (run.geo) {
+          if (run.geo?.revealHistoryRound === revealRound && run.geo.geoPhase === 'reveal') {
             run.geo.geoPhase = 'revealed';
             syncGeoDom(run, json);
           }
@@ -602,6 +623,7 @@ export function createGeoGroupController(opts = {}) {
   function onRoundAdvanced(run, json) {
     runGeoRevealCleanup(run);
     if (run.geo) {
+      syncGuessTiming(run, json);
       run.geo.revealHistoryRound = null;
       enterGuessRound(run, json);
       syncGeoDom(run, json);

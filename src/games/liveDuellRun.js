@@ -14,10 +14,10 @@ import {
   buildLiveEndscreenView,
   toggleLiveEndscreenRound,
 } from '../lib/liveDuellEndscreen.js';
+import { resolveServerOffsetMs, serverClockOffsetMs } from '../lib/serverClock.js';
 import {
   computeFirstSignalAtServerMs,
   computeNextSignalAtServerMs,
-  computeServerOffsetMs,
   countdownFinished,
   countdownLabelAt,
   createLiveGameViewModel,
@@ -49,6 +49,8 @@ import { renderLiveDuellSpiel, renderLiveDuellErgebnis } from './liveDuellScreen
 import { attachSwipeDismiss } from '../ui/attachSwipeDismiss.js';
 
 export const LIVE_LEAVE_SHEET_OPEN_GUARD_MS = 300;
+/** Abgleich im Spiel, falls Realtime-Pushes ausbleiben. */
+const RESYNC_POLL_MS = 4000;
 
 /** @param {number | null | undefined} openedAtMs @param {number} nowMs */
 export function leaveScrimCloseAllowed(openedAtMs, nowMs, guardMs = LIVE_LEAVE_SHEET_OPEN_GUARD_MS) {
@@ -87,6 +89,8 @@ export function createLiveDuellRun(ctx) {
 
   /** @type {ReturnType<typeof setInterval> | null} */
   let tickTimer = null;
+  /** @type {(() => void) | null} */
+  let stopResyncFn = null;
   /** @type {ReturnType<typeof subscribeLiveDuel> | null} */
   let duelSub = null;
   /** @type {ReturnType<typeof subscribeLiveDuel> | null} */
@@ -159,6 +163,7 @@ export function createLiveDuellRun(ctx) {
   function cleanup() {
     if (tickTimer) clearInterval(tickTimer);
     tickTimer = null;
+    stopResync();
     duelSub?.unsubscribe();
     duelSub = null;
     const run = getRun();
@@ -380,6 +385,11 @@ export function createLiveDuellRun(ctx) {
     try {
       const json = await getLiveDuelState(duelId);
       ctx.state.liveDuel.stateJson = json;
+      const run = getRun();
+      const current = run ? (json?.rounds || []).find((r) => Number(r.round_no) === run.roundNo) : null;
+      if (current?.resolved_at && !run.freezeScheduled && run.pendingResolvedRound !== run.roundNo) {
+        applyRoundRow(current);
+      }
       ingestStateJson(json);
     } catch {
       /* optional */
@@ -397,7 +407,7 @@ export function createLiveDuellRun(ctx) {
     }
     const resolved = rounds.filter((r) => r.resolved_at);
     const openNo = resolved.length + 1;
-    if (openNo > run.roundNo && openNo <= LIVE_DUEL_ROUNDS + 1) {
+    if (openNo > run.roundNo && openNo <= LIVE_DUEL_ROUNDS + 1 && !run.freezeScheduled) {
       run.roundNo = Math.min(openNo, LIVE_DUEL_ROUNDS);
     }
     run.view.pips = buildLiveRoundPips(rounds, run.roundNo);
@@ -449,7 +459,7 @@ export function createLiveDuellRun(ctx) {
 
     const waits = liveRoundWaits(duel.seed, duel.stufe || 'mittel');
     const startedAtMs = duel.started_at ? Date.parse(duel.started_at) : now();
-    const offsetMs = computeServerOffsetMs(json.server_time, now());
+    const offsetMs = resolveServerOffsetMs(json.server_time, now());
 
     const opponentLeaveName =
       json.my_side === 'creator'
@@ -551,7 +561,33 @@ export function createLiveDuellRun(ctx) {
     disconnect.setOpponentLastSeen(oppSeen);
 
     tickTimer = setInterval(tick, run._testFast ? 16 : 50);
+    startResync();
     tick();
+  }
+
+  /** Nach App-Wechsel, Netzwechsel und alle paar Sekunden: Zustand vom Server holen. */
+  function startResync() {
+    stopResync();
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const onVisible = () => {
+      if (document.visibilityState === 'hidden' || !getRun()) return;
+      void syncState();
+    };
+    const poll = setInterval(onVisible, RESYNC_POLL_MS);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
+    window.addEventListener('focus', onVisible);
+    stopResyncFn = () => {
+      clearInterval(poll);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }
+
+  function stopResync() {
+    stopResyncFn?.();
+    stopResyncFn = null;
   }
 
   function tick() {
@@ -559,6 +595,7 @@ export function createLiveDuellRun(ctx) {
     if (!run) return;
 
     const localMs = now();
+    run.offsetMs = serverClockOffsetMs(localMs) ?? run.offsetMs;
     const serverMs = toServerMs(localMs, run.offsetMs);
 
     const disc = disconnect.evaluate();

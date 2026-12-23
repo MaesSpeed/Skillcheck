@@ -167,6 +167,18 @@ const remoteChallengeBusyRef = { value: false };
 
 const app = document.getElementById('app');
 
+/** Live-Screens werden bei jedem Poll/Push neu gezeichnet: kein erneutes Einblenden. */
+const LIVE_STILL_ROUTES = new Set([
+  'live-duell',
+  'live-duell-versus',
+  'live-duell-spiel',
+  'live-duell-geo',
+  'live-duell-ergebnis',
+  'group-live-spiel',
+  'group-live-ergebnis',
+]);
+let lastRenderedRoute = null;
+
 const state = {
   route: 'spielmodus',
   progress: loadProgress(),
@@ -1040,6 +1052,7 @@ const liveHub = createLiveDuellHub({
   armUiClickShield,
   armRemoteBackShield,
   remoteBackShielded,
+  onGroupJoined: (json) => groupHub.enterJoinedRoom(json),
 });
 
 const liveRun = createLiveDuellRun({
@@ -1089,6 +1102,7 @@ groupHub = createGroupRoomHub({
   armUiClickShield,
   remoteBackShielded,
   onRoomStarted: () => {},
+  onDuelJoined: (row) => liveHub.enterJoinedDuel(row),
   onGameStateSync: (json) => {
     const run = groupRun.getRun();
     if (run) groupRun.onStatePushed(json);
@@ -4595,7 +4609,10 @@ function render() {
   app.innerHTML = html;
 
   const screen = app.querySelector('.screen');
+  const rerender = lastRenderedRoute === state.route;
+  lastRenderedRoute = state.route;
   if (!screen) return;
+  if (rerender && LIVE_STILL_ROUTES.has(state.route)) screen.classList.add('screen--still');
   switch (state.route) {
     case 'spielmodus':
       break;

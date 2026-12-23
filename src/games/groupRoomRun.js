@@ -10,30 +10,28 @@ import {
   toggleGroupEndscreenRound,
 } from '../lib/groupRoomEndscreen.js';
 import {
-  GROUP_COUNTDOWN_TOTAL_MS,
-  GROUP_DUST_MS,
-  groupRoundTransitionMs,
   buildGroupSpielRenderKey,
   computeGroupSignalAtServerMs,
-  computeServerOffsetMs,
   countLmsRemaining,
   createGroupGameViewModel,
   bestGeoUserIdFromResults,
   fastestUserIdFromResults,
   formatGroupResultLabel,
   formatLmsStatusPill,
-  findPendingFreezeHistoryEntry,
   groupCountdownFinished,
   groupCountdownLabelAt,
+  groupGameCountdownStartMs,
   initialGroupGameCountdownDone,
-  GROUP_POST_START_BUFFER_MS,
+  latestHistoryEntry,
   localGroupReactionFromTap,
+  planGroupTransition,
   parseGroupRoundSubmissions,
   shouldScheduleRoundTimeout,
   sortPlayersForTopBar,
   toServerMs,
 } from '../lib/groupRoomGame.js';
 import { groupPlayerColorHex } from '../lib/groupRoomDisplay.js';
+import { resolveServerOffsetMs, serverClockOffsetMs } from '../lib/serverClock.js';
 import { leaveScrimCloseAllowed } from './liveDuellRun.js';
 import { renderGroupLiveErgebnis, renderGroupLiveGeoSpiel, renderGroupLiveSpiel } from '../ui/groupGameScreen.js';
 import { attachSwipeDismiss } from '../ui/attachSwipeDismiss.js';
@@ -41,6 +39,10 @@ import { createGeoGroupController } from './geoGroupRun.js';
 import { geoGroupPayload, geoGroupResultRow } from './geoGroup.js';
 
 const LEAVE_SHEET_GUARD_MS = 300;
+const ADVANCE_FETCH_RETRY_MS = 1500;
+const ADVANCE_FETCH_MAX_ATTEMPTS = 40;
+/** Abgleich im Spiel, falls Realtime-Pushes ausbleiben. */
+const RESYNC_POLL_MS = 4000;
 
 /**
  * @param {{
@@ -62,7 +64,17 @@ export function createGroupRoomRun(ctx) {
   const perfNow = ctx.perfNow ?? (() => performance.now());
   const setTimeoutImpl = ctx.setTimeout ?? setTimeout;
   const clearTimeoutImpl = ctx.clearTimeout ?? clearTimeout;
+  const api = {
+    getGroupRoomState,
+    advanceGroupRoundTimeout,
+    submitGroupRoundResult,
+    rematchGroupRoom,
+    ...ctx.api,
+  };
+  /** @type {(() => void) | null} */
+  let stopResyncFn = null;
   const geoCtrl = createGeoGroupController({
+    loadGlobe: ctx.loadGlobe,
     now,
     setTimeout: setTimeoutImpl,
     clearTimeout: clearTimeoutImpl,
@@ -99,6 +111,7 @@ export function createGroupRoomRun(ctx) {
   function cleanup() {
     if (tickTimer) clearInterval(tickTimer);
     tickTimer = null;
+    stopResync();
     const run = getRun();
     if (run?._timeouts) {
       run._timeouts.forEach(clearTimeoutImpl);
@@ -306,45 +319,83 @@ export function createGroupRoomRun(ctx) {
     if (!run || !json?.room) return;
 
     ctx.state.groupRoom.stateJson = json;
-    if (geoCtrl.isGeo(json) && json.my_submission?.lat != null && json.my_submission?.lon != null) {
-      geoCtrl.ensureGeoState(run, json);
-      run.geo.pin = [Number(json.my_submission.lon), Number(json.my_submission.lat)];
-      run.ownSubmitted = true;
-      run.geo.submitted = true;
-    }
     const room = json.room;
     const rs = room.round_state || {};
     const roundNo = Number(rs.round_number) || 1;
     const history = /** @type {Array<Record<string, unknown>>} */ (room.rounds_history || []);
-    const pendingFreeze = findPendingFreezeHistoryEntry(history, run.lastFreezeRound);
+    const latest = latestHistoryEntry(history);
+    const latestRound = latest ? Number(latest.round) || 0 : 0;
+    let pendingFreeze = latest && latestRound > (Number(run.lastFreezeRound) || 0) ? latest : null;
 
-    if (geoCtrl.isGeo(json)) {
-      const lastHist = history[history.length - 1];
-      const revRound = lastHist ? Number(lastHist.round) : 0;
-      if (lastHist && run.geo?.revealHistoryRound !== revRound) {
-        geoCtrl.beginReveal(run, json, lastHist);
+    if (pendingFreeze && !run.freezeScheduled) {
+      const plan = planGroupTransition({
+        gameId: roomGameId(json),
+        entryRound: latestRound,
+        roundState: rs,
+        serverMs: toServerMs(now(), run.offsetMs),
+      });
+      if (plan.skip && room.status !== 'finished') {
+        run.lastFreezeRound = latestRound;
+        if (run.geo) run.geo.revealHistoryRound = latestRound;
+        pendingFreeze = null;
+      } else {
+        if (geoCtrl.isGeo(json)) geoCtrl.beginReveal(run, json, pendingFreeze);
+        beginFreezeFromResolved(pendingFreeze, json, plan);
       }
-    }
-
-    if (pendingFreeze && !run.freezeScheduled && !run.resolvingRound) {
-      beginFreezeFromResolved(pendingFreeze, json);
     }
 
     if (room.status === 'finished') {
       run.pendingFinishJson = json;
       if (!isTransitionBlockingFinish(run) && !pendingFreeze) {
         finishToErgebnis(json);
+        return;
       }
     }
 
     if (!run.freezeScheduled && run.view.phase !== 'freeze' && run.view.phase !== 'dust') {
-      run.roundNo = roundNo;
-      syncRoundTiming(run, json);
+      enterServerRound(run, json);
     }
+    applyOwnSubmission(run, json);
 
     rebuildViewFromJson(run, json);
     run.view.roundNo = roundNo;
     requestRender(run);
+  }
+
+  /** Übernimmt die laufende Server-Runde (auch nach Hintergrund/Netzwechsel mitten im Spiel). */
+  function enterServerRound(run, json) {
+    if (json.room.status !== 'playing') return;
+    const rs = json.room.round_state || {};
+    const roundNo = Number(rs.round_number) || run.roundNo || 1;
+    if (roundNo !== run.roundNo) {
+      run.roundNo = roundNo;
+      run.ownSubmitted = false;
+      run.falseStartLocal = false;
+      run.signalPerfAt = null;
+      run.ownResultLabel = '';
+      run.view.showOwnBallResult = false;
+      run.view.centerBallText = '';
+      if (geoCtrl.isGeo(json)) geoCtrl.onRoundAdvanced(run, json);
+    }
+    syncRoundTiming(run, json);
+  }
+
+  /** Eigene Abgabe der laufenden Runde aus dem Server-Zustand (Reload, verpasste Antwort). */
+  function applyOwnSubmission(run, json) {
+    const rs = json.room.round_state || {};
+    if (Number(rs.round_number) !== run.roundNo || rs.resolved_at) return;
+    const me = myUserId();
+    const submitted = !!(rs.submissions && me && rs.submissions[me]);
+    if (!geoCtrl.isGeo(json)) return;
+    geoCtrl.ensureGeoState(run, json);
+    if (json.my_submission?.lat != null && json.my_submission?.lon != null) {
+      run.geo.pin = [Number(json.my_submission.lon), Number(json.my_submission.lat)];
+    }
+    if (submitted && !run.geo.submitted) {
+      run.ownSubmitted = true;
+      run.geo.submitted = true;
+      if (run.geo.geoPhase === 'guess') run.geo.geoPhase = 'waiting';
+    }
   }
 
   function syncRoundTiming(run, json) {
@@ -379,30 +430,41 @@ export function createGroupRoomRun(ctx) {
     }
   }
 
-  async function tryAdvanceTimeout() {
+  async function tryAdvanceTimeout(attempt = 0) {
     const run = getRun();
     const roomId = ctx.state.groupRoom?.roomId;
     if (!run || !roomId) return;
     const json = ctx.state.groupRoom?.stateJson;
     const rs = json?.room?.round_state || {};
-    if (rs.resolved_at) return;
+    if (rs.resolved_at || json?.room?.status !== 'playing') return;
     const roundNo = Number(rs.round_number) || run.roundNo;
     const startedMs = run.roundStartedAtMs;
     const serverNow = toServerMs(now(), run.offsetMs);
     const gameId = roomGameId(json);
-    if (startedMs == null || !shouldScheduleRoundTimeout(startedMs, serverNow, gameId)) return;
+    if (startedMs == null) return;
+    const retryLater = (ms) => {
+      if (attempt >= ADVANCE_FETCH_MAX_ATTEMPTS) return;
+      schedule(run, () => {
+        const cur = ctx.state.groupRoom?.stateJson?.room?.round_state;
+        if (getRun() === run && Number(cur?.round_number) === roundNo) void tryAdvanceTimeout(attempt + 1);
+      }, run._testFast ? 5 : ms);
+    };
+    if (!shouldScheduleRoundTimeout(startedMs, serverNow, gameId)) {
+      const timeoutMs = gameId === 'geoguess' ? geoCtrl.GEO_GROUP_TIMEOUT_MS : 12_000;
+      retryLater(Math.max(200, startedMs + timeoutMs - serverNow + 100));
+      return;
+    }
     try {
-      run.resolvingRound = true;
-      const next = await advanceGroupRoundTimeout(roomId, roundNo);
-      ingestStateJson(next);
+      const next = await api.advanceGroupRoundTimeout(roomId, roundNo);
+      if (getRun() === run) ingestStateJson(next);
     } catch {
-      /* ignore */
-    } finally {
-      run.resolvingRound = false;
+      if (getRun() !== run) return;
+      resyncNow(run);
+      retryLater(ADVANCE_FETCH_RETRY_MS + Math.floor(Math.random() * 500));
     }
   }
 
-  function beginFreezeFromResolved(entry, json) {
+  function beginFreezeFromResolved(entry, json, plan = null) {
     const run = getRun();
     if (!run || run.freezeScheduled) return;
     run.freezeScheduled = true;
@@ -421,10 +483,18 @@ export function createGroupRoomRun(ctx) {
       }
     }
 
-    const { freezeMs, dustMs } = groupRoundTransitionMs(roomGameId(json));
     const serverMs = toServerMs(now(), run.offsetMs);
-    run.freezeUntilServerMs = serverMs + freezeMs;
-    run.dustUntilServerMs = run.freezeUntilServerMs + dustMs;
+    const timing =
+      plan ??
+      planGroupTransition({
+        gameId: roomGameId(json),
+        entryRound: run.freezeRoundNo,
+        roundState: json?.room?.round_state,
+        serverMs,
+      });
+    run.freezeUntilServerMs = timing.freezeUntilMs;
+    run.dustUntilServerMs = timing.dustUntilMs;
+    const freezeMs = Math.max(0, timing.freezeUntilMs - serverMs);
 
     run.view.phase = 'freeze';
     run.view.centerMode = 'wait';
@@ -472,24 +542,34 @@ export function createGroupRoomRun(ctx) {
       return;
     }
 
-    void getGroupRoomState(ctx.state.groupRoom.roomId)
+    const known = ctx.state.groupRoom?.stateJson;
+    if (known?.room && stateHasAdvanced(known, run.freezeRoundNo)) {
+      ingestStateJson(known);
+      return;
+    }
+    fetchAdvancedState(run, 0);
+  }
+
+  function stateHasAdvanced(json, afterRound) {
+    if (json?.room?.status === 'finished') return true;
+    return (Number(json?.room?.round_state?.round_number) || 0) > (Number(afterRound) || 0);
+  }
+
+  /** Nach der Auflösung: nächsten Zustand holen, bei Fehlern erneut versuchen statt hängen zu bleiben. */
+  function fetchAdvancedState(run, attempt) {
+    const roomId = ctx.state.groupRoom?.roomId;
+    if (!roomId) return;
+    const retry = () => {
+      if (getRun() !== run || attempt >= ADVANCE_FETCH_MAX_ATTEMPTS) return;
+      schedule(run, () => fetchAdvancedState(run, attempt + 1), run._testFast ? 5 : ADVANCE_FETCH_RETRY_MS);
+    };
+    void api.getGroupRoomState(roomId)
       .then((json) => {
-        const r = getRun();
-        if (!r || !json?.room) return;
-        ctx.state.groupRoom.stateJson = json;
-        if (json.room.status === 'finished') {
-          finishToErgebnis(json);
-          return;
-        }
-        const rs = json.room.round_state || {};
-        r.roundNo = Number(rs.round_number) || r.roundNo + 1;
-        r.resolvingRound = false;
-        if (geoCtrl.isGeo(json)) geoCtrl.onRoundAdvanced(r, json);
-        syncRoundTiming(r, json);
-        rebuildViewFromJson(r, json);
-        requestRender(r);
+        if (getRun() !== run || !json?.room) return;
+        ingestStateJson(json);
+        if (!stateHasAdvanced(json, run.freezeRoundNo)) retry();
       })
-      .catch(() => {});
+      .catch(retry);
   }
 
   function isTransitionBlockingFinish(run) {
@@ -518,12 +598,14 @@ export function createGroupRoomRun(ctx) {
     }
     if (tickTimer) clearInterval(tickTimer);
     tickTimer = null;
+    stopResync();
   }
 
   function tick() {
     const run = getRun();
     if (!run) return;
     const localMs = now();
+    run.offsetMs = serverClockOffsetMs(localMs) ?? run.offsetMs;
     const serverMs = toServerMs(localMs, run.offsetMs);
     const json = ctx.state.groupRoom?.stateJson;
     const gameId = roomGameId(json);
@@ -618,7 +700,7 @@ export function createGroupRoomRun(ctx) {
   async function submitGeo(run, payload) {
     const roomId = ctx.state.groupRoom?.roomId;
     if (!run || !roomId || run.ownSubmitted) throw new Error('skip');
-    const json = await submitGroupRoundResult(roomId, run.roundNo, payload ? { payload } : { timeout: true });
+    const json = await api.submitGroupRoundResult(roomId, run.roundNo, payload ? { payload } : { timeout: true });
     run.ownSubmitted = true;
     if (run.geo) {
       run.geo.submitted = true;
@@ -642,7 +724,7 @@ export function createGroupRoomRun(ctx) {
     if (!run || !roomId || run.ownSubmitted) return;
     run.ownSubmitted = true;
     try {
-      const json = await submitGroupRoundResult(roomId, run.roundNo, {
+      const json = await api.submitGroupRoundResult(roomId, run.roundNo, {
         falseStart,
         ms: falseStart ? null : ms,
       });
@@ -669,17 +751,18 @@ export function createGroupRoomRun(ctx) {
     if (!session?.roomId || !session.stateJson) return;
 
     const json = session.stateJson;
-    const offsetMs = computeServerOffsetMs(json.server_time, now());
+    const offsetMs = resolveServerOffsetMs(json.server_time, now());
     const room = json.room;
     const rs = room.round_state || {};
+    const gameId = roomGameId(json);
     const roundNo = Number(rs.round_number) || 1;
     const roundStartedAtMs = rs.started_at ? Date.parse(String(rs.started_at)) : null;
     const serverNowMs = toServerMs(now(), offsetMs);
-    const gameCountdownDone = initialGroupGameCountdownDone(roundNo, roundStartedAtMs, serverNowMs);
-    const countdownStartedAtServerMs =
-      roundStartedAtMs != null && Number.isFinite(roundStartedAtMs)
-        ? roundStartedAtMs + GROUP_POST_START_BUFFER_MS
-        : serverNowMs + 40;
+    const gameCountdownDone = initialGroupGameCountdownDone(roundNo, roundStartedAtMs, serverNowMs, gameId);
+    const countdownStartedAtServerMs = groupGameCountdownStartMs(gameId, roundStartedAtMs, serverNowMs);
+    // Beim (Wieder-)Einstieg sind alle bisherigen Runden schon aufgelöst: keine alte Auflösung nachspielen.
+    const latest = latestHistoryEntry(room.rounds_history || []);
+    const lastResolvedRound = latest ? Number(latest.round) || 0 : 0;
 
     const run = {
       roomId: session.roomId,
@@ -694,13 +777,12 @@ export function createGroupRoomRun(ctx) {
       dustUntilServerMs: null,
       freezeScheduled: false,
       freezeRoundNo: null,
-      lastFreezeRound: null,
+      lastFreezeRound: lastResolvedRound,
       ownSubmitted: false,
       falseStartLocal: false,
       ownResultLabel: '',
       timeoutScheduled: false,
       scheduledTimeoutRound: null,
-      resolvingRound: false,
       pendingFinishJson: null,
       leaveSheetOpenedAt: null,
       pointBadges: null,
@@ -710,19 +792,63 @@ export function createGroupRoomRun(ctx) {
       _testFast: false,
     };
 
-    if (roomGameId(json) === 'geoguess') {
+    if (gameId === 'geoguess') {
       geoCtrl.ensureGeoState(run, json);
+      run.geo.revealHistoryRound = lastResolvedRound || null;
       run.view.phase = 'geo';
     } else {
       run.view.phase = 'countdown';
     }
     setRun(run);
     syncRoundTiming(run, json);
+    applyOwnSubmission(run, json);
     rebuildViewFromJson(run, json);
     requestRender(run);
 
     tickTimer = setInterval(tick, run._testFast ? 16 : 50);
+    startResync(run);
     tick();
+  }
+
+  function resyncNow(run) {
+    const roomId = ctx.state.groupRoom?.roomId;
+    if (!roomId || getRun() !== run || run.resyncBusy) return;
+    run.resyncBusy = true;
+    void api.getGroupRoomState(roomId)
+      .then((json) => {
+        if (getRun() === run && json?.room) ingestStateJson(json);
+      })
+      .catch(() => {})
+      .finally(() => {
+        run.resyncBusy = false;
+      });
+  }
+
+  function startResync(run) {
+    stopResync();
+    if (typeof window === 'undefined') return;
+    const onVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      resyncNow(run);
+    };
+    const poll = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      resyncNow(run);
+    }, RESYNC_POLL_MS);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
+    window.addEventListener('focus', onVisible);
+    stopResyncFn = () => {
+      clearInterval(poll);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }
+
+  function stopResync() {
+    stopResyncFn?.();
+    stopResyncFn = null;
   }
 
   function startErgebnis() {
@@ -819,7 +945,7 @@ export function createGroupRoomRun(ctx) {
     rematchBusy = true;
     ctx.render();
     try {
-      const json = await rematchGroupRoom(roomId);
+      const json = await api.rematchGroupRoom(roomId);
       const newId = json?.room?.id;
       if (!newId) throw new Error('Rematch fehlgeschlagen');
       ctx.state.groupRoom = {

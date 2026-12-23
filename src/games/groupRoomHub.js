@@ -2,7 +2,6 @@ import {
   clearGroupRoomPersistence,
   createGroupRoom,
   getGroupRoomState,
-  joinGroupRoom,
   leaveGroupRoom,
   loadGroupRoomPersistence,
   mapGroupRoomRpcError,
@@ -13,7 +12,8 @@ import {
   subscribeGroupRoom,
   groupRoomSessionShouldPersist,
 } from '../lib/groupRoomClient.js';
-import { normalizeGroupCodeInput } from '../lib/groupRoomDisplay.js';
+import { groupCodeValidityLabel, normalizeGroupCodeInput } from '../lib/groupRoomDisplay.js';
+import { joinLiveCode as defaultJoinLiveCode } from '../lib/liveCodeJoin.js';
 import {
   renderGroupLobbyInRoom,
   renderGroupLobbyPreRoom,
@@ -110,6 +110,13 @@ export function createGroupLobbyResilience(opts) {
   return { start, stop, pollTick };
 }
 
+/** Vergleichsschlüssel ohne die Serverzeit, die sich bei jedem Abruf ändert; mit Code-Gültigkeit. */
+export function groupRoomStateKey(json, nowMs = Date.now()) {
+  if (!json) return '';
+  const { server_time: _serverTime, ...rest } = /** @type {Record<string, any>} */ (json);
+  return `${JSON.stringify(rest)}|${groupCodeValidityLabel(rest.room?.expires_at ?? null, nowMs) ?? ''}`;
+}
+
 export function parseGroupRoomSession(json, userId) {
   if (!json?.room) return null;
   const room = /** @type {Record<string, unknown>} */ (json.room);
@@ -144,6 +151,7 @@ export function createGroupRoomHub(ctx) {
     onRoomStarted,
     onGameStateSync,
   } = ctx;
+  const joinLiveCode = ctx.joinLiveCode ?? defaultJoinLiveCode;
 
   let lobbyBusy = false;
   /** @type {{ unsubscribe: () => void, refreshState?: () => void } | null} */
@@ -215,12 +223,15 @@ export function createGroupRoomHub(ctx) {
     if (!roomId) return;
     try {
       const json = await getGroupRoomState(roomId);
+      const prevKey = groupRoomStateKey(state.groupRoom?.stateJson);
+      const prevRoute = state.route;
       const session = applySessionFromJson(json);
       if (!session) return;
       handleRoomStatus(session);
       if (state.route === 'group-live-spiel' || state.route === 'group-live-ergebnis') {
         onGameStateSync?.(session.stateJson);
       }
+      if (state.route === prevRoute && groupRoomStateKey(session.stateJson) === prevKey) return;
       render();
     } catch {
       /* optional */
@@ -310,6 +321,16 @@ export function createGroupRoomHub(ctx) {
     }
   }
 
+  function enterJoinedRoom(json) {
+    const session = applySessionFromJson(json);
+    if (!session) return;
+    attachRoomSubscription(session.roomId);
+    state.liveEntryMode = 'group';
+    state.groupJoinCode = '';
+    state.groupJoinError = '';
+    if (session.status !== 'lobby') handleRoomStatus(session);
+  }
+
   async function joinByCode(code) {
     if (lobbyBusy) return;
     const norm = String(code ?? state.groupJoinCode ?? '').trim();
@@ -323,12 +344,14 @@ export function createGroupRoomHub(ctx) {
     setBusy(true);
     render();
     try {
-      const json = await joinGroupRoom(norm, { displayName: displayName() });
-      const session = applySessionFromJson(json);
-      if (session) {
-        attachRoomSubscription(session.roomId);
-        state.liveEntryMode = 'group';
+      const res = await joinLiveCode(norm, { displayName: displayName() });
+      if (res?.kind === 'group') {
+        enterJoinedRoom(res.state);
+      } else if (res?.kind === 'duel') {
         state.groupJoinCode = '';
+        await ctx.onDuelJoined?.(res.duel);
+      } else {
+        state.groupJoinError = 'Code nicht gefunden oder abgelaufen';
       }
     } catch (e) {
       state.groupJoinError = isRemoteConnError(e)
@@ -582,6 +605,8 @@ export function createGroupRoomHub(ctx) {
     clearGroupSession,
     detachRoomSubscription,
     attachRoomSubscription,
+    joinByCode,
+    enterJoinedRoom,
     tryRestorePersistedRoom,
     syncRoomState,
     leaveRoom,

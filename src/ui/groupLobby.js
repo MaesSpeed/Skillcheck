@@ -143,7 +143,7 @@ export function renderGroupLobbyPreRoom({
           <input type="text" class="live-lobby-join__input" id="group-join-code-input" data-testid="group-join-code-input"
             value="${escapeHtml(norm)}"
             autocapitalize="characters" autocomplete="off" inputmode="text" maxlength="4"
-            placeholder="XXXX" aria-label="4-stelliger Gruppen-Code"${busy ? ' disabled' : ''} />
+            placeholder="XXXX" aria-label="4-stelliger Code für 1v1 oder Gruppe"${busy ? ' disabled' : ''} />
           <button type="button" class="btn-primary live-lobby-join__go" id="group-join-go" data-testid="group-join-go"${joinDisabled}${busyAttr}>Beitreten</button>
         </div>
       </div>

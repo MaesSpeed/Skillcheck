@@ -60,9 +60,10 @@ export function groupCountdownFinished(elapsedMs) {
  * @param {number | null} roundStartedAtMs
  * @param {number} serverNowMs
  */
-export function initialGroupGameCountdownDone(roundNo, roundStartedAtMs, serverNowMs) {
+export function initialGroupGameCountdownDone(roundNo, roundStartedAtMs, serverNowMs, gameId = 'reaktion') {
   if (roundNo >= 2) return true;
   if (roundStartedAtMs == null || !Number.isFinite(roundStartedAtMs)) return false;
+  if (gameId === 'geoguess') return serverNowMs >= roundStartedAtMs;
   return serverNowMs >= roundStartedAtMs + GROUP_POST_START_BUFFER_MS + GROUP_COUNTDOWN_TOTAL_MS;
 }
 
@@ -124,6 +125,59 @@ export function groupRoundTransitionMs(gameId) {
     return { freezeMs: GROUP_GEO_ROUND_FREEZE_MS, dustMs: GROUP_GEO_DUST_MS };
   }
   return { freezeMs: GROUP_ROUND_FREEZE_MS, dustMs: GROUP_DUST_MS };
+}
+
+/** Übergang endet so lange vor dem Start der nächsten Runde (Server-Zeit). */
+export const GROUP_TRANSITION_MARGIN_MS = 300;
+/** Kürzere Auflösungen lohnen nicht: dann direkt in die nächste Runde. */
+export const GROUP_MIN_FREEZE_MS = 1000;
+
+/**
+ * Zeitplan für Freeze/Dust nach einer aufgelösten Runde. Liegt der Start der nächsten Runde schon im
+ * Zustand, enden die Übergänge für alle gleichzeitig kurz davor (statt ab lokalem Empfang).
+ * `skip`: Geo-Auflösung kam zu spät (z. B. App im Hintergrund) – gleich weiter mit der laufenden Runde.
+ * @param {{ gameId: string, entryRound: number, roundState?: Record<string, unknown> | null, serverMs: number }} p
+ * @returns {{ skip: boolean, freezeUntilMs: number, dustUntilMs: number }}
+ */
+export function planGroupTransition({ gameId, entryRound, roundState, serverMs }) {
+  const { freezeMs, dustMs } = groupRoundTransitionMs(gameId);
+  const local = { skip: false, freezeUntilMs: serverMs + freezeMs, dustUntilMs: serverMs + freezeMs + dustMs };
+  const rs = roundState || {};
+  const nextRound = Number(rs.round_number) || 0;
+  if (nextRound <= Number(entryRound) || rs.resolved_at || !rs.started_at) return local;
+  const nextStartMs = Date.parse(String(rs.started_at));
+  if (!Number.isFinite(nextStartMs)) return local;
+  const anchor = nextStartMs - GROUP_TRANSITION_MARGIN_MS;
+  if (anchor - serverMs >= dustMs + GROUP_MIN_FREEZE_MS) {
+    return { skip: false, freezeUntilMs: anchor - dustMs, dustUntilMs: anchor };
+  }
+  if (gameId === 'geoguess') return { skip: true, freezeUntilMs: serverMs, dustUntilMs: serverMs };
+  return local;
+}
+
+/**
+ * Jüngster Eintrag aus rounds_history.
+ * @param {Array<{ round?: unknown }>} history
+ */
+export function latestHistoryEntry(history) {
+  let best = null;
+  for (const h of history || []) {
+    if (!best || (Number(h.round) || 0) > (Number(best.round) || 0)) best = h;
+  }
+  return best;
+}
+
+/**
+ * Countdown vor Runde 1 (Server-ms). Geo Guess: endet genau mit dem Beginn der Ratezeit (`started_at`),
+ * damit alle die vollen 25 s haben. Reaktion: wie bisher ab `started_at` (Signal liegt dahinter).
+ * @param {string} gameId
+ * @param {number | null} roundStartedAtMs
+ * @param {number} serverNowMs
+ */
+export function groupGameCountdownStartMs(gameId, roundStartedAtMs, serverNowMs) {
+  if (roundStartedAtMs == null || !Number.isFinite(roundStartedAtMs)) return serverNowMs + 40;
+  if (gameId === 'geoguess') return roundStartedAtMs - GROUP_COUNTDOWN_TOTAL_MS;
+  return roundStartedAtMs + GROUP_POST_START_BUFFER_MS;
 }
 
 /**

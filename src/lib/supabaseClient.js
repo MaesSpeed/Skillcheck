@@ -1,3 +1,5 @@
+import { recordServerTimeSample, serverTimeFromRpcBody } from './serverClock.js';
+
 export const SUPABASE_URL = 'https://zozaawdrywyyntybrcng.supabase.co';
 export const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_ilF2IG_BAK5wNaSDIaovCA_AGPX10wS';
 export const SESSION_STORAGE_KEY = 'skillcheck-supabase-session-v1';
@@ -368,11 +370,13 @@ export function createSupabaseClient(options = {}) {
 
   async function rpc(name, params = {}, authRetry = true) {
     const session = await getSession();
+    const sentAt = Date.now();
     const res = await request(`/rest/v1/rpc/${encodeURIComponent(name)}`, {
       method: 'POST',
       headers: { ...AUTH_HEADERS, Authorization: `Bearer ${session.access_token}` },
       body: JSON.stringify(params),
     });
+    const receivedAt = Date.now();
     if (res.status === 401 && authRetry) {
       const current = loadSession();
       try {
@@ -385,8 +389,15 @@ export function createSupabaseClient(options = {}) {
     }
     const body = await res.json().catch(() => null);
     if (res.status === 429) throw err('rate', 'Zu viele Anfragen');
-    if (!res.ok) throw err('rpc', body?.message || body?.msg || body?.error || `RPC ${name} fehlgeschlagen`);
-    return rpcRow(body);
+    if (!res.ok) {
+      throw err('rpc', body?.message || body?.msg || body?.error || `RPC ${name} fehlgeschlagen`, {
+        pgCode: body?.code ?? null,
+        status: res.status,
+      });
+    }
+    const row = rpcRow(body);
+    recordServerTimeSample(serverTimeFromRpcBody(row), sentAt, receivedAt);
+    return row;
   }
 
   return {
