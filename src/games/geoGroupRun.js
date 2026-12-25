@@ -15,7 +15,6 @@ import {
   sortGeoGroupRoundResults,
 } from './geoGroup.js';
 import { normalizeLon } from './geoMath.js';
-import { stufeLabel } from './remoteGames.js';
 import {
   escapeHtml,
   formatTimerClock,
@@ -389,8 +388,6 @@ export function createGeoGroupController(opts = {}) {
       }
     }
 
-    const meta = document.querySelector('[data-testid="group-geo-meta"]');
-    if (meta) meta.textContent = metaLine(run);
   }
 
   function onTap(run, lonLat, json) {
@@ -414,6 +411,15 @@ export function createGeoGroupController(opts = {}) {
     syncGeoDom(run, json);
     try {
       const nextJson = await submitFn(payload);
+      if (!nextJson) {
+        geo.submitting = false;
+        if (!run.ownSubmitted && timeLeftMs(run) > 0) {
+          geo.geoPhase = 'guess';
+          globe?.setInteractive(true);
+        }
+        syncGeoDom(run, ctx.getStateJson?.() ?? json);
+        return;
+      }
       geo.submitted = true;
       geo.submitting = false;
       geo.waitCount = pendingActiveCount(run, nextJson, ctx.myUserId());
@@ -630,11 +636,6 @@ export function createGeoGroupController(opts = {}) {
     }
   }
 
-  function metaLine(run) {
-    const stufe = run.geo?.stufe || 'mittel';
-    return `Geo Guess · ${stufeLabel(stufe)} · Runde ${run.roundNo}`;
-  }
-
   return {
     isGeo,
     GEO_GROUP_TIMEOUT_MS,
@@ -650,7 +651,6 @@ export function createGeoGroupController(opts = {}) {
     lockIn,
     timeLeftMs,
     place,
-    metaLine,
     setCtxHelpers,
     runGeoRevealCleanup,
     _globe: () => globe,

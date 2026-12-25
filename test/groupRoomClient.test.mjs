@@ -12,6 +12,7 @@ if (typeof globalThis.sessionStorage === 'undefined') {
 import {
   createGroupRoomClient,
   mapGroupRoomRpcError,
+  isGroupWrongRoundError,
   saveGroupRoomPersistence,
   loadGroupRoomPersistence,
   clearGroupRoomPersistence,
@@ -41,6 +42,9 @@ assert.equal(mapGroupRoomRpcError({ code: 'offline' }), 'Keine Verbindung, nochm
 assert.equal(mapGroupRoomRpcError({ message: 'Raum ist voll' }), 'Raum ist voll');
 assert.equal(mapGroupRoomRpcError({ message: 'Nur der Gastgeber kann starten' }), 'Nur der Gastgeber kann starten');
 assert.equal(mapGroupRoomRpcError({ message: 'Unexpected' }), 'Aktion fehlgeschlagen, nochmal versuchen');
+assert.equal(isGroupWrongRoundError({ message: 'Falsche Runde' }), true);
+assert.equal(isGroupWrongRoundError({ code: 'wrong_round' }), true);
+assert.equal(isGroupWrongRoundError({ message: 'offline' }), false);
 
 // Code / Modus
 assert.equal(normalizeGroupCodeInput(' abcd '), 'ABCD');

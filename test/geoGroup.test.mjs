@@ -181,13 +181,15 @@ function record(name, cond) {
   record('CSS: Sternenhimmel auf .geo-screen', /\.geo-screen\s*\{[\s\S]*?geo-space-a\.webp/.test(css));
   record('CSS: .group-geo-screen ohne Vollbild-Hintergrund', !/\.group-geo-screen\s*\{[^}]*background\s*:/.test(css));
   const geoDom = parseHTML(
-    renderGroupLiveGeoSpiel({ mode: 'points', pointsSegments: [], topPlayers: [], geoMeta: '1/5' }),
+    renderGroupLiveGeoSpiel({ mode: 'points', pointsSegments: [], topPlayers: [] }),
   ).window.document;
   const shell = geoDom.querySelector('[data-testid="group-live-spiel-geo"]');
   record(
     'Gruppen-Geo: geo-screen + group-geo-screen',
     shell?.classList.contains('geo-screen') && shell.classList.contains('group-geo-screen'),
   );
+  record('Gruppen-Geo: keine group-geo-meta Zeile', geoDom.querySelector('[data-testid="group-geo-meta"]') === null);
+  record('Gruppen-Geo: LMS-Pill/segmente bleiben', geoDom.querySelector('.group-round-seg') !== null);
 }
 
 console.log('geoGroup.test.mjs: alle Tests bestanden');

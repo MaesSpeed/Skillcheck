@@ -1,6 +1,7 @@
 import {
   advanceGroupRoundTimeout,
   getGroupRoomState,
+  isGroupWrongRoundError,
   mapGroupRoomRpcError,
   rematchGroupRoom,
   submitGroupRoundResult,
@@ -311,7 +312,6 @@ export function createGroupRoomRun(ctx) {
       run.view.phase !== 'countdown' &&
       !run.ownSubmitted;
     run.view.gameId = gameId;
-    run.view.geoMeta = gameId === 'geoguess' ? geoCtrl.metaLine(run) : '';
   }
 
   function ingestStateJson(json) {
@@ -700,7 +700,35 @@ export function createGroupRoomRun(ctx) {
   async function submitGeo(run, payload) {
     const roomId = ctx.state.groupRoom?.roomId;
     if (!run || !roomId || run.ownSubmitted) throw new Error('skip');
-    const json = await api.submitGroupRoundResult(roomId, run.roundNo, payload ? { payload } : { timeout: true });
+    const known = ctx.state.groupRoom?.stateJson;
+    const rs = known?.room?.round_state || {};
+    const serverRound = Number(rs.round_number) || run.roundNo || 1;
+    if (
+      !isTransitionBlockingFinish(run) &&
+      run.view.phase !== 'freeze' &&
+      run.view.phase !== 'dust'
+    ) {
+      run.roundNo = serverRound;
+    }
+    let nextJson;
+    try {
+      nextJson = await api.submitGroupRoundResult(
+        roomId,
+        serverRound,
+        payload ? { payload } : { timeout: true },
+      );
+    } catch (e) {
+      if (isGroupWrongRoundError(e)) {
+        run.ownSubmitted = false;
+        if (run.geo) {
+          run.geo.submitted = false;
+          run.geo.submitting = false;
+        }
+        resyncNow(run);
+        return null;
+      }
+      throw e;
+    }
     run.ownSubmitted = true;
     if (run.geo) {
       run.geo.submitted = true;
@@ -715,7 +743,7 @@ export function createGroupRoomRun(ctx) {
         run.ownResultLabel = 'Kein Tipp';
       }
     }
-    return json;
+    return nextJson;
   }
 
   async function submitOwn({ falseStart, ms }) {
@@ -1017,6 +1045,7 @@ export function createGroupRoomRun(ctx) {
       return ctx.state.groupRoom?.stateJson;
     },
     showToast: (e) => ctx.showAppToast(mapGroupRoomRpcError(e), 'bottom'),
+    resyncNow: (r) => resyncNow(r ?? getRun()),
   };
   geoCtrl.setCtxHelpers(geoCtx);
 

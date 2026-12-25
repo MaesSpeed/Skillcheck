@@ -91,11 +91,8 @@ function bottomCard(player) {
 }
 
 /**
- * @param {ReturnType<import('../lib/groupRoomGame.js').createGroupGameViewModel>} view
- */
-/**
  * Geo Guess in der Gruppe: Vollbild-Globus wie 1v1, Chips & HUD als Overlay.
- * @param {ReturnType<import('../lib/groupRoomGame.js').createGroupGameViewModel> & { geoMeta?: string }} view
+ * @param {ReturnType<import('../lib/groupRoomGame.js').createGroupGameViewModel>} view
  */
 export function renderGroupLiveGeoSpiel(view) {
   const mode = view.mode === 'lms' ? 'lms' : 'points';
@@ -125,7 +122,7 @@ export function renderGroupLiveGeoSpiel(view) {
       <div class="group-geo-chrome" id="group-geo-chrome">
         <header class="live-spiel-head group-spiel-head group-spiel-head--geo" data-testid="group-spiel-head">
           <button type="button" class="icon-btn live-spiel-close" id="close-game" data-testid="close-game" aria-label="Verlassen">×</button>
-          <div class="group-spiel-head__meta">${topBar}<p class="group-geo-meta" data-testid="group-geo-meta">${escapeHtml(view.geoMeta || '')}</p></div>
+          <div class="group-spiel-head__meta">${topBar}</div>
           <span class="live-spiel-head__balance" aria-hidden="true"></span>
         </header>
         <div class="group-top-bar group-top-bar--geo${topBarCountCls}" data-testid="group-top-bar">${topChips}</div>
