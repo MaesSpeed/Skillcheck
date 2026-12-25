@@ -150,6 +150,7 @@ export function createGroupRoomHub(ctx) {
     remoteBackShielded,
     onRoomStarted,
     onGameStateSync,
+    getGroupRoomState: fetchRoomState = getGroupRoomState,
   } = ctx;
   const joinLiveCode = ctx.joinLiveCode ?? defaultJoinLiveCode;
 
@@ -222,7 +223,7 @@ export function createGroupRoomHub(ctx) {
   async function syncRoomState(roomId) {
     if (!roomId) return;
     try {
-      const json = await getGroupRoomState(roomId);
+      const json = await fetchRoomState(roomId);
       const prevKey = groupRoomStateKey(state.groupRoom?.stateJson);
       const prevRoute = state.route;
       const session = applySessionFromJson(json);
@@ -261,7 +262,8 @@ export function createGroupRoomHub(ctx) {
     }
     if (status === 'finished') {
       stopLobbyResilience();
-      if (state.route !== 'group-live-ergebnis') {
+      const deferForFinalReveal = state.route === 'group-live-spiel';
+      if (!deferForFinalReveal && state.route !== 'group-live-ergebnis') {
         armUiClickShield?.(320);
         navigate('group-live-ergebnis');
       }

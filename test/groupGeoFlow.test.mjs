@@ -49,7 +49,7 @@ function roundState(no, startedMs, extra = {}) {
   };
 }
 
-function makeHarness({ clockStart, json, api = {} }) {
+function makeHarness({ clockStart, json, api = {}, showAppToast = () => {} }) {
   let clock = clockStart;
   json.server_time = iso(clockStart);
   const timers = [];
@@ -82,11 +82,13 @@ function makeHarness({ clockStart, json, api = {} }) {
     state,
     render: () => {
       app.innerHTML = runCtl.renderPlay();
-      runCtl.bind(app);
+      const screen = app.querySelector('[data-screen="group-live-spiel"]');
+      if (screen?.dataset) delete screen.dataset.geoActionBound;
+      runCtl.bind(screen ?? app);
     },
     navigate: (r) => navigations.push(r),
     supabase: { getAuthUserId: () => 'u1' },
-    showAppToast() {},
+    showAppToast,
     armUiClickShield() {},
     groupHub: { leaveRoom: async () => {} },
     now: () => clock,
@@ -387,6 +389,57 @@ h.runCtl.cleanup();
   const rs = hs.run();
   record('Reload nach Abgabe: eigener Pin, warten', rs.geo.submitted === true && rs.geo.geoPhase === 'waiting' && rs.geo.pin?.[0] === 2);
   hs.runCtl.cleanup();
+}
+
+/* ——— Falsche Runde: still verwerfen, kein störender Toast ——— */
+{
+  const started = T0 + 70_000;
+  let submitCalls = 0;
+  const toasts = [];
+  const j2 = {
+    server_time: iso(started),
+    room: {
+      id: 'room-1',
+      game_id: 'geoguess',
+      stufe: 'leicht',
+      seed: SEED,
+      mode: 'points',
+      status: 'playing',
+      current_round: 2,
+      total_rounds: 5,
+      rounds_history: [{ round: 1, results: [] }],
+      round_state: roundState(2, started),
+    },
+    players,
+    my_submission: null,
+  };
+  const hx = makeHarness({
+    clockStart: started + 300,
+    json: j2,
+    showAppToast: (m) => toasts.push(String(m)),
+    api: {
+      submit: async (_room, round) => {
+        submitCalls += 1;
+        record('sendet Server-Runde trotz veraltetem run.roundNo', round === 2);
+        throw Object.assign(new Error('Falsche Runde'), { code: 'rpc' });
+      },
+      getState: async () => j2,
+    },
+  });
+  hx.runCtl.start();
+  await wait(15);
+  await hx.setClock(started + 2000);
+  hx.run().roundNo = 1;
+  hx.tap(places[1].coord);
+  document.getElementById('group-geo-confirm')?.click();
+  await wait(40);
+  const after = hx.run();
+  record(
+    'Falsche Runde: Abgabe verworfen, kein Toast',
+    submitCalls === 1 && after.geo.submitting === false && toasts.length === 0,
+  );
+  record('Falsche Runde: Resync angefordert', hx.calls.state >= 1);
+  hx.runCtl.cleanup();
 }
 
 console.log('groupGeoFlow tests passed');

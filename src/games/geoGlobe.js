@@ -31,6 +31,8 @@ const LABEL_MIN_AREA_SR = 3e-5;
 export const LABEL_SAFE_RADIUS = 0.92;
 /** Unterhalb dieses Zooms reicht eine ausgedünnte Geometrie (Abweichung < 1 px). */
 const LOD_MAX_ZOOM = 1.6;
+/** Nach Ende von Drag/Pinch/Rad: kurz vereinfachte Geometrie, dann volle Detailstufe. */
+const INTERACTION_LOD_HOLD_MS = 160;
 const LOD_TOLERANCE_DEG = 0.2;
 const HIGHLIGHT_FADE_MS = 280;
 const BADGE_FONT = '600 11px system-ui, sans-serif';
@@ -258,6 +260,12 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
   let labelAnchors = null;
   let cullInfo = null;
   let lodFeatures = null;
+  let interactionLodUntil = 0;
+  /** @type {ReturnType<typeof setTimeout> | 0} */
+  let interactionLodTimer = 0;
+  let canvasPixelW = 0;
+  let canvasPixelH = 0;
+  let canvasLayoutDpr = 1;
 
   const projection = geoOrthographic().clipAngle(90);
   const path = geoPath(projection);
@@ -397,7 +405,7 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
   function visibleCountries() {
     if (!Array.isArray(countries.features)) return countries;
     if (!cullInfo) cullInfo = countries.features.map(featureBounds);
-    const useLod = zoom < LOD_MAX_ZOOM;
+    const useLod = zoom < LOD_MAX_ZOOM || performance.now() < interactionLodUntil;
     if (useLod && !lodFeatures) lodFeatures = countries.features.map(thinFeature);
     const sphereR = sphereRadiusPx();
     const [cx, cy] = projection.translate();
@@ -1096,11 +1104,24 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     cancelAnimation();
   }
 
+  function markInteractionLod() {
+    interactionLodUntil = performance.now() + INTERACTION_LOD_HOLD_MS;
+    if (interactionLodTimer) {
+      clearTimeout(interactionLodTimer);
+      interactionLodTimer = 0;
+    }
+    interactionLodTimer = setTimeout(() => {
+      interactionLodTimer = 0;
+      if (!destroyed) scheduleRender();
+    }, INTERACTION_LOD_HOLD_MS + 16);
+  }
+
   function onPointerDown(event) {
     if (destroyed || !interactive) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
 
     userInterrupted();
+    markInteractionLod();
     canvas.setPointerCapture?.(event.pointerId);
     activePointers.set(event.pointerId, pointerCoords(event));
 
@@ -1131,6 +1152,7 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
       const nextZoom = clampZoom(pinchStartZoom * (dist / pinchStartDist));
       if (nextZoom !== zoom) {
         zoom = nextZoom;
+        markInteractionLod();
         applyProjection();
         scheduleRender();
       }
@@ -1150,6 +1172,7 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
           Math.max(-85, Math.min(85, rotate[1] + dy * k)),
           rotate[2] ?? 0,
         ];
+        markInteractionLod();
         applyProjection();
         scheduleRender();
       }
@@ -1224,6 +1247,7 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
   function stepWheelEase() {
     wheelRaf = 0;
     if (destroyed || wheelTargetZoom == null) return;
+    markInteractionLod();
     const diff = wheelTargetZoom - zoom;
     if (Math.abs(diff) < 0.002) {
       zoom = wheelTargetZoom;
@@ -1245,6 +1269,7 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     if (!dy) return;
     const base = wheelTargetZoom ?? zoom;
     wheelTargetZoom = clampZoom(base * Math.exp(-dy * WHEEL_ZOOM_PER_PX));
+    markInteractionLod();
     if (!wheelRaf) wheelRaf = raf(stepWheelEase);
   }
 
@@ -1267,8 +1292,15 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
     dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
     width = Math.max(1, Math.round(rect.width || canvas.clientWidth || 300));
     height = Math.max(1, Math.round(rect.height || canvas.clientHeight || 300));
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
+    const nextPixelW = Math.round(width * dpr);
+    const nextPixelH = Math.round(height * dpr);
+    if (nextPixelW !== canvasPixelW || nextPixelH !== canvasPixelH || dpr !== canvasLayoutDpr) {
+      canvasPixelW = nextPixelW;
+      canvasPixelH = nextPixelH;
+      canvasLayoutDpr = dpr;
+      canvas.width = nextPixelW;
+      canvas.height = nextPixelH;
+    }
     canvas.style.width = `${width}px`;
     canvas.style.height = `${height}px`;
     applyProjection();
@@ -1334,6 +1366,10 @@ export function createGeoGlobe(canvas, worldData, options = {}) {
   function destroy() {
     if (destroyed) return;
     destroyed = true;
+    if (interactionLodTimer) {
+      clearTimeout(interactionLodTimer);
+      interactionLodTimer = 0;
+    }
     cancelAnimation();
     for (const off of cleanups) off();
     cleanups.length = 0;

@@ -281,6 +281,41 @@ function dragBy(g, c, from, dx, dy) {
   renderGlobe.destroy();
 }
 
+{
+  const resizeCanvas = createMockCanvas(320, 320);
+  let widthWrites = 0;
+  let heightWrites = 0;
+  Object.defineProperty(resizeCanvas, 'width', {
+    enumerable: true,
+    configurable: true,
+    get: () => 320,
+    set: () => {
+      widthWrites += 1;
+    },
+  });
+  Object.defineProperty(resizeCanvas, 'height', {
+    enumerable: true,
+    configurable: true,
+    get: () => 320,
+    set: () => {
+      heightWrites += 1;
+    },
+  });
+  const resizeGlobe = createGeoGlobe(resizeCanvas, world);
+  const afterCreate = widthWrites;
+  resizeGlobe.resize();
+  resizeGlobe.resize();
+  record(
+    'resize ohne Größenänderung setzt canvas.width/height nicht erneut',
+    afterCreate >= 1 && widthWrites === afterCreate && heightWrites === afterCreate,
+  );
+  resizeCanvas.clientWidth = 400;
+  resizeCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 320 });
+  resizeGlobe.resize();
+  record('resize bei neuer Größe aktualisiert Pixelmaße', widthWrites > afterCreate);
+  resizeGlobe.destroy();
+}
+
 const before = canvas._listeners.get('pointerdown')?.length ?? 0;
 record('Listener nach create', before >= 1);
 globe.destroy();

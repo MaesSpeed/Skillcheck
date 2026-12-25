@@ -6668,18 +6668,6 @@ html.no-anim .board-frame {
 .group-geo-rank__row {
   padding: 3px 0;
 }
-.group-geo-meta {
-  max-width: 100%;
-  margin: 2px 0 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 0.62rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  text-align: center;
-}
 .group-lobby-setup-hint {
   margin: 0 0 10px;
   text-align: center;

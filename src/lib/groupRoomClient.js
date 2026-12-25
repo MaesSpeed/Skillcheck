@@ -61,6 +61,12 @@ export function mapGroupRoomRpcError(e) {
   return 'Aktion fehlgeschlagen, nochmal versuchen';
 }
 
+/** @param {unknown} e */
+export function isGroupWrongRoundError(e) {
+  const msg = String(e?.message || e?.msg || '').trim();
+  return e?.code === 'wrong_round' || msg.includes('Falsche Runde');
+}
+
 /**
  * @param {{ roomId: string, userId: string }} session
  */
