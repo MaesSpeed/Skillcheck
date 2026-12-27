@@ -37,6 +37,10 @@ export function renderTageschallengeStart(config) {
   const dateLabel = formatBerlinDateLong(config?.dateKey);
   const rows = STATION_META.map((row, i) => {
     const label = stationTitle(row, config);
+    const tag =
+      row.key === 'signal' && config?.signal?.variant === 'signalwahl'
+        ? '<span class="tc-station-row__tag">mehrfarbig</span>'
+        : '';
     return `
       <li class="tc-station-row" data-testid="tc-station-${row.key}">
         <span class="tc-station-row__no" aria-hidden="true">${i + 1}</span>
@@ -44,6 +48,7 @@ export function renderTageschallengeStart(config) {
         <span class="tc-station-row__text">
           <span class="tc-station-row__name">${escapeHtml(label)}</span>
         </span>
+        ${tag}
       </li>`;
   }).join('');
 
@@ -65,12 +70,12 @@ function formatStationMetric(key, raw) {
   switch (key) {
     case 'signal':
       return raw.signalAvgMs != null && Number.isFinite(raw.signalAvgMs)
-        ? `${Math.round(raw.signalAvgMs)} ms Ø`
+        ? `Ø ${Math.round(raw.signalAvgMs)} ms`
         : '—';
     case 'math':
       return `${Number(raw.mathCorrect) || 0} richtig`;
     case 'simon':
-      return `Länge ${Number(raw.simonBestLength) || 0}`;
+      return `Folge ${Number(raw.simonBestLength) || 0}`;
     case 'geo':
       return `${formatKmNumber(Number(raw.geoTotalKm) || 0)} km`;
     default:
@@ -85,7 +90,7 @@ function placementLine(placement) {
   const pct = Number(placement.percentile);
   if (Number.isFinite(pct) && pct > 0 && pct <= 100) {
     const top = Math.max(1, Math.min(99, Math.round(pct)));
-    return `Top ${top} %`;
+    return `Top ${top} % heute`;
   }
   if (Number.isFinite(rank) && rank >= 1 && Number.isFinite(count) && count >= 1) {
     return `${rank}. bestes Ergebnis von ${count}`;
@@ -121,7 +126,7 @@ export function renderTageschallengeEnd(opts) {
           <span class="tc-end-row__name">${escapeHtml(label)}</span>
           <span class="tc-end-row__metric">${escapeHtml(metric)}</span>
         </div>
-        <span class="tc-end-row__pts geo-num">${pts}</span>
+        <span class="tc-end-row__pts geo-num">${pts} <span class="tc-end-row__pts-max">/ 250</span></span>
       </li>`;
   }).join('');
 

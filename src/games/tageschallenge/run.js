@@ -204,6 +204,7 @@ export function createTageschallengeRun(ctx) {
         const placement = await fetchTageschallengePlacement(run.dateKey);
         if (placement && ctx.state.tageschallenge?.dateKey === run.dateKey) {
           ctx.state.tageschallenge.placement = placement;
+          if (ctx.state.route === 'tageschallenge-end') ctx.render();
         }
       } catch {
         /* optional */
