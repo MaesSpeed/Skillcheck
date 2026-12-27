@@ -48,6 +48,7 @@ export function createTageschallengeHub(ctx) {
       stations: {
         scores: t.scores,
         raw: t.raw,
+        played: t.stationsPlayed ?? null,
         config: t.config ?? dayConfig(),
       },
     });

@@ -12,6 +12,7 @@ import {
   signalAvgMsFromRaw,
   scoreSignalStation,
   expectedMathCorrect,
+  expectedMathCorrectForRun,
   scoreMathStation,
   scoreSimonStation,
   scoreGeoStation,
@@ -21,6 +22,10 @@ import {
 function record(name, cond) {
   assert.ok(cond, name);
   console.log(`ok: ${name}`);
+}
+
+function inRange(n, lo, hi) {
+  return n >= lo && n <= hi;
 }
 
 record('pointsFromZ(0) = 125', Math.abs(pointsFromZ(0) - 125) < 1e-9);
@@ -38,6 +43,9 @@ record(
 
 const atSimpleE = scoreSignalStation({ variant: 'signal', avgMs: E_SIGNAL_SIMPLE });
 record('Signal bei E einfach ≈ 125', Math.abs(atSimpleE - 125) < 0.5);
+
+record('Signal 300 ms ≈ 194', Math.abs(scoreSignalStation({ variant: 'signal', avgMs: 300 }) - 194) < 1.5);
+record('Signal 450 ms ≈ 30', Math.abs(scoreSignalStation({ variant: 'signal', avgMs: 450 }) - 30) < 1.5);
 
 const fasterSimple = scoreSignalStation({ variant: 'signal', avgMs: E_SIGNAL_SIMPLE / 2 });
 record('Schnelleres Signal mehr Punkte', fasterSimple > atSimpleE);
@@ -63,12 +71,31 @@ record(
   expectedMathCorrect(mixedTasks) < expectedMathCorrect(uniformTasks.map((t) => ({ ...t, digits: 1, op: '+' }))),
 );
 
+const mathRunE = expectedMathCorrectForRun(uniformTasks, 45);
+record('Math Erwartung 45 s ≈ 11–12', mathRunE >= 10.5 && mathRunE <= 12.5);
+
 const mathMid = scoreMathStation({
-  correct: expUniform,
+  correct: 11,
   tasks: 10,
   taskConfigs: uniformTasks,
+  timeSec: 45,
 });
-record('Math bei Erwartung ≈ 125', Math.abs(mathMid - 125) < 2);
+record('Math bei Erwartung ≈ 125', Math.abs(mathMid - 125) < 12);
+
+const math8 = scoreMathStation({
+  correct: 8,
+  taskConfigs: uniformTasks,
+  tasks: 10,
+  timeSec: 45,
+});
+const math14 = scoreMathStation({
+  correct: 14,
+  taskConfigs: uniformTasks,
+  tasks: 10,
+  timeSec: 45,
+});
+record('Math 8 richtige 50–70', inRange(math8, 50, 70));
+record('Math 14 richtige 165–200', inRange(math14, 165, 200));
 
 const simonE = scoreSimonStation({ bestLength: E_SIMON });
 record('Simon Länge 8 ≈ 125', Math.abs(simonE - 125) < 0.5);
@@ -80,6 +107,22 @@ record(
   ) < 0.5,
 );
 
+record('Simon Folge 6 ≈ 50–70', inRange(scoreSimonStation({ bestLength: 6 }), 50, 70));
+record('Simon Folge 9 ≈ 155–180', inRange(scoreSimonStation({ bestLength: 9 }), 155, 180));
+record('Simon Folge 11 ≥ 205', scoreSimonStation({ bestLength: 11 }) >= 205);
+
+const GEO_E = 3100;
+record('Geo E=3100 km bei Summe 3100 ≈ 125', Math.abs(scoreGeoStation({ totalKm: GEO_E, expectedKm: GEO_E }) - 125) < 1);
+record(
+  'Geo 2140 km ≈ 170–200',
+  inRange(scoreGeoStation({ totalKm: 2140, expectedKm: GEO_E }), 170, 200),
+);
+record(
+  'Geo 5000 km ≈ 40–60',
+  inRange(scoreGeoStation({ totalKm: 5000, expectedKm: GEO_E }), 40, 60),
+);
+record('Geo 300 km ≥ 240', scoreGeoStation({ totalKm: 300, expectedKm: GEO_E }) >= 240);
+
 const geoE = scoreGeoStation({ totalKm: 1000, expectedKm: 1000 });
 record('Geo bei Erwartung ≈ 125', Math.abs(geoE - 125) < 0.5);
 const geoBetter = scoreGeoStation({ totalKm: 500, expectedKm: 1000 });
@@ -88,10 +131,16 @@ record(
   Math.abs(geoBetter - pointsFromZ(Math.log(2) / GEO_Z_SIGMA)) < 0.5,
 );
 
+record('Geo 0 km = 0 Punkte', scoreGeoStation({ totalKm: 0, expectedKm: GEO_E }) === 0);
+record(
+  'Geo nicht gespielt = 0',
+  scoreGeoStation({ totalKm: 0, expectedKm: GEO_E, played: false }) === 0,
+);
+
 const all = computeAllStationScores(
   {
     signalAvgMs: E_SIGNAL_SIMPLE,
-    mathCorrect: expUniform,
+    mathCorrect: 11,
     simonBestLength: E_SIMON,
     geoTotalKm: 800,
   },
@@ -107,5 +156,21 @@ record(
   'computeAllStationScores Math',
   typeof all.math === 'number' && all.math > 100 && all.math < 150,
 );
+
+const aborted = computeAllStationScores(
+  {
+    signalAvgMs: 400,
+    mathCorrect: 0,
+    simonBestLength: 0,
+    geoTotalKm: 0,
+  },
+  {
+    signal: { variant: 'signal' },
+    math: { taskDifficultyMeta: uniformTasks, taskCount: 10 },
+    geo: { expectedKm: GEO_E },
+  },
+  { signal: false, math: false, simon: false, geo: false },
+);
+record('Abbruch: alle nicht gespielt → 0', Object.values(aborted).every((p) => p === 0));
 
 console.log('tageschallengeScoring tests passed');

@@ -53,9 +53,18 @@ export function createTageschallengeRun(ctx) {
     onDone(totalKm) {
       if (!run) return;
       run.raw.geoTotalKm = totalKm;
+      markStationComplete('geo');
       finishAll();
     },
   });
+
+  function markStationComplete(id) {
+    if (!run) return;
+    if (!run.stationsCompleted) {
+      run.stationsCompleted = { signal: false, math: false, simon: false, geo: false };
+    }
+    run.stationsCompleted[id] = true;
+  }
 
   function stationIndex() {
     return run?.stationIdx ?? 0;
@@ -114,6 +123,7 @@ export function createTageschallengeRun(ctx) {
         simonBestLength: 0,
         geoTotalKm: 0,
       },
+      stationsCompleted: { signal: false, math: false, simon: false, geo: false },
       station: null,
     };
     ctx.state.tageschallengeRun = run;
@@ -173,7 +183,8 @@ export function createTageschallengeRun(ctx) {
       simonBestLength: run.raw.simonBestLength,
       geoTotalKm: run.raw.geoTotalKm,
     };
-    const scores = computeAllStationScores(payload, run.config);
+    const stationsPlayed = { ...run.stationsCompleted };
+    const scores = computeAllStationScores(payload, run.config, stationsPlayed);
     const total = Object.values(scores).reduce((a, b) => a + (Number(b) || 0), 0);
     const result = {
       dateKey: run.dateKey,
@@ -181,6 +192,7 @@ export function createTageschallengeRun(ctx) {
       scores,
       total,
       config: run.config,
+      stationsPlayed,
       placement: null,
       incomplete: false,
       aborted: Boolean(run._aborted),
@@ -202,6 +214,7 @@ export function createTageschallengeRun(ctx) {
           p_geo_km: run.raw.geoTotalKm,
           p_math_task_meta: run.config.math.taskDifficultyMeta,
           p_geo_tiers: (run.config.geo.places || []).map((p) => Number(p.tier)),
+          p_stations_played: stationsPlayed,
         });
       } catch {
         /* offline ok */
@@ -282,6 +295,7 @@ export function createTageschallengeRun(ctx) {
     run.raw.signalSumMs = run.station.sumMs;
     run.raw.signalHits = run.station.hits;
     run.raw.signalMisses = run.station.misses;
+    markStationComplete('signal');
     nextStationOrEnd();
   }
 
@@ -453,6 +467,7 @@ export function createTageschallengeRun(ctx) {
     g._levelEnded = true;
     if (g._timerRaf) cancelAnimationFrame(g._timerRaf);
     run.raw.mathCorrect = g.correct;
+    markStationComplete('math');
     if (!timedOut) {
       nextStationOrEnd();
       return;
@@ -619,6 +634,7 @@ export function createTageschallengeRun(ctx) {
       return;
     }
     run.raw.simonBestLength = g.bestLength;
+    markStationComplete('simon');
     nextStationOrEnd();
   }
 

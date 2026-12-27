@@ -45,7 +45,7 @@ export function renderTageschallengeStart(config) {
     return `
       <li class="tc-station-row" data-testid="tc-station-${row.key}">
         <span class="tc-station-row__no" aria-hidden="true">${i + 1}</span>
-        <span class="tc-station-row__icon">${gameIcon(row.icon)}</span>
+        <span class="tc-station-row__icon"><span class="tc-station-row__icon-ring">${gameIcon(row.icon)}</span></span>
         <span class="tc-station-row__text">
           <span class="tc-station-row__name">${escapeHtml(label)}</span>
         </span>
@@ -64,13 +64,17 @@ export function renderTageschallengeStart(config) {
     </div>`;
 }
 
-function formatStationMetric(key, raw) {
-  if (!raw || typeof raw !== 'object') return '—';
+/**
+ * @param {Partial<Record<'signal'|'math'|'simon'|'geo', boolean>> | null | undefined} played
+ */
+function formatStationMetric(key, raw, played) {
+  if (played && played[key] !== true) return '–';
+  if (!raw || typeof raw !== 'object') return '–';
   switch (key) {
     case 'signal':
       return raw.signalAvgMs != null && Number.isFinite(raw.signalAvgMs)
         ? `Ø ${Math.round(raw.signalAvgMs)} ms`
-        : '—';
+        : '–';
     case 'math':
       return `${Number(raw.mathCorrect) || 0} richtig`;
     case 'simon':
@@ -78,7 +82,7 @@ function formatStationMetric(key, raw) {
     case 'geo':
       return `${formatKmNumber(Number(raw.geoTotalKm) || 0)} km`;
     default:
-      return '—';
+      return '–';
   }
 }
 
@@ -100,13 +104,14 @@ export function renderTageschallengeEnd(opts) {
   const total = Math.round(Number(opts.total) || 0);
   const scores = opts.stations?.scores ?? {};
   const raw = opts.stations?.raw ?? {};
+  const stationsPlayed = opts.stations?.played ?? null;
   const config = opts.stations?.config;
   const placeLine = placementLine(opts.placement);
 
   const rows = STATION_META.map((row) => {
     const label = stationTitle(row, config);
     const pts = Math.round(Number(scores[row.key]) || 0);
-    const metric = formatStationMetric(row.key, raw);
+    const metric = formatStationMetric(row.key, raw, stationsPlayed);
     return `
       <li class="tc-end-row" data-testid="tc-end-${row.key}">
         <span class="tc-end-row__icon">${gameIcon(row.icon)}</span>
@@ -144,7 +149,7 @@ export function renderTageschallengeEnd(opts) {
  * }} shell
  */
 export function renderTageschallengePlayShell(shell) {
-  const badge = shell.badge ?? 'TAGESCHALLENGE';
+  const badge = shell.badge ?? 'Tageschallenge';
   const countdown =
     shell.countdownLabel != null
       ? `<div class="tc-countdown-overlay" data-testid="tc-countdown">${renderLiveCountdown(shell.countdownLabel, { testId: 'tc-live-countdown' })}</div>`

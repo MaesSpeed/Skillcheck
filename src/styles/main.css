@@ -7458,10 +7458,15 @@ html.no-anim .board-frame {
     opacity 0.35s ease;
 }
 
-.geo-screen[data-phase='info'] .geo-info {
+.geo-screen[data-phase='info'] .geo-info,
+.geo-screen[data-phase='reveal'] .geo-info {
   opacity: 1;
   transform: none;
   pointer-events: auto;
+}
+
+.geo-screen[data-phase='reveal'] .geo-info {
+  pointer-events: none;
 }
 
 .geo-info__head {
@@ -7844,11 +7849,22 @@ html.no-anim .geo-joker-pill {
   flex-shrink: 0;
 }
 
+.tc-station-row__icon-ring {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.45rem;
+  height: 2.45rem;
+  border-radius: 50%;
+  border: 1px solid rgba(139, 243, 255, 0.32);
+  color: #8bf3ff;
+  flex-shrink: 0;
+}
+
 .tc-station-row__icon svg {
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 1.35rem;
+  height: 1.35rem;
   display: block;
-  opacity: 0.9;
 }
 
 .tc-station-row__name {
@@ -7990,22 +8006,31 @@ html.no-anim .geo-joker-pill {
 }
 
 .tc-play-top {
-  display: grid;
-  grid-template-columns: 2.5rem 1fr 2.5rem;
-  align-items: start;
-  gap: 0.25rem;
-  padding: 0.55rem 0.5rem 0.35rem;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.55rem 2.25rem 0.4rem;
   z-index: 4;
 }
 
+.tc-play-top .btn-close {
+  position: absolute;
+  left: 0.45rem;
+  top: 0.5rem;
+}
+
 .tc-play-top .tc-play-game {
-  grid-column: 2;
+  margin: 0;
   padding: 0;
+  width: 100%;
+  text-align: center;
   font-size: 1.08rem;
+  font-weight: 600;
 }
 
 .tc-play-meta {
-  grid-column: 2;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -8015,8 +8040,13 @@ html.no-anim .geo-joker-pill {
 
 .tc-play-badge {
   font-size: 0.62rem;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
   color: #8bf3ff;
+  padding: 0.22rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid rgba(139, 243, 255, 0.28);
+  background: rgba(8, 18, 28, 0.45);
 }
 
 
@@ -8099,11 +8129,35 @@ html.no-anim .geo-joker-pill {
 }
 
 @media (max-height: 580px) {
+  .tc-end-screen {
+    padding-top: 0.35rem;
+    min-height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+  .tc-end-screen .tc-title {
+    margin-bottom: 0.15rem;
+    font-size: 1.35rem;
+  }
+  .tc-end-screen .tc-date--muted {
+    margin-bottom: 0.35rem;
+  }
   .tc-end-screen .tc-end-list {
-    margin-bottom: 0.65rem;
+    margin-bottom: 0.5rem;
+    gap: 0.35rem;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .tc-end-screen .tc-end-row {
+    padding: 0.55rem 0.7rem;
   }
   .tc-end-screen .tc-score-hero {
-    margin-bottom: 0.65rem;
+    margin: 0.25rem 0 0.5rem;
+    padding: 0.75rem 0.65rem;
+  }
+  .tc-end-screen .tc-score-hero__value {
+    font-size: 2.25rem;
   }
   .tc-end-done {
     margin-top: auto;

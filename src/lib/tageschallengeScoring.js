@@ -11,9 +11,9 @@ export const SIGNAL_Z_SIGMA = 0.15;
 
 export const E_SIMON = 8;
 /** Z pro Folgeschritt über/unter der Erwartung E_SIMON. */
-export const SIMON_Z_PER_STEP = 0.4;
+export const SIMON_Z_PER_STEP = 0.45;
 
-export const MATH_Z_SIGMA = 0.28;
+export const MATH_Z_SIGMA = 0.32;
 
 export const GEO_Z_SIGMA = 0.35;
 
@@ -37,7 +37,8 @@ export function signalAvgMsFromRaw({ sumMs, hits, misses = 0 }) {
 /**
  * @param {{ variant: 'signal' | 'signalwahl', avgMs: number }} opts
  */
-export function scoreSignalStation({ variant, avgMs }) {
+export function scoreSignalStation({ variant, avgMs, played = true }) {
+  if (played === false) return 0;
   const E = variant === 'signalwahl' ? E_SIGNAL_MULTI : E_SIGNAL_SIMPLE;
   if (!Number.isFinite(avgMs) || avgMs <= 0) return 0;
   const z = Math.log(E / avgMs) / SIGNAL_Z_SIGMA;
@@ -71,20 +72,35 @@ export function expectedMathCorrect(taskConfigs) {
   }, 0);
 }
 
+/** Erwartete richtige Antworten in der Tageschallenge-Zeit (Kalibrierung: 45 s ≈ 11,5 bei Level 5). */
+export function expectedMathCorrectForRun(taskConfigs, timeSec = 45) {
+  const len = Array.isArray(taskConfigs) ? taskConfigs.length : 0;
+  const n = Math.min(len, 12);
+  if (!n) return 0;
+  const slice = taskConfigs.slice(0, n);
+  const perTask = expectedMathCorrect(slice) / n;
+  const secPerTaskRef = 45 / 11.5;
+  return Math.max(0.5, perTask * (timeSec / secPerTaskRef));
+}
+
 /**
  * @param {{ correct: number, tasks?: number, taskConfigs?: object[] }} opts
  */
-export function scoreMathStation({ correct, tasks, taskConfigs }) {
+export function scoreMathStation({ correct, tasks, taskConfigs, timeSec = 45, played = true }) {
+  if (played === false) return 0;
   const configs = Array.isArray(taskConfigs) ? taskConfigs : [];
   const n = configs.length || Number(tasks) || 0;
-  const expected = configs.length ? expectedMathCorrect(configs) : n * 0.85;
+  const expected = configs.length
+    ? expectedMathCorrectForRun(configs, timeSec)
+    : (timeSec / 45) * 11.5;
   if (!n || !Number.isFinite(correct)) return 0;
   const z = Math.log((correct + 0.5) / (expected + 0.5)) / MATH_Z_SIGMA;
   return pointsFromZ(z);
 }
 
 /** @param {{ bestLength?: number | null }} opts */
-export function scoreSimonStation({ bestLength }) {
+export function scoreSimonStation({ bestLength, played = true }) {
+  if (played === false) return 0;
   const len = Number(bestLength);
   if (!Number.isFinite(len) || len < 0) return 0;
   const z = (len - E_SIMON) * SIMON_Z_PER_STEP;
@@ -94,12 +110,12 @@ export function scoreSimonStation({ bestLength }) {
 /**
  * @param {{ totalKm: number, expectedKm: number }} opts
  */
-export function scoreGeoStation({ totalKm, expectedKm }) {
+export function scoreGeoStation({ totalKm, expectedKm, played = true }) {
+  if (played === false) return 0;
   const E = Math.max(1, Number(expectedKm) || 1);
   const km = Number(totalKm);
-  if (!Number.isFinite(km) || km < 0) return 0;
-  const effectiveKm = Math.max(km, 0.1);
-  const z = Math.log(E / effectiveKm) / GEO_Z_SIGMA;
+  if (!Number.isFinite(km) || km < 0 || km === 0) return 0;
+  const z = Math.log(E / km) / GEO_Z_SIGMA;
   return pointsFromZ(z);
 }
 
@@ -107,25 +123,38 @@ export function scoreGeoStation({ totalKm, expectedKm }) {
  * @param {Record<string, unknown>} raw Gameplay-Rohwerte
  * @param {Record<string, unknown>} config Aus buildDailyChallengeConfig
  */
-export function computeAllStationScores(raw, config) {
+/**
+ * @param {Record<string, unknown>} raw
+ * @param {Record<string, unknown>} config
+ * @param {Partial<Record<'signal'|'math'|'simon'|'geo', boolean>> | null} [stationsPlayed]
+ */
+export function computeAllStationScores(raw, config, stationsPlayed = null) {
   const signalCfg = config?.signal ?? {};
   const mathCfg = config?.math ?? {};
   const geoCfg = config?.geo ?? {};
+  const played = (key) => (stationsPlayed == null ? true : stationsPlayed[key] === true);
 
   return {
     signal: scoreSignalStation({
       variant: signalCfg.variant === 'signalwahl' ? 'signalwahl' : 'signal',
       avgMs: Number(raw?.signalAvgMs),
+      played: played('signal'),
     }),
     math: scoreMathStation({
       correct: Number(raw?.mathCorrect),
       tasks: mathCfg.tasks?.length ?? mathCfg.taskCount,
       taskConfigs: mathCfg.taskDifficultyMeta ?? mathCfg.tasks,
+      timeSec: Number(mathCfg.timeSec) || 45,
+      played: played('math'),
     }),
-    simon: scoreSimonStation({ bestLength: raw?.simonBestLength }),
+    simon: scoreSimonStation({
+      bestLength: raw?.simonBestLength,
+      played: played('simon'),
+    }),
     geo: scoreGeoStation({
       totalKm: Number(raw?.geoTotalKm),
       expectedKm: Number(geoCfg.expectedKm),
+      played: played('geo'),
     }),
   };
 }
