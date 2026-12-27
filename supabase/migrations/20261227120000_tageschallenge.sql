@@ -252,7 +252,10 @@ begin
   v_played_signal := (
     case when p_stations_played is null then true
     else coalesce((p_stations_played->>'signal')::boolean, false) end
-  ) and coalesce((p_signal_raw->>'hits')::int, 0) >= 10;
+  ) and (
+    coalesce((p_signal_raw->>'hits')::int, 0)
+    + coalesce((p_signal_raw->>'misses')::int, 0)
+  ) >= 10;
   v_played_math := (
     case when p_stations_played is null then true
     else coalesce((p_stations_played->>'math')::boolean, false) end
