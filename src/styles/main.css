@@ -7766,3 +7766,292 @@ html.no-anim .geo-joker-pill {
     transform: none;
   }
 }
+
+/* Tageschallenge */
+.tc-screen {
+  min-height: 100dvh;
+  padding: 0 1.25rem 2rem;
+  box-sizing: border-box;
+}
+
+.tc-kicker {
+  margin: 0.5rem 0 0;
+  font-size: 0.7rem;
+  letter-spacing: 0.22em;
+  color: var(--text-dim, #8b9aab);
+  text-align: center;
+}
+
+.tc-title {
+  margin: 0.35rem 0 0;
+  font-size: 1.65rem;
+  font-weight: 700;
+  text-align: center;
+  letter-spacing: -0.02em;
+}
+
+.tc-date {
+  margin: 0.35rem 0 1.25rem;
+  text-align: center;
+  color: var(--text-muted, #a8b5c4);
+  font-size: 0.95rem;
+}
+
+.tc-date--muted {
+  margin-bottom: 0.75rem;
+}
+
+.tc-station-list {
+  list-style: none;
+  margin: 0 0 1.5rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.tc-station-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: 14px;
+  background: rgba(12, 18, 28, 0.72);
+  border: 1px solid rgba(139, 243, 255, 0.12);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
+.tc-station-row__no {
+  width: 1.5rem;
+  font-weight: 600;
+  color: #8bf3ff;
+  flex-shrink: 0;
+}
+
+.tc-station-row__icon svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  display: block;
+  opacity: 0.9;
+}
+
+.tc-station-row__name {
+  font-weight: 600;
+  font-size: 0.98rem;
+}
+
+.tc-start-btn,
+.tc-end-done {
+  width: 100%;
+  max-width: 22rem;
+  margin: 0 auto;
+  display: block;
+}
+
+.mode-card--tageschallenge {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  text-align: left;
+  margin-bottom: 0.65rem;
+  background: linear-gradient(135deg, rgba(20, 40, 48, 0.95), rgba(12, 24, 32, 0.95));
+  border-color: rgba(139, 243, 255, 0.28);
+}
+
+.mode-card--tageschallenge .mode-card__sub {
+  font-size: 0.78rem;
+  color: var(--text-muted, #9aabb8);
+  font-weight: 400;
+}
+
+.tc-score-hero {
+  text-align: center;
+  margin: 0.5rem 0 1.25rem;
+  padding: 1.25rem 1rem;
+  border-radius: 16px;
+  background: rgba(8, 14, 22, 0.75);
+  border: 1px solid rgba(139, 243, 255, 0.15);
+}
+
+.tc-score-hero__value {
+  font-size: 2.75rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #e8f8ff;
+}
+
+.tc-score-hero__max {
+  margin: 0.35rem 0 0;
+  font-size: 0.9rem;
+  color: var(--text-muted, #9aabb8);
+}
+
+.tc-score-hero__place {
+  margin: 0.65rem 0 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: #8bf3ff;
+}
+
+.tc-end-list {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.tc-end-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0.65rem;
+  align-items: center;
+  padding: 0.75rem 0.85rem;
+  border-radius: 12px;
+  background: rgba(12, 18, 28, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.tc-end-row__icon svg {
+  width: 1.35rem;
+  height: 1.35rem;
+}
+
+.tc-end-row__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.tc-end-row__name {
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.tc-end-row__metric {
+  font-size: 0.8rem;
+  color: var(--text-muted, #9aabb8);
+}
+
+.tc-end-row__pts {
+  font-weight: 700;
+  font-size: 1.1rem;
+  color: #8bf3ff;
+}
+
+.tc-friends-slot {
+  display: none;
+}
+
+.tc-play-screen {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  position: relative;
+}
+
+.tc-play-top {
+  display: grid;
+  grid-template-columns: 2.5rem 1fr auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 0.75rem 0.25rem;
+  z-index: 4;
+}
+
+.tc-play-top__center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+}
+
+.tc-play-badge {
+  font-size: 0.62rem;
+  letter-spacing: 0.18em;
+  color: #8bf3ff;
+}
+
+.tc-play-progress {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.tc-play-station {
+  font-size: 0.72rem;
+  color: var(--text-muted, #9aabb8);
+  text-align: right;
+  max-width: 5.5rem;
+  line-height: 1.2;
+}
+
+.tc-play-game {
+  margin: 0;
+  padding: 0 1rem 0.35rem;
+  text-align: center;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.tc-play-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.tc-countdown-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 8, 14, 0.55);
+  pointer-events: none;
+}
+
+.tc-signal-wrap,
+.tc-math,
+.tc-simon {
+  height: 100%;
+  padding: 0 0.75rem 1rem;
+  box-sizing: border-box;
+}
+
+.tc-simon {
+  position: relative;
+}
+
+.simon-tc-length {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.85rem;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: #8bf3ff;
+  z-index: 2;
+}
+
+.tc-geo {
+  height: 100%;
+  min-height: 420px;
+}
+
+.tc-math-overlay .gr-zeit-overlay__title {
+  font-size: 0.85rem;
+  letter-spacing: 0.12em;
+}
+
+@media (max-width: 390px) {
+  .tc-title {
+    font-size: 1.45rem;
+  }
+  .tc-play-station {
+    font-size: 0.68rem;
+  }
+}
