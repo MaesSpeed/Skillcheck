@@ -10,7 +10,10 @@ import {
   computeAllStationScores,
   signalAvgMsFromRaw,
 } from '../../lib/tageschallengeScoring.js';
-import { saveTageschallengeResult } from '../../lib/tageschallengeStorage.js';
+import {
+  markTageschallengeDayStarted,
+  saveTageschallengeResult,
+} from '../../lib/tageschallengeStorage.js';
 import {
   fetchTageschallengePlacement,
   submitTageschallengeResult,
@@ -28,12 +31,6 @@ import { escapeHtml } from '../../ui/geoGuessScreen.js';
 import { createTageschallengeGeoStation } from './geoStation.js';
 
 const STATION_ORDER = ['signal', 'math', 'simon', 'geo'];
-const STATION_LABELS = {
-  signal: 'Station 1 · Reaktion',
-  math: 'Station 2 · Rechnen',
-  simon: 'Station 3 · Merken',
-  geo: 'Station 4 · Orte',
-};
 const SIMON_CELL_MS = 380;
 const SIMON_GAP_MS = 140;
 
@@ -99,6 +96,7 @@ export function createTageschallengeRun(ctx) {
   function startNew() {
     cleanup();
     const dateKey = berlinDateKey();
+    markTageschallengeDayStarted(dateKey);
     const config = buildDailyChallengeConfig(dateKey);
     run = {
       dateKey,
@@ -158,6 +156,11 @@ export function createTageschallengeRun(ctx) {
   function finishAll() {
     if (!run || run._finished) return;
     run._finished = true;
+    if (run.station?.type === 'geo') {
+      const gs = geo.getState?.();
+      if (gs) run.raw.geoTotalKm = gs.totalKm;
+      geo.cleanup();
+    }
     cleanupTimers();
     const avgMs = signalAvgMsFromRaw({
       sumMs: run.raw.signalSumMs,
@@ -179,6 +182,8 @@ export function createTageschallengeRun(ctx) {
       total,
       config: run.config,
       placement: null,
+      incomplete: false,
+      aborted: Boolean(run._aborted),
     };
     saveTageschallengeResult(run.dateKey, result);
     ctx.state.tageschallenge = result;
@@ -195,7 +200,8 @@ export function createTageschallengeRun(ctx) {
           p_math_correct: run.raw.mathCorrect,
           p_simon_best: run.raw.simonBestLength,
           p_geo_km: run.raw.geoTotalKm,
-          p_expected_geo_km: run.config.geo.expectedKm,
+          p_math_task_meta: run.config.math.taskDifficultyMeta,
+          p_geo_tiers: (run.config.geo.places || []).map((p) => Number(p.tier)),
         });
       } catch {
         /* offline ok */
@@ -369,19 +375,26 @@ export function createTageschallengeRun(ctx) {
       </div>`;
   }
 
+  function signalwahlGlowStyle(color) {
+    return color ? `--sw-color:${color};--sw-glow:${color}` : '';
+  }
+
   function renderSignalwahlBody(g) {
     const sig = g.signals[g.trial] ?? { kind: 'left', color: '#4F86FF' };
+    const color = sig.color ?? '';
     const orbCls =
       g.phase === 'active'
         ? `signalwahl-orb active${g.ripple ? ' signalwahl-orb--ripple' : ''}`
         : g.phase === 'error'
           ? 'signalwahl-orb error shake'
           : 'signalwahl-orb wait';
-    const style = sig.color ? `style="background:${sig.color}"` : '';
+    const screenGlow = g.phase === 'active' || g.phase === 'error' ? ' signalwahl-screen--glow' : '';
+    const orbStyle = signalwahlGlowStyle(color);
     return `
-      <div class="tc-signal-wrap signalwahl-screen" id="tc-signalwahl-screen" ${style}>
+      <div class="tc-signal-wrap signalwahl-screen${screenGlow}" id="tc-signalwahl-screen" style="${orbStyle}">
+        <div class="signalwahl-edge-glow" aria-hidden="true"></div>
         <div class="game-progress-row">${renderSegmentBar(g.segments, g.count)}</div>
-        <div class="${orbCls}"></div>
+        <div class="${orbCls}" style="${orbStyle}"></div>
         <div class="signalwahl-fields">
           <button type="button" class="signalwahl-field signalwahl-field--left" data-tc-signal-side="left" aria-label="Links">‹</button>
           <button type="button" class="signalwahl-field signalwahl-field--right" data-tc-signal-side="right" aria-label="Rechts">›</button>
@@ -426,6 +439,8 @@ export function createTageschallengeRun(ctx) {
       const label = ctx.app.querySelector('#tc-math-timer-label');
       if (fill) fill.style.transform = `scaleX(${g.timerPct / 100})`;
       if (label) label.textContent = `${g.timerSec} s`;
+      const bar = ctx.app.querySelector('.tc-math .timer-bar');
+      if (bar) bar.classList.toggle('timer-bar--low', g.timerSec <= 5);
       if (left <= 0) endMathStation({ timedOut: true });
       else g._timerRaf = requestAnimationFrame(tick);
     };
@@ -502,11 +517,11 @@ export function createTageschallengeRun(ctx) {
       ? `<div class="gr-zeit-overlay tc-math-overlay" data-testid="tc-math-overlay">
           <div class="gr-zeit-overlay__scrim"></div>
           <div class="gr-zeit-overlay__card progress-card progress-card--glass">
-            <p class="gr-zeit-overlay__title">Zeit abgelaufen</p>
-            <p class="gr-zeit-overlay__sub">${g.correct} richtig</p>
+            <p class="gr-zeit-overlay__title">Zeit abgelaufen · ${g.correct} richtig</p>
           </div>
         </div>`
       : '';
+    const timerLowCls = g.timerSec <= 5 ? ' timer-bar--low' : '';
     return `
       <div class="tc-math grundrechnen-screen">
         <div class="math-area">
@@ -521,7 +536,7 @@ export function createTageschallengeRun(ctx) {
             <button type="button" class="backspace" data-action="back" aria-label="Löschen">⌫</button>
           </div>
         </div>
-        <div class="timer-bar timer-bar--grundrechnen" aria-hidden="true">
+        <div class="timer-bar timer-bar--grundrechnen${timerLowCls}" aria-hidden="true">
           <div class="timer-bar__fill" id="tc-math-timer-fill" style="transform: scaleX(${g.timerPct / 100})"></div>
           <span class="timer-bar__label" id="tc-math-timer-label">${g.timerSec} s</span>
         </div>
@@ -644,8 +659,6 @@ export function createTageschallengeRun(ctx) {
       else if (run.station?.type === 'geo') body = geo.renderHtml();
     }
     return renderTageschallengePlayShell({
-      stationIndex: stationIndex(),
-      stationLabel: STATION_LABELS[stId] ?? 'Station',
       gameName: gameNameForStation(stId),
       progress: progressLabel(),
       countdownLabel: run.phase === 'countdown' ? run.countdownLabel : null,
@@ -664,8 +677,8 @@ export function createTageschallengeRun(ctx) {
         }, 2500);
         return;
       }
-      cleanup();
-      ctx.navigate('spielmodus');
+      run._aborted = true;
+      finishAll();
     });
     if (run.station?.type === 'signal') {
       root.querySelector('#tc-signal-screen')?.addEventListener('pointerdown', (e) => {
@@ -720,5 +733,6 @@ export function createTageschallengeRun(ctx) {
     cleanup,
     restore,
     getRun: () => run,
+    getGeo: () => geo,
   };
 }

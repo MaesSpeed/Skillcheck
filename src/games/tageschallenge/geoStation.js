@@ -10,7 +10,6 @@ import {
   formatTimerClock,
   GLOBE_RADIUS_FACTOR,
   measureGuessLayout,
-  measureRevealArea,
   STOPWATCH_SVG,
 } from '../../ui/geoGuessScreen.js';
 import { formatDistanceKm, normalizeLon } from '../geoMath.js';
@@ -19,6 +18,27 @@ import { animationsOff, clamp01, playTargetReveal } from '../../ui/geoReveal.js'
 
 const AUTO_ADVANCE_MS = 1200;
 const TICK_MS = 50;
+const INFO_FALLBACK_PX = 220;
+
+function measureTcRevealArea(globe, $) {
+  const size = globe?.getSize() ?? { width: 375, height: 500 };
+  const topBar = $('tc-geo-target');
+  const info = $('tc-geo-info');
+  const top = topBar ? (topBar.offsetTop || 0) + (topBar.offsetHeight || 0) + 8 : 80;
+  const infoTop = info?.offsetHeight ? info.offsetTop : size.height - INFO_FALLBACK_PX;
+  const bottom = Math.max(top + 120, Math.min(size.height, infoTop - 10));
+  return {
+    top,
+    bottom,
+    centerY: (top + bottom) / 2,
+    radius: Math.min(size.width, bottom - top) / 2,
+  };
+}
+
+function confirmButtonHtml(s) {
+  const disabled = s.phase !== 'guess' || !s.pin;
+  return `<button type="button" class="geo-btn-gold geo-confirm" id="tc-geo-confirm" data-testid="tc-geo-confirm"${disabled ? ' disabled' : ''}>Festlegen</button>`;
+}
 
 /**
  * @param {{
@@ -28,8 +48,18 @@ const TICK_MS = 50;
  *   now?: () => number,
  * }} opts
  */
+function resolveLoadGlobe(opts) {
+  if (opts.loadGlobe) return opts.loadGlobe;
+  try {
+    const hook = typeof globalThis !== 'undefined' ? globalThis.__skillcheck?._testGeoLoader : null;
+    if (hook) return hook;
+  } catch {
+    /* ignore */
+  }
+  return loadGeoGlobe;
+}
+
 export function createTageschallengeGeoStation(opts) {
-  const loadGlobe = opts.loadGlobe ?? loadGeoGlobe;
   const now = opts.now ?? (() => performance.now());
 
   /** @type {Record<string, any> | null} */
@@ -99,11 +129,8 @@ export function createTageschallengeGeoStation(opts) {
           </div>
         </div>
         <div class="geo-hud geo-hud--top" id="tc-geo-hud-top">
-          <div class="geo-top" id="tc-geo-top">
-            <div class="geo-top__text">
-              <span class="geo-top__name">Geo Guess</span>
-              <span class="geo-top__meta" id="tc-geo-meta">${meta}</span>
-            </div>
+          <div class="geo-top tc-geo-top" id="tc-geo-top">
+            <span class="geo-top__meta tc-geo-meta" id="tc-geo-meta">${meta}</span>
           </div>
           <div class="geo-target" id="tc-geo-target">
             <p class="geo-target__label">GESUCHTER ORT</p>
@@ -118,9 +145,7 @@ export function createTageschallengeGeoStation(opts) {
               <span class="geo-timer__unit">SEK</span>
               <span class="geo-timer__line" aria-hidden="true"><span class="geo-timer__fill" id="tc-geo-timer-fill" style="transform:scaleX(${clamp01(timeLeft / GEO_DUEL_ROUND_MS)})"></span></span>
             </div>
-            <div class="geo-duel-action" id="tc-geo-action">
-              ${s.phase === 'guess' ? `<button type="button" class="geo-btn-gold geo-confirm" id="tc-geo-confirm" data-testid="tc-geo-confirm"${s.pin ? '' : ' disabled'}>Festlegen</button>` : ''}
-            </div>
+            <div class="geo-duel-action" id="tc-geo-action">${confirmButtonHtml(s)}</div>
           </div>
         </div>
         <div class="geo-info" id="tc-geo-info">${info}</div>
@@ -143,6 +168,11 @@ export function createTageschallengeGeoStation(opts) {
     const fill = $('tc-geo-timer-fill');
     if (fill) fill.style.transform = `scaleX(${clamp01(s.timeLeftMs / GEO_DUEL_ROUND_MS)})`;
     $('tc-geo-timer')?.classList.toggle('is-low', s.timeLeftMs <= 10000);
+    const action = $('tc-geo-action');
+    if (action && !action.querySelector('#tc-geo-confirm')) {
+      action.innerHTML = confirmButtonHtml(s);
+      $('tc-geo-confirm')?.addEventListener('click', onConfirm);
+    }
     const btn = $('tc-geo-confirm');
     if (btn) btn.disabled = s.phase !== 'guess' || !s.pin;
   }
@@ -184,7 +214,7 @@ export function createTageschallengeGeoStation(opts) {
     s.loadStarted = true;
     const sess = s;
     try {
-      const { createGeoGlobe, worldData } = await loadGlobe();
+      const { createGeoGlobe, worldData } = await resolveLoadGlobe(opts)();
       if (s !== sess) return;
       const canvas = ensureCanvas();
       fitCanvasToHost();
@@ -199,6 +229,7 @@ export function createTageschallengeGeoStation(opts) {
       sess.timeLeftMs = GEO_DUEL_ROUND_MS;
       sess.loadError = false;
       $('tc-geo-loading')?.setAttribute('hidden', '');
+      syncDom();
     } catch {
       if (s !== sess) return;
       sess.loadError = true;
@@ -237,10 +268,11 @@ export function createTageschallengeGeoStation(opts) {
     }
     const target = p?.coord;
     if (globe && target && !animationsOff()) {
+      const guesses = s.pin ? [s.pin] : [];
       s.revealCancel = playTargetReveal(globe, {
         target,
-        pin: s.pin,
-        measure: () => measureRevealArea({ width: canvasEl.clientWidth, height: canvasEl.clientHeight }),
+        guesses,
+        area: measureTcRevealArea(globe, $),
       });
     } else if (globe && target) {
       globe.setTargetPin(target);
@@ -272,8 +304,7 @@ export function createTageschallengeGeoStation(opts) {
     if ($('tc-geo-target-name') && p) $('tc-geo-target-name').textContent = p.name;
     const action = $('tc-geo-action');
     if (action) {
-      action.innerHTML =
-        '<button type="button" class="geo-btn-gold geo-confirm" id="tc-geo-confirm" data-testid="tc-geo-confirm" disabled>Festlegen</button>';
+      action.innerHTML = confirmButtonHtml(s);
       $('tc-geo-confirm')?.addEventListener('click', onConfirm);
     }
     syncDom();
@@ -348,6 +379,7 @@ export function createTageschallengeGeoStation(opts) {
     tick,
     onTap,
     onConfirm,
+    onTimeout,
     cleanup,
     getState: () => s,
   };

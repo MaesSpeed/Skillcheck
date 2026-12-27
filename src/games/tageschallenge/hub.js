@@ -1,6 +1,9 @@
 import { buildDailyChallengeConfig } from '../../lib/tageschallengeConfig.js';
 import { berlinDateKey } from '../../lib/tageschallengeDate.js';
-import { loadTageschallengeResult } from '../../lib/tageschallengeStorage.js';
+import {
+  isTageschallengeDayConsumed,
+  loadTageschallengeResult,
+} from '../../lib/tageschallengeStorage.js';
 import { renderTageschallengeEnd, renderTageschallengeStart } from './screens.js';
 
 /**
@@ -20,7 +23,7 @@ export function createTageschallengeHub(ctx) {
   function openTageschallenge() {
     const dateKey = berlinDateKey();
     const saved = loadTageschallengeResult(dateKey);
-    if (saved) {
+    if (saved && isTageschallengeDayConsumed(dateKey)) {
       ctx.state.tageschallenge = saved;
       ctx.navigate('tageschallenge-end');
       return;

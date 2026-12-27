@@ -26,6 +26,24 @@ export function loadTageschallengeResult(dateKey) {
   return row && typeof row === 'object' ? row : null;
 }
 
+/** Tag verbraucht, sobald gestartet (auch bei Abbruch). */
+export function isTageschallengeDayConsumed(dateKey) {
+  return Boolean(loadTageschallengeResult(dateKey));
+}
+
+/** @param {string} dateKey Markiert den Tag als gestartet (ohne vollständiges Ergebnis). */
+export function markTageschallengeDayStarted(dateKey) {
+  if (!dateKey || loadTageschallengeResult(dateKey)) return;
+  saveTageschallengeResult(dateKey, {
+    dateKey,
+    started: true,
+    incomplete: true,
+    raw: {},
+    scores: { signal: 0, math: 0, simon: 0, geo: 0 },
+    total: 0,
+  });
+}
+
 /** @param {string} dateKey */
 export function saveTageschallengeResult(dateKey, result) {
   if (!dateKey || !result || typeof result !== 'object') return;

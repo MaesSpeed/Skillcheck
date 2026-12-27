@@ -37,7 +37,7 @@ alter table public.tageschallenge_results enable row level security;
 
 drop policy if exists tageschallenge_results_select on public.tageschallenge_results;
 create policy tageschallenge_results_select on public.tageschallenge_results
-  for select to authenticated using (true);
+  for select to authenticated using (player_id = auth.uid());
 
 drop policy if exists tageschallenge_results_deny_write on public.tageschallenge_results;
 create policy tageschallenge_results_deny_write on public.tageschallenge_results
@@ -83,16 +83,69 @@ returns int language sql immutable set search_path = public as $$
   end from parms;
 $$;
 
-create or replace function public._tc_score_math(p_correct int, p_tasks int default 40)
+create or replace function public._tc_math_op_factor(p_op text)
+returns float8 language sql immutable set search_path = public as $$
+  select case coalesce(p_op, '+')
+    when '+' then 1.0 when '-' then 1.12 when '×' then 1.42 when '÷' then 1.52 when '%' then 1.72
+    else 1.2 end;
+$$;
+
+create or replace function public._tc_math_task_weight(p_op text, p_digits int)
+returns float8 language sql immutable set search_path = public as $$
+  select public._tc_math_op_factor(p_op) * case greatest(1, least(3, coalesce(p_digits, 1)))
+    when 1 then 1.0 when 2 then 1.32 when 3 then 1.65 else 1.1 + (greatest(1, p_digits) - 1) * 0.3 end;
+$$;
+
+create or replace function public._tc_expected_math_from_meta(p_meta jsonb)
+returns float8 language plpgsql immutable set search_path = public as $$
+declare
+  elem jsonb;
+  n int := 0;
+  log_sum float8 := 0;
+  w float8;
+  log_mean float8;
+  expected float8 := 0;
+begin
+  if p_meta is null or jsonb_typeof(p_meta) <> 'array' or jsonb_array_length(p_meta) < 1 then
+    return 0;
+  end if;
+  for elem in select value from jsonb_array_elements(p_meta) as t(value) loop
+    w := greatest(0.05::float8, public._tc_math_task_weight(elem->>'op', (elem->>'digits')::int));
+    n := n + 1;
+    log_sum := log_sum + ln(w);
+  end loop;
+  if n = 0 then return 0; end if;
+  log_mean := log_sum / n;
+  for elem in select value from jsonb_array_elements(p_meta) as t(value) loop
+    w := greatest(0.05::float8, public._tc_math_task_weight(elem->>'op', (elem->>'digits')::int));
+    expected := expected + least(1.0::float8, 2.0 / (1 + exp(ln(w) - log_mean)));
+  end loop;
+  return expected;
+end; $$;
+
+create or replace function public._tc_score_math(p_correct int, p_expected float8)
 returns int language sql immutable set search_path = public as $$
   select case
-    when p_tasks <= 0 then 0
+    when coalesce(p_expected, 0) <= 0 then 0
     else floor(
       public._tc_points_from_z(
-        ln((greatest(0, p_correct) + 0.5) / (p_tasks * 0.85 + 0.5)) / 0.28
+        ln((greatest(0, p_correct) + 0.5) / (p_expected + 0.5)) / 0.28
       ) + 0.5
     )::int
   end;
+$$;
+
+create or replace function public._tc_geo_limit_km_for_tier(p_tier int)
+returns numeric language sql immutable set search_path = public as $$
+  select (case greatest(1, least(9, coalesce(p_tier, 1)))
+    when 1 then 3500 when 2 then 3000 when 3 then 2500 when 4 then 2000 when 5 then 1600
+    when 6 then 1300 when 7 then 1000 when 8 then 750 else 500 end)::numeric / 5;
+$$;
+
+create or replace function public._tc_geo_expected_from_tiers(p_tiers int[])
+returns numeric language sql immutable set search_path = public as $$
+  select coalesce(sum(public._tc_geo_limit_km_for_tier(t)), 0)
+  from unnest(coalesce(p_tiers, array[]::int[])) as t;
 $$;
 
 create or replace function public._tc_score_simon(p_best int)
@@ -117,7 +170,8 @@ create or replace function public.submit_tageschallenge_result(
   p_math_correct int,
   p_simon_best int,
   p_geo_km numeric,
-  p_expected_geo_km numeric default null
+  p_math_task_meta jsonb default null,
+  p_geo_tiers int[] default null
 )
 returns public.tageschallenge_results
 language plpgsql security definer set search_path = public as $$
@@ -125,7 +179,9 @@ declare
   v_uid uuid := public._tc_require_player();
   v_row public.tageschallenge_results;
   v_ps int; v_pm int; v_pz int; v_pg int; v_total int;
-  v_geo_e numeric := coalesce(nullif(p_expected_geo_km, 0), 1200);
+  v_math_e float8;
+  v_geo_e numeric;
+  v_tier int;
 begin
   if p_challenge_date is null then raise exception 'Datum fehlt'; end if;
   if p_challenge_date <> ((timezone('Europe/Berlin', now()))::date) then
@@ -137,8 +193,17 @@ begin
   ) then
     raise exception 'Ergebnis bereits eingereicht';
   end if;
+  v_math_e := public._tc_expected_math_from_meta(p_math_task_meta);
+  if v_math_e <= 0 then raise exception 'Ungültige Aufgaben-Metadaten'; end if;
+  if p_geo_tiers is null or array_length(p_geo_tiers, 1) <> 3 then
+    raise exception 'Ungültige Geo-Stufen';
+  end if;
+  foreach v_tier in array p_geo_tiers loop
+    if v_tier < 1 or v_tier > 9 then raise exception 'Ungültige Geo-Stufe'; end if;
+  end loop;
+  v_geo_e := public._tc_geo_expected_from_tiers(p_geo_tiers);
   v_ps := public._tc_score_signal(p_signal_raw);
-  v_pm := public._tc_score_math(p_math_correct, 40);
+  v_pm := public._tc_score_math(p_math_correct, v_math_e);
   v_pz := public._tc_score_simon(p_simon_best);
   v_pg := public._tc_score_geo(p_geo_km, v_geo_e);
   v_total := v_ps + v_pm + v_pz + v_pg;
@@ -153,21 +218,24 @@ begin
 end; $$;
 
 create or replace function public.fetch_tageschallenge_placement(p_date_key date)
-returns table (rank int, player_count int, percentile numeric)
+returns table (rank int, player_count int, top_percent int)
 language sql stable security definer set search_path = public as $$
   with ranked as (
     select
       player_id,
       total,
       dense_rank() over (order by total desc) as rk,
-      count(*) over () as cnt
+      count(*) over ()::int as cnt
     from public.tageschallenge_results
     where challenge_date = p_date_key
   )
   select
     rk::int as rank,
     cnt::int as player_count,
-    case when cnt > 1 then round((1 - (rk - 1)::numeric / cnt) * 100, 1) else 100::numeric end as percentile
+    case
+      when cnt <= 1 then null::int
+      else greatest(1, least(99, round(100.0 * rk / cnt)::int))
+    end as top_percent
   from ranked
   where player_id = auth.uid();
 $$;
@@ -179,7 +247,9 @@ do $grants$ declare r record; begin
   for r in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in (
       '_tc_require_player', '_tc_points_from_z', '_tc_signal_avg_ms',
-      '_tc_score_signal', '_tc_score_math', '_tc_score_simon', '_tc_score_geo'
+      '_tc_score_signal', '_tc_score_math', '_tc_score_simon', '_tc_score_geo',
+      '_tc_math_op_factor', '_tc_math_task_weight', '_tc_expected_math_from_meta',
+      '_tc_geo_limit_km_for_tier', '_tc_geo_expected_from_tiers'
     ) loop execute format('revoke all on function %s from public, anon, authenticated', r.sig); end loop;
   for r in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ('submit_tageschallenge_result', 'fetch_tageschallenge_placement') loop

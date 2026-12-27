@@ -7810,15 +7810,31 @@ html.no-anim .geo-joker-pill {
   gap: 0.55rem;
 }
 
+.tc-start-screen {
+  position: relative;
+  padding: 2.5rem 1.1rem 1.5rem;
+  box-sizing: border-box;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.tc-start-close {
+  position: absolute;
+  top: 0.65rem;
+  left: 0.65rem;
+  z-index: 2;
+}
+
 .tc-station-row {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.85rem 1rem;
-  border-radius: 14px;
-  background: rgba(12, 18, 28, 0.72);
-  border: 1px solid rgba(139, 243, 255, 0.12);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  padding: 0.9rem 1rem;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(16, 28, 38, 0.88), rgba(8, 14, 22, 0.82));
+  border: 1px solid rgba(139, 243, 255, 0.16);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .tc-station-row__no {
@@ -7975,18 +7991,26 @@ html.no-anim .geo-joker-pill {
 
 .tc-play-top {
   display: grid;
-  grid-template-columns: 2.5rem 1fr auto;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.65rem 0.75rem 0.25rem;
+  grid-template-columns: 2.5rem 1fr 2.5rem;
+  align-items: start;
+  gap: 0.25rem;
+  padding: 0.55rem 0.5rem 0.35rem;
   z-index: 4;
 }
 
-.tc-play-top__center {
+.tc-play-top .tc-play-game {
+  grid-column: 2;
+  padding: 0;
+  font-size: 1.08rem;
+}
+
+.tc-play-meta {
+  grid-column: 2;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 0.1rem;
+  justify-content: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
 }
 
 .tc-play-badge {
@@ -7995,25 +8019,27 @@ html.no-anim .geo-joker-pill {
   color: #8bf3ff;
 }
 
+
 .tc-play-progress {
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   font-weight: 600;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.tc-play-station {
-  font-size: 0.72rem;
-  color: var(--text-muted, #9aabb8);
-  text-align: right;
-  max-width: 5.5rem;
-  line-height: 1.2;
+.tc-geo-meta {
+  font-size: 0.78rem;
+  color: var(--text-muted, #a8b5c4);
 }
 
-.tc-play-game {
-  margin: 0;
-  padding: 0 1rem 0.35rem;
-  text-align: center;
-  font-size: 1.05rem;
-  font-weight: 600;
+.tc-end-screen {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  box-sizing: border-box;
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
 .tc-play-body {
@@ -8070,7 +8096,17 @@ html.no-anim .geo-joker-pill {
   .tc-title {
     font-size: 1.45rem;
   }
-  .tc-play-station {
-    font-size: 0.68rem;
+}
+
+@media (max-height: 580px) {
+  .tc-end-screen .tc-end-list {
+    margin-bottom: 0.65rem;
+  }
+  .tc-end-screen .tc-score-hero {
+    margin-bottom: 0.65rem;
+  }
+  .tc-end-done {
+    margin-top: auto;
+    flex-shrink: 0;
   }
 }

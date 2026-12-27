@@ -2,6 +2,7 @@ import { escapeHtml } from '../../ui/geoGuessScreen.js';
 import { gameIcon } from '../../lib/icons.js';
 import { renderLiveCountdown } from '../../lib/liveCountdown.js';
 import { formatKmNumber } from '../geoGuessGen.js';
+import { formatTageschallengePlacement } from '../../lib/tageschallengePlacement.js';
 
 const STATION_META = [
   { key: 'signal', title: 'Signalwahl', altTitle: 'Signal', icon: 'signal' },
@@ -54,14 +55,12 @@ export function renderTageschallengeStart(config) {
 
   return `
     <div class="screen tc-screen tc-start-screen" data-screen="tageschallenge-start" data-testid="tageschallenge-start">
-      <div class="nav-header">
-        <button type="button" class="nav-back" id="tc-back-spielmodus" data-testid="tc-back-spielmodus">&lt; SPIELMODUS</button>
-      </div>
+      <button type="button" class="btn-close tc-start-close" id="tc-back-spielmodus" aria-label="Zurück">×</button>
       <p class="tc-kicker">SKILLCHECK</p>
       <h1 class="tc-title">Tageschallenge</h1>
       <p class="tc-date" data-testid="tc-date">${escapeHtml(dateLabel)}</p>
       <ol class="tc-station-list" aria-label="Stationen">${rows}</ol>
-      <button type="button" class="btn-primary tc-start-btn" id="tc-start" data-testid="tc-start">Starten</button>
+      <button type="button" class="btn-primary tc-start-btn" id="tc-start" data-testid="tc-start">Start</button>
     </div>`;
 }
 
@@ -84,18 +83,7 @@ function formatStationMetric(key, raw) {
 }
 
 function placementLine(placement) {
-  if (!placement || typeof placement !== 'object') return '';
-  const rank = Number(placement.rank);
-  const count = Number(placement.player_count);
-  const pct = Number(placement.percentile);
-  if (Number.isFinite(pct) && pct > 0 && pct <= 100) {
-    const top = Math.max(1, Math.min(99, Math.round(pct)));
-    return `Top ${top} % heute`;
-  }
-  if (Number.isFinite(rank) && rank >= 1 && Number.isFinite(count) && count >= 1) {
-    return `${rank}. bestes Ergebnis von ${count}`;
-  }
-  return '';
+  return formatTageschallengePlacement(placement);
 }
 
 /**
@@ -148,8 +136,6 @@ export function renderTageschallengeEnd(opts) {
 
 /**
  * @param {{
- *   stationIndex: number,
- *   stationLabel: string,
  *   gameName: string,
  *   badge?: string,
  *   progress: string,
@@ -168,13 +154,12 @@ export function renderTageschallengePlayShell(shell) {
     <div class="screen tc-screen tc-play-screen" data-screen="tageschallenge-play" data-testid="tageschallenge-play">
       <div class="tc-play-top">
         <button type="button" class="btn-close" id="tc-close" aria-label="Beenden">×</button>
-        <div class="tc-play-top__center">
+        <p class="tc-play-game" data-testid="tc-game-name">${escapeHtml(shell.gameName)}</p>
+        <div class="tc-play-meta">
           <span class="tc-play-badge">${escapeHtml(badge)}</span>
           <span class="tc-play-progress" data-testid="tc-progress">${escapeHtml(shell.progress)}</span>
         </div>
-        <span class="tc-play-station" data-testid="tc-station-label">${escapeHtml(shell.stationLabel)}</span>
       </div>
-      <p class="tc-play-game" data-testid="tc-game-name">${escapeHtml(shell.gameName)}</p>
       <div class="tc-play-body" id="tc-play-body">${shell.bodyHtml}</div>
       ${countdown}
     </div>`;
