@@ -3,7 +3,8 @@
 
 -- Konstanten (JS-Spiegel)
 -- E_SIGNAL_SIMPLE = 350, E_SIGNAL_MULTI = 450, SIGNAL_AVG_PENALTY_MS = 500, SIGNAL_Z_SIGMA = 0.15
--- E_SIMON = 8, SIMON_Z_PER_STEP = 0.45, MATH_Z_SIGMA = 0.32, GEO_Z_SIGMA = 0.35
+-- E_SIMON = 8, SIMON_Z_PER_STEP = 0.48, MATH_Z_SIGMA = 0.32, GEO_Z_SIGMA = 0.35
+-- Tageschallenge Geo-Erwartung: 3.100 km (siehe _tc_geo_expected_from_tiers)
 -- pointsFromZ(z) = 250 / (1 + exp(-1.2 * z))
 
 create table if not exists public.tageschallenge_results (
@@ -177,22 +178,17 @@ returns int language sql immutable set search_path = public as $$
   end;
 $$;
 
-create or replace function public._tc_geo_limit_km_for_tier(p_tier int)
-returns numeric language sql immutable set search_path = public as $$
-  select (case greatest(1, least(9, coalesce(p_tier, 1)))
-    when 1 then 3500 when 2 then 3000 when 3 then 2500 when 4 then 2000 when 5 then 1600
-    when 6 then 1300 when 7 then 1000 when 8 then 750 else 500 end)::numeric / 5;
-$$;
-
 create or replace function public._tc_geo_expected_from_tiers(p_tiers int[])
 returns numeric language sql immutable set search_path = public as $$
-  select coalesce(sum(public._tc_geo_limit_km_for_tier(t)), 0)
-  from unnest(coalesce(p_tiers, array[]::int[])) as t;
+  select case
+    when coalesce(array_length(p_tiers, 1), 0) = 3 then 3100::numeric
+    else 0::numeric
+  end;
 $$;
 
 create or replace function public._tc_score_simon(p_best int)
 returns int language sql immutable set search_path = public as $$
-  select floor(public._tc_points_from_z((greatest(0, p_best) - 8) * 0.45) + 0.5)::int;
+  select floor(public._tc_points_from_z((greatest(0, p_best) - 8) * 0.48) + 0.5)::int;
 $$;
 
 create or replace function public._tc_score_geo(p_km numeric, p_expected numeric)
@@ -253,22 +249,22 @@ begin
     v_tiers := array_append(v_tiers, greatest(1, least(9, v_tier)));
   end loop;
   v_geo_e := public._tc_geo_expected_from_tiers(v_tiers);
-  v_played_signal := case
-    when p_stations_played is null then true
-    else coalesce((p_stations_played->>'signal')::boolean, false)
-  end;
-  v_played_math := case
-    when p_stations_played is null then true
-    else coalesce((p_stations_played->>'math')::boolean, false)
-  end;
-  v_played_simon := case
-    when p_stations_played is null then true
-    else coalesce((p_stations_played->>'simon')::boolean, false)
-  end;
-  v_played_geo := case
-    when p_stations_played is null then true
-    else coalesce((p_stations_played->>'geo')::boolean, false)
-  end;
+  v_played_signal := (
+    case when p_stations_played is null then true
+    else coalesce((p_stations_played->>'signal')::boolean, false) end
+  ) and coalesce((p_signal_raw->>'hits')::int, 0) >= 10;
+  v_played_math := (
+    case when p_stations_played is null then true
+    else coalesce((p_stations_played->>'math')::boolean, false) end
+  ) and v_played_signal;
+  v_played_simon := (
+    case when p_stations_played is null then true
+    else coalesce((p_stations_played->>'simon')::boolean, false) end
+  ) and v_played_math;
+  v_played_geo := (
+    case when p_stations_played is null then true
+    else coalesce((p_stations_played->>'geo')::boolean, false) end
+  ) and v_played_simon and coalesce(p_geo_km, 0) > 0;
   v_ps := case when v_played_signal then public._tc_score_signal(p_signal_raw) else 0 end;
   v_pm := case when v_played_math then public._tc_score_math(p_math_correct, v_math_e) else 0 end;
   v_pz := case when v_played_simon then public._tc_score_simon(p_simon_best) else 0 end;
@@ -316,7 +312,8 @@ do $grants$ declare r record; begin
       '_tc_require_player', '_tc_points_from_z', '_tc_signal_avg_ms',
       '_tc_score_signal', '_tc_score_math', '_tc_score_simon', '_tc_score_geo',
       '_tc_math_op_factor', '_tc_math_task_weight', '_tc_expected_math_from_meta',
-      '_tc_geo_limit_km_for_tier', '_tc_geo_expected_from_tiers'
+      '_tc_clamp_math_meta', '_tc_expected_math_for_run',
+      '_tc_geo_expected_from_tiers'
     ) loop execute format('revoke all on function %s from public, anon, authenticated', r.sig); end loop;
   for r in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ('submit_tageschallenge_result', 'fetch_tageschallenge_placement') loop

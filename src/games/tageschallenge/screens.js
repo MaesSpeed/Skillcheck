@@ -68,7 +68,7 @@ export function renderTageschallengeStart(config) {
  * @param {Partial<Record<'signal'|'math'|'simon'|'geo', boolean>> | null | undefined} played
  */
 function formatStationMetric(key, raw, played) {
-  if (played && played[key] !== true) return '–';
+  if (played && played[key] !== true) return 'nicht gespielt';
   if (!raw || typeof raw !== 'object') return '–';
   switch (key) {
     case 'signal':

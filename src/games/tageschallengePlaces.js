@@ -1,4 +1,3 @@
-import { GEO_GUESS_LEVELS } from '../config/levels.js';
 import { GEO_PLACES } from './geoPlaces.js';
 import { mulberry32 } from './duell.js';
 import { GEO_DUEL_STUFE_TIERS } from './geoDuel.js';
@@ -30,12 +29,11 @@ export function tageschallengeGeoPlaces(seed) {
   return picked;
 }
 
-/** Erwartete Gesamt-km für die Wertung (Summe der Level-Limits / 5 pro Ort). */
+/** Erwartete Gesamt-km (3 Orte leicht/mittel/schwer) — Kalibrierung ≈ 3.100 km. */
+export const TAGESCHALLENGE_GEO_EXPECTED_KM = 3100;
+
+/** @param {object[]} places */
 export function expectedGeoKmFromPlaces(places) {
-  if (!Array.isArray(places) || !places.length) return 0;
-  return places.reduce((sum, p) => {
-    const tier = Number(p.tier);
-    const row = GEO_GUESS_LEVELS[Math.max(1, Math.min(9, tier)) - 1];
-    return sum + (row?.limitKm ?? 1500) / 5;
-  }, 0);
+  if (!Array.isArray(places) || places.length !== 3) return 0;
+  return TAGESCHALLENGE_GEO_EXPECTED_KM;
 }

@@ -108,8 +108,8 @@ record(
 );
 
 record('Simon Folge 6 ≈ 50–70', inRange(scoreSimonStation({ bestLength: 6 }), 50, 70));
-record('Simon Folge 9 ≈ 155–180', inRange(scoreSimonStation({ bestLength: 9 }), 155, 180));
-record('Simon Folge 11 ≥ 205', scoreSimonStation({ bestLength: 11 }) >= 205);
+record('Simon Folge 9 ≈ 160–180', inRange(scoreSimonStation({ bestLength: 9 }), 160, 180));
+record('Simon Folge 11 ≥ 210', scoreSimonStation({ bestLength: 11 }) >= 210);
 
 const GEO_E = 3100;
 record('Geo E=3100 km bei Summe 3100 ≈ 125', Math.abs(scoreGeoStation({ totalKm: GEO_E, expectedKm: GEO_E }) - 125) < 1);
@@ -122,6 +122,7 @@ record(
   inRange(scoreGeoStation({ totalKm: 5000, expectedKm: GEO_E }), 40, 60),
 );
 record('Geo 300 km ≥ 240', scoreGeoStation({ totalKm: 300, expectedKm: GEO_E }) >= 240);
+record('Geo 25.000 km ≈ 0', scoreGeoStation({ totalKm: 25000, expectedKm: GEO_E }) < 2);
 
 const geoE = scoreGeoStation({ totalKm: 1000, expectedKm: 1000 });
 record('Geo bei Erwartung ≈ 125', Math.abs(geoE - 125) < 0.5);

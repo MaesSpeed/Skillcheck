@@ -11,7 +11,7 @@ export const SIGNAL_Z_SIGMA = 0.15;
 
 export const E_SIMON = 8;
 /** Z pro Folgeschritt über/unter der Erwartung E_SIMON. */
-export const SIMON_Z_PER_STEP = 0.45;
+export const SIMON_Z_PER_STEP = 0.48;
 
 export const MATH_Z_SIGMA = 0.32;
 
