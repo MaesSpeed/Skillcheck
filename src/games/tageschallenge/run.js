@@ -931,7 +931,11 @@ export function createTageschallengeRun(ctx, opts = {}) {
     ).join('');
     return `
       <div class="tc-simon simon-screen">
-        <p class="simon-tc-length" id="simon-tc-length" data-testid="simon-tc-length">${g.currentLength}</p>
+        <div class="game-progress-row">
+          <div class="game-stats">
+            <div class="simon-count" id="simon-tc-length" data-testid="simon-tc-length">${g.currentLength}</div>
+          </div>
+        </div>
         <div class="simon-stage">
           <div class="board-frame" id="simon-frame">
             <div class="cell-grid" id="simon-grid">${cells}</div>

@@ -8218,6 +8218,8 @@ html.no-anim .geo-joker-pill {
   min-height: 0;
   position: relative;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .tc-countdown-overlay {
@@ -8234,32 +8236,26 @@ html.no-anim .geo-joker-pill {
 .tc-signal-wrap,
 .tc-math,
 .tc-simon {
+  flex: 1;
+  min-height: 0;
   height: 100%;
   padding: 0 0.75rem 1rem;
   box-sizing: border-box;
 }
 
 .tc-simon {
-  position: relative;
+  display: flex;
+  flex-direction: column;
 }
 
 .tc-simon .cell {
   touch-action: manipulation;
 }
 
-.simon-tc-length {
-  position: absolute;
-  top: 0.25rem;
-  right: 0.85rem;
-  font-size: 1.35rem;
-  font-weight: 700;
-  color: #8bf3ff;
-  z-index: 2;
-}
-
-.tc-geo {
+.tc-geo.geo-screen {
+  flex: 1;
+  min-height: 0;
   height: 100%;
-  min-height: 420px;
 }
 
 .tc-math-overlay .gr-zeit-overlay__title {
