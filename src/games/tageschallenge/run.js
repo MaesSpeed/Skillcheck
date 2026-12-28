@@ -39,6 +39,8 @@ const TC_SIGNAL_FEEDBACK_ERR_MS = 750;
 const SIMON_PLAYBACK_PAUSE_MS = 350;
 const SIMON_TAP_LIT_MS = 250;
 const SIMON_AFTER_OK_MS = 600;
+const SIMON_WRONG_SHOW_MS = 650;
+const SIMON_DOUBLE_TAP_MS = 120;
 
 /**
  * @param {{
@@ -839,10 +841,27 @@ export function createTageschallengeRun(ctx) {
     el.classList.toggle('is-lit', on);
   }
 
+  function clearSimonCellMarks() {
+    ctx.app.querySelectorAll('[data-simon-cell]').forEach((el) => {
+      el.classList.remove('is-wrong', 'is-expected');
+    });
+  }
+
   function onSimonCell(idx) {
     const g = run.station;
     if (!g || g.phase !== 'input') return;
     const seq = simonSeq();
+    const tapAt = performance.now();
+    if (
+      g.lastTapCell === idx &&
+      tapAt - (g.lastTapAt ?? 0) < SIMON_DOUBLE_TAP_MS &&
+      seq[g.inputIndex] !== idx
+    ) {
+      return;
+    }
+    g.lastTapCell = idx;
+    g.lastTapAt = tapAt;
+
     if (seq[g.inputIndex] === idx) {
       flashCell(idx, true);
       simonSchedule(g, () => flashCell(idx, false), SIMON_TAP_LIT_MS);
@@ -856,9 +875,20 @@ export function createTageschallengeRun(ctx) {
       }
       return;
     }
-    run.raw.simonBestLength = g.bestLength;
-    markStationComplete('simon');
-    nextStationOrEnd();
+
+    const expected = seq[g.inputIndex];
+    g.phase = 'wrong';
+    clearSimonCellMarks();
+    const wrongEl = ctx.app.querySelector(`[data-simon-cell="${idx}"]`);
+    const expEl = ctx.app.querySelector(`[data-simon-cell="${expected}"]`);
+    wrongEl?.classList.add('is-wrong');
+    expEl?.classList.add('is-expected');
+    simonSchedule(g, () => {
+      clearSimonCellMarks();
+      run.raw.simonBestLength = g.bestLength;
+      markStationComplete('simon');
+      nextStationOrEnd();
+    }, SIMON_WRONG_SHOW_MS);
   }
 
   function renderSimonBody() {
@@ -952,9 +982,15 @@ export function createTageschallengeRun(ctx) {
       });
     }
     if (run.station?.type === 'simon') {
-      root.querySelectorAll('[data-simon-cell]').forEach((el) => {
-        el.addEventListener('click', () => onSimonCell(Number(el.dataset.simonCell)));
-      });
+      const grid = root.querySelector('#simon-grid');
+      if (grid && grid.dataset.tcSimonBound !== '1') {
+        grid.dataset.tcSimonBound = '1';
+        grid.addEventListener('click', (e) => {
+          const cell = e.target.closest('[data-simon-cell]');
+          if (!cell || !grid.contains(cell)) return;
+          onSimonCell(Number(cell.dataset.simonCell));
+        });
+      }
     }
     if (run.station?.type === 'geo') geo.mount(root);
     if (run.phase === 'countdown') scheduleFrame();
@@ -973,5 +1009,6 @@ export function createTageschallengeRun(ctx) {
     restore,
     getRun: () => run,
     getGeo: () => geo,
+    _test: { onSimonCell, simonBeginPlayback, simonSeq },
   };
 }

@@ -11,21 +11,34 @@ const places = [
 ];
 
 function mockGlobe() {
-  return {
+  const calls = { arcNull: 0, labelsEmpty: 0, labelOpacityZero: 0, highlightNull: 0 };
+  const api = {
     getSize: () => ({ width: 375, height: 500, center: [187, 250], baseScale: 120 }),
     setUserPin: () => {},
     setTargetPin: () => {},
     setGuessPins: () => {},
-    setLabels: () => {},
-    setLabelOpacity: () => {},
+    setLabels: (items) => {
+      if (Array.isArray(items) && items.length === 0) calls.labelsEmpty += 1;
+    },
+    setLabelOpacity: (v) => {
+      if (v === 0) calls.labelOpacityZero += 1;
+    },
+    setHighlightCountry: (v) => {
+      if (v == null) calls.highlightNull += 1;
+    },
     setInteractive: () => {},
     setLayout: () => {},
     setView: () => {},
-    setDistanceArc: () => {},
+    setDistanceArc: (a, b) => {
+      if (a == null && b == null) calls.arcNull += 1;
+      if (a == null && b === undefined) calls.arcNull += 1;
+    },
     resize: () => {},
     destroy: () => {},
     cancelAnimation: () => {},
+    _calls: calls,
   };
+  return api;
 }
 
 const POST_REVEAL_PAUSE_MS = 1200;
@@ -34,12 +47,16 @@ const ADVANCE_WAIT_MS = revealAnimationDurationMs(true) + POST_REVEAL_PAUSE_MS +
 async function runGeoFlow() {
   let doneKm = null;
   let t = 1000;
+  let globeMock = null;
   const geo = createTageschallengeGeoStation({
     onDone: (km) => {
       doneKm = km;
     },
     loadGlobe: async () => ({
-      createGeoGlobe: () => mockGlobe(),
+      createGeoGlobe: () => {
+        globeMock = mockGlobe();
+        return globeMock;
+      },
       worldData: {},
     }),
     now: () => t,
@@ -67,6 +84,10 @@ async function runGeoFlow() {
 
   assert.equal(geo.getState().placeIndex, 1);
   assert.equal(geo.getState().phase, 'guess');
+  assert.ok(globeMock._calls.arcNull >= 1, 'Distanzbogen nach advancePlace zurückgesetzt');
+  assert.ok(globeMock._calls.labelsEmpty >= 1, 'Labels nach advancePlace geleert');
+  assert.ok(globeMock._calls.labelOpacityZero >= 1, 'Label-Opacity nach advancePlace 0');
+  assert.ok(globeMock._calls.highlightNull >= 1, 'Highlight nach advancePlace null');
 
   t += GEO_DUEL_ROUND_MS + 50;
   geo.tick();

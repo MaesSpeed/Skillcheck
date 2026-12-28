@@ -298,6 +298,13 @@ export function createTageschallengeGeoStation(opts) {
     advanceTimer = setTimeout(() => advancePlace(), advanceMs);
   }
 
+  function clearGlobeRoundOverlay() {
+    globe?.setDistanceArc?.(null);
+    globe?.setLabels?.([]);
+    globe?.setLabelOpacity?.(0);
+    globe?.setHighlightCountry?.(null);
+  }
+
   function advancePlace() {
     if (!s) return;
     s.revealCancel?.();
@@ -305,6 +312,7 @@ export function createTageschallengeGeoStation(opts) {
     s.pin = null;
     globe?.setUserPin?.(null);
     globe?.setTargetPin?.(null);
+    clearGlobeRoundOverlay();
     if (s.placeIndex + 1 >= s.places.length) {
       s.phase = 'done';
       opts.onDone(s.totalKm);
@@ -381,6 +389,7 @@ export function createTageschallengeGeoStation(opts) {
     resizeObs?.disconnect();
     resizeObs = null;
     observedHost = null;
+    clearGlobeRoundOverlay();
     globe?.destroy();
     globe = null;
     canvasEl?.remove();

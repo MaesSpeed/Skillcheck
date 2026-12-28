@@ -133,6 +133,9 @@ import { renderLiveEntrySegment } from './ui/groupLobby.js';
 import { liveDuelIsWaiting } from './lib/liveDuellDisplay.js';
 import { createTageschallengeHub } from './games/tageschallenge/hub.js';
 import { createTageschallengeRun } from './games/tageschallenge/run.js';
+import { getTageschallengeDateKey } from './lib/tageschallengeDate.js';
+import { loadTageschallengeResult } from './lib/tageschallengeStorage.js';
+import { tageschallengeMenuCardHtml } from './lib/tageschallengeMenuCard.js';
 
 if (new URLSearchParams(location.search).has('screenshot')) {
   document.documentElement.classList.add('no-anim');
@@ -634,10 +637,7 @@ function renderSpielmodus() {
       ${accountFlow.spielmodusAccountButtonHtml()}
       <h1 class="spielmodus-title">Spielmodus</h1>
       <div class="spielmodus-cards">
-        <button type="button" class="mode-card mode-card--active mode-card--tageschallenge" id="card-tageschallenge" data-testid="card-tageschallenge">
-          <span class="mode-card__label">Tageschallenge</span>
-          <span class="mode-card__sub">4 Stationen · 1× täglich</span>
-        </button>
+        ${tageschallengeMenuCardHtml(loadTageschallengeResult(getTageschallengeDateKey()))}
         <button type="button" class="mode-card mode-card--active" id="card-allgemein" data-testid="card-allgemein">
           <span class="mode-card__label">Allgemein</span>
         </button>

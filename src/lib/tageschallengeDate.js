@@ -12,6 +12,9 @@ export function berlinDateKey(now = new Date()) {
   }).format(now);
 }
 
+/** Alias für Menü- und Hub-Logik (Kalendertag Europe/Berlin). */
+export const getTageschallengeDateKey = berlinDateKey;
+
 /**
  * Deterministischer 32-Bit-Seed für mulberry32 aus einem Datums-Key.
  * @param {string} dateKey YYYY-MM-DD
