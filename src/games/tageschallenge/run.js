@@ -8,6 +8,7 @@ import { buildDailyChallengeConfig } from '../../lib/tageschallengeConfig.js';
 import { berlinDateKey } from '../../lib/tageschallengeDate.js';
 import {
   computeAllStationScores,
+  SIGNAL_AVG_PENALTY_MS,
   signalAvgMsFromRaw,
 } from '../../lib/tageschallengeScoring.js';
 import {
@@ -31,8 +32,13 @@ import { escapeHtml } from '../../ui/geoGuessScreen.js';
 import { createTageschallengeGeoStation } from './geoStation.js';
 
 const STATION_ORDER = ['signal', 'math', 'simon', 'geo'];
-const SIMON_CELL_MS = 380;
-const SIMON_GAP_MS = 140;
+const TC_SIGNAL_DISTRACT_MS = 750;
+const TC_SIGNAL_REACTION_MS = 1500;
+const TC_SIGNAL_FEEDBACK_HIT_MS = 600;
+const TC_SIGNAL_FEEDBACK_ERR_MS = 750;
+const SIMON_PLAYBACK_PAUSE_MS = 350;
+const SIMON_TAP_LIT_MS = 250;
+const SIMON_AFTER_OK_MS = 600;
 
 /**
  * @param {{
@@ -87,9 +93,12 @@ export function createTageschallengeRun(ctx) {
     rafId = 0;
     const g = run?.station;
     if (g?._timeout) clearTimeout(g._timeout);
+    if (g?._signalTimeout) clearTimeout(g._signalTimeout);
+    if (g?._feedbackTimeout) clearTimeout(g._feedbackTimeout);
     if (g?._shownTimeout) clearTimeout(g._shownTimeout);
     if (g?._earlyTimeout) clearTimeout(g._earlyTimeout);
     if (g?._timerRaf) cancelAnimationFrame(g._timerRaf);
+    if (g?._timeouts) g._timeouts.forEach((id) => clearTimeout(id));
     if (g?._simonTimeouts) g._simonTimeouts.forEach((id) => clearTimeout(id));
     if (g?._mathOverlayTimer) clearTimeout(g._mathOverlayTimer);
   }
@@ -118,6 +127,8 @@ export function createTageschallengeRun(ctx) {
         signalSumMs: 0,
         signalHits: 0,
         signalMisses: 0,
+        signalIgnored: 0,
+        signalTrials: 0,
         signalVariant: config.signal.variant,
         mathCorrect: 0,
         simonBestLength: 0,
@@ -208,6 +219,8 @@ export function createTageschallengeRun(ctx) {
             sumMs: run.raw.signalSumMs,
             hits: run.raw.signalHits,
             misses: run.raw.signalMisses,
+            ignored: run.raw.signalIgnored,
+            trials: run.raw.signalTrials,
           },
           p_math_correct: run.raw.mathCorrect,
           p_simon_best: run.raw.simonBestLength,
@@ -267,6 +280,62 @@ export function createTageschallengeRun(ctx) {
 
   /* ——— Signal ——— */
 
+  function tcSignalAvgScored(g) {
+    if (g.hits <= 0) return null;
+    const sum = g.sumMs + g.misses * SIGNAL_AVG_PENALTY_MS;
+    return Math.round(sum / g.hits);
+  }
+
+  function tcAvgPill(avg) {
+    if (avg != null) {
+      return `<span class="signal-pill">Ø <span class="num">${avg}</span> ms</span>`;
+    }
+    return `<span class="signal-pill signal-pill--muted">Ø <span class="num">–</span> ms</span>`;
+  }
+
+  function signalwahlGlowStyle(color) {
+    return color ? `--sw-color:${color};--sw-glow:${color}` : '';
+  }
+
+  function tcRenderSignalwahlOrb(g) {
+    const sig = g.currentSignal ?? g.signals[g.trial];
+    const color = sig?.color;
+    if (g.phase === 'wait') {
+      return { cls: 'signalwahl-orb wait', content: '', glow: false, style: '' };
+    }
+    if (g.phase === 'active' && sig) {
+      return {
+        cls: `signalwahl-orb active${g.ripple ? ' signalwahl-orb--ripple' : ''}`,
+        content: '',
+        glow: true,
+        style: signalwahlGlowStyle(color),
+      };
+    }
+    if (g.phase === 'hit' && g.lastMs != null) {
+      return {
+        cls: `signalwahl-orb active${g.ripple ? ' signalwahl-orb--ripple' : ''}`,
+        content: `<span class="sw-hit-check" style="color:${color}">✓</span><span class="time-ms">${g.lastMs} ms</span>`,
+        glow: true,
+        style: signalwahlGlowStyle(color),
+      };
+    }
+    if (g.phase === 'error' || g.phase === 'early') {
+      const label =
+        g.feedbackKind === 'slow'
+          ? 'Zu langsam'
+          : g.feedbackKind === 'early'
+            ? 'Zu früh'
+            : 'Falsch';
+      return {
+        cls: 'signalwahl-orb error shake',
+        content: `<span class="sw-err-label">${label}</span><span class="sw-err-x">✕</span><span class="sw-err-penalty">+ ${SIGNAL_AVG_PENALTY_MS} ms</span>`,
+        glow: true,
+        style: '--sw-color:var(--segment-bad);--sw-glow:var(--segment-bad)',
+      };
+    }
+    return { cls: 'signalwahl-orb wait', content: '', glow: false, style: '' };
+  }
+
   function startSignalStation() {
     const cfg = run.config.signal;
     const isWahl = cfg.variant === 'signalwahl';
@@ -280,12 +349,18 @@ export function createTageschallengeRun(ctx) {
       pauseMax: cfg.pauseMax,
       phase: 'wait',
       segments: [],
-      fingerDown: false,
       sumMs: 0,
       hits: 0,
       misses: 0,
+      ignored: 0,
       lastMs: null,
       ripple: false,
+      showPenaltyPill: false,
+      feedbackKind: '',
+      currentSignal: null,
+      fieldLit: null,
+      fieldBad: null,
+      inputLocked: false,
     };
     run.phase = 'play';
     queueTcSignal();
@@ -295,8 +370,37 @@ export function createTageschallengeRun(ctx) {
     run.raw.signalSumMs = run.station.sumMs;
     run.raw.signalHits = run.station.hits;
     run.raw.signalMisses = run.station.misses;
+    run.raw.signalIgnored = run.station.ignored;
+    run.raw.signalTrials = run.station.trial;
     markStationComplete('signal');
     nextStationOrEnd();
+  }
+
+  function clearTcSignalTimers(g) {
+    if (g._signalTimeout) clearTimeout(g._signalTimeout);
+    if (g._timeout) clearTimeout(g._timeout);
+    if (g._feedbackTimeout) clearTimeout(g._feedbackTimeout);
+    if (g._shownTimeout) clearTimeout(g._shownTimeout);
+    if (g._earlyTimeout) clearTimeout(g._earlyTimeout);
+  }
+
+  function finishTcSignalTrial(g) {
+    g.trial += 1;
+    g.currentSignal = null;
+    queueTcSignal();
+  }
+
+  function endTcSignalFeedback(g, ms) {
+    if (g._feedbackTimeout) clearTimeout(g._feedbackTimeout);
+    g._feedbackTimeout = setTimeout(() => {
+      if (run?.station !== g) return;
+      g.fieldLit = null;
+      g.fieldBad = null;
+      g.showPenaltyPill = false;
+      g.ripple = false;
+      g.inputLocked = false;
+      finishTcSignalTrial(g);
+    }, ms);
   }
 
   function queueTcSignal() {
@@ -305,113 +409,207 @@ export function createTageschallengeRun(ctx) {
       signalDone();
       return;
     }
-    if (g._timeout) clearTimeout(g._timeout);
+    clearTcSignalTimers(g);
     g.phase = 'wait';
     g.lastMs = null;
     g.ripple = false;
+    g.currentSignal = null;
+    g.fieldLit = null;
+    g.fieldBad = null;
+    g.inputLocked = false;
     ctx.render();
     const pause = g.pauses[g.trial] ?? g.pauseMin;
     g._timeout = setTimeout(() => {
       if (run?.station !== g) return;
+      beginTcActiveSignal();
+    }, pause);
+  }
+
+  function beginTcActiveSignal() {
+    const g = run.station;
+    if (g.type === 'signalwahl') {
+      const sig = g.signals[g.trial];
+      g.currentSignal = sig;
       g.phase = 'active';
       g._activatedAt = performance.now();
       ctx.render();
-    }, pause);
+      const dur = sig?.kind === KIND_DISTRACT ? TC_SIGNAL_DISTRACT_MS : TC_SIGNAL_REACTION_MS;
+      if (g._signalTimeout) clearTimeout(g._signalTimeout);
+      g._signalTimeout = setTimeout(() => {
+        if (run?.station !== g || g.phase !== 'active') return;
+        if (sig?.kind === KIND_DISTRACT) {
+          g.ignored += 1;
+          finishTcSignalTrial(g);
+          return;
+        }
+        handleTcSignalSlow();
+      }, dur);
+      return;
+    }
+    g.phase = 'active';
+    g._activatedAt = performance.now();
+    ctx.render();
+    if (g._signalTimeout) clearTimeout(g._signalTimeout);
+    g._signalTimeout = setTimeout(() => {
+      if (run?.station !== g || g.phase !== 'active') return;
+      handleTcSignalSlow();
+    }, TC_SIGNAL_REACTION_MS);
+  }
+
+  function handleTcSignalSlow() {
+    const g = run.station;
+    clearTcSignalTimers(g);
+    g.misses += 1;
+    g.segments.push('bad');
+    g.showPenaltyPill = true;
+    g.phase = 'error';
+    g.feedbackKind = 'slow';
+    g.inputLocked = true;
+    ctx.render();
+    endTcSignalFeedback(g, TC_SIGNAL_FEEDBACK_ERR_MS);
+  }
+
+  function handleTcSignalEarly(side) {
+    const g = run.station;
+    clearTcSignalTimers(g);
+    g.misses += 1;
+    g.segments.push('bad');
+    g.showPenaltyPill = true;
+    g.phase = 'early';
+    g.feedbackKind = 'early';
+    g.currentSignal = null;
+    g.inputLocked = true;
+    if (g.type === 'signalwahl') g.fieldBad = side;
+    ctx.render();
+    endTcSignalFeedback(g, TC_SIGNAL_FEEDBACK_ERR_MS);
+  }
+
+  function handleTcSignalWrong(side) {
+    const g = run.station;
+    clearTcSignalTimers(g);
+    g.misses += 1;
+    g.segments.push('bad');
+    g.showPenaltyPill = true;
+    g.phase = 'error';
+    g.feedbackKind = 'wrong';
+    g.inputLocked = true;
+    g.fieldBad = side;
+    ctx.render();
+    endTcSignalFeedback(g, TC_SIGNAL_FEEDBACK_ERR_MS);
+  }
+
+  function handleTcSignalHit(side) {
+    const g = run.station;
+    clearTcSignalTimers(g);
+    const ms = Math.round(performance.now() - g._activatedAt);
+    g.lastMs = ms;
+    g.sumMs += ms;
+    g.hits += 1;
+    g.segments.push('ok');
+    g.phase = g.type === 'signalwahl' ? 'hit' : 'shown';
+    if (g.type === 'signalwahl') g.fieldLit = side;
+    g.ripple = true;
+    g.inputLocked = true;
+    ctx.render();
+    const fbMs = g.type === 'signalwahl' ? TC_SIGNAL_FEEDBACK_HIT_MS : 350;
+    endTcSignalFeedback(g, fbMs);
   }
 
   function onSignalTap(side) {
     const g = run?.station;
     if (!g || (g.type !== 'signal' && g.type !== 'signalwahl')) return;
+    if (g.inputLocked) return;
+    if (g.phase === 'hit' || g.phase === 'error' || g.phase === 'early' || g.phase === 'shown') return;
+
     if (g.phase === 'wait') {
-      g.misses += 1;
-      g.segments.push('bad');
-      g.phase = 'early';
-      ctx.render();
-      if (g._earlyTimeout) clearTimeout(g._earlyTimeout);
-      g._earlyTimeout = setTimeout(() => {
-        if (run?.station !== g) return;
-        g.trial += 1;
-        queueTcSignal();
-      }, 600);
+      if (g.type === 'signalwahl') handleTcSignalEarly(side);
+      else handleTcSignalEarly('tap');
       return;
     }
+
     if (g.phase !== 'active') return;
-    const sig = g.signals[g.trial];
-    if (g.type === 'signalwahl') {
-      if (sig?.kind === KIND_DISTRACT || side !== sig?.kind) {
-        g.misses += 1;
-        g.segments.push('bad');
-        g.phase = 'error';
-        ctx.render();
-        setTimeout(() => {
-          if (run?.station !== g) return;
-          g.trial += 1;
-          queueTcSignal();
-        }, 500);
-        return;
-      }
+
+    if (g.type === 'signal') {
+      handleTcSignalHit('tap');
+      return;
     }
-    const ms = Math.round(performance.now() - g._activatedAt);
-    g.sumMs += ms;
-    g.hits += 1;
-    g.segments.push('ok');
-    g.lastMs = ms;
-    g.phase = 'shown';
-    g.ripple = true;
-    ctx.render();
-    if (g._shownTimeout) clearTimeout(g._shownTimeout);
-    g._shownTimeout = setTimeout(() => {
-      if (run?.station !== g) return;
-      g.trial += 1;
-      queueTcSignal();
-    }, 320);
+
+    const sig = g.currentSignal ?? g.signals[g.trial];
+    if (!sig) return;
+    if (sig.kind === KIND_DISTRACT) {
+      handleTcSignalWrong(side);
+      return;
+    }
+    if (sig.kind === side) {
+      handleTcSignalHit(side);
+      return;
+    }
+    handleTcSignalWrong(side);
   }
 
   function renderSignalBody() {
     const g = run.station;
-    if (g.type === 'signalwahl') return renderSignalwahlBody(g);
+    const avgScored = tcSignalAvgScored(g);
+    const avgPill = tcAvgPill(avgScored);
+    const penaltyPillCls = g.showPenaltyPill
+      ? 'signal-pill signal-pill--penalty'
+      : 'signal-pill signal-pill--muted';
+    const penaltyLabel = `+ ${SIGNAL_AVG_PENALTY_MS} ms`;
+
+    if (g.type === 'signalwahl') return renderSignalwahlBody(g, avgPill, penaltyPillCls, penaltyLabel);
+
     let circleCls = 'signal-circle wait';
     let content = 'Warte …';
     if (g.phase === 'active') {
       circleCls = `signal-circle active${g.ripple ? ' ripple' : ''}`;
       content = '';
-    } else if (g.phase === 'shown' && g.lastMs != null) {
+    } else if ((g.phase === 'shown' || g.phase === 'hit') && g.lastMs != null) {
       circleCls = 'signal-circle active';
       content = `<span class="time-ms">${g.lastMs} ms</span>`;
-    } else if (g.phase === 'early') {
+    } else if (g.phase === 'early' || g.phase === 'error') {
       circleCls = 'signal-circle wait shake';
-      content = '';
+      const label =
+        g.feedbackKind === 'slow'
+          ? 'Zu langsam'
+          : g.feedbackKind === 'early'
+            ? 'Zu früh'
+            : 'Falsch';
+      content = `<span class="sw-err-label">${label}</span><span class="sw-err-x">✕</span><span class="sw-err-penalty">+ ${SIGNAL_AVG_PENALTY_MS} ms</span>`;
     }
-    return `
+
+  return `
       <div class="tc-signal-wrap signal-screen" id="tc-signal-screen">
+        <div class="signal-pills tc-signal-pills">${avgPill}<span class="${penaltyPillCls}">${penaltyLabel}</span></div>
         <div class="game-progress-row">${renderSegmentBar(g.segments, g.count)}</div>
         <div class="${circleCls}" id="tc-signal-circle">${content}</div>
       </div>`;
   }
 
-  function signalwahlGlowStyle(color) {
-    return color ? `--sw-color:${color};--sw-glow:${color}` : '';
-  }
+  function renderSignalwahlBody(g, avgPill, penaltyPillCls, penaltyLabel) {
+    const orb = tcRenderSignalwahlOrb(g);
+    const screenGlow = orb.glow ? ' signalwahl-screen--glow' : '';
+    const leftCls = ['signalwahl-field', 'signalwahl-field--left'];
+    const rightCls = ['signalwahl-field', 'signalwahl-field--right'];
+    if (g.fieldLit === TARGET_LEFT) leftCls.push('signalwahl-field--lit');
+    if (g.fieldLit === TARGET_RIGHT) rightCls.push('signalwahl-field--lit');
+    if (g.fieldBad === TARGET_LEFT) leftCls.push('signalwahl-field--bad');
+    if (g.fieldBad === TARGET_RIGHT) rightCls.push('signalwahl-field--bad');
+    const litStyle = (side) => {
+      const sig = g.currentSignal ?? g.signals[g.trial];
+      if (g.fieldLit !== side || !sig) return '';
+      return `style="${signalwahlGlowStyle(sig.color)}"`;
+    };
+    const badStyle = (side) => (g.fieldBad === side ? 'style="--sw-color:var(--segment-bad)"' : '');
 
-  function renderSignalwahlBody(g) {
-    const sig = g.signals[g.trial] ?? { kind: 'left', color: '#4F86FF' };
-    const color = sig.color ?? '';
-    const orbCls =
-      g.phase === 'active'
-        ? `signalwahl-orb active${g.ripple ? ' signalwahl-orb--ripple' : ''}`
-        : g.phase === 'error'
-          ? 'signalwahl-orb error shake'
-          : 'signalwahl-orb wait';
-    const screenGlow = g.phase === 'active' || g.phase === 'error' ? ' signalwahl-screen--glow' : '';
-    const orbStyle = signalwahlGlowStyle(color);
     return `
-      <div class="tc-signal-wrap signalwahl-screen${screenGlow}" id="tc-signalwahl-screen" style="${orbStyle}">
+      <div class="tc-signal-wrap signalwahl-screen${screenGlow}" id="tc-signalwahl-screen" style="${orb.style}">
         <div class="signalwahl-edge-glow" aria-hidden="true"></div>
+        <div class="signal-pills tc-signal-pills">${avgPill}<span class="${penaltyPillCls}">${penaltyLabel}</span></div>
         <div class="game-progress-row">${renderSegmentBar(g.segments, g.count)}</div>
-        <div class="${orbCls}" style="${orbStyle}"></div>
+        <div class="${orb.cls}" style="${orb.style}">${orb.content}</div>
         <div class="signalwahl-fields">
-          <button type="button" class="signalwahl-field signalwahl-field--left" data-tc-signal-side="left" aria-label="Links">‹</button>
-          <button type="button" class="signalwahl-field signalwahl-field--right" data-tc-signal-side="right" aria-label="Rechts">›</button>
+          <button type="button" class="${leftCls.join(' ')}" data-tc-signal-side="left" aria-label="Links" ${litStyle(TARGET_LEFT)} ${badStyle(TARGET_LEFT)}>‹</button>
+          <button type="button" class="${rightCls.join(' ')}" data-tc-signal-side="right" aria-label="Rechts" ${litStyle(TARGET_RIGHT)} ${badStyle(TARGET_RIGHT)}>›</button>
         </div>
       </div>`;
   }
@@ -501,18 +699,24 @@ export function createTageschallengeRun(ctx) {
         setTimeout(() => {
           g.feedback = null;
           ctx.render();
-        }, 180);
+        }, 500);
       }
     } else {
       g.wrong += 1;
       g.showingWrong = true;
       g.feedback = 'bad';
       setTimeout(() => {
+        if (run?.station !== g || g._levelEnded) return;
         g.showingWrong = false;
         g.feedback = null;
         g.input = '';
-        ctx.render();
-      }, 450);
+        g.taskIdx += 1;
+        if (g.taskIdx >= g.tasks.length) {
+          endMathStation({ timedOut: false });
+        } else {
+          ctx.render();
+        }
+      }, 800);
     }
     ctx.render();
   }
@@ -584,30 +788,49 @@ export function createTageschallengeRun(ctx) {
     return run.station.fullSequence.slice(0, run.station.currentLength);
   }
 
-  function simonBeginPlayback() {
-    const g = run.station;
+  function simonSchedule(g, fn, ms) {
+    const id = setTimeout(() => {
+      if (run?.station !== g) return;
+      fn();
+    }, ms);
+    g._timeouts.push(id);
+    return id;
+  }
+
+  function simonClearCellTimeouts(g) {
     g._timeouts.forEach((id) => clearTimeout(id));
     g._timeouts = [];
+    g._playbackGen = (g._playbackGen ?? 0) + 1;
+  }
+
+  function simonBeginPlayback() {
+    const g = run.station;
+    simonClearCellTimeouts(g);
     g.phase = 'playback';
     g.inputIndex = 0;
-    const gen = ++g._playbackGen;
+    const gen = g._playbackGen;
     const seq = simonSeq();
-    let delay = 200;
+    let delay = SIMON_PLAYBACK_PAUSE_MS;
     seq.forEach((cell) => {
-      const t1 = setTimeout(() => {
-        if (g._playbackGen !== gen) return;
-        flashCell(cell, true);
-        const t2 = setTimeout(() => flashCell(cell, false), g.litMs);
-        g._timeouts.push(t2);
-      }, delay);
-      g._timeouts.push(t1);
+      simonSchedule(
+        g,
+        () => {
+          if (g._playbackGen !== gen) return;
+          flashCell(cell, true);
+          simonSchedule(g, () => flashCell(cell, false), g.litMs);
+        },
+        delay,
+      );
       delay += g.litMs + g.gapMs;
     });
-    const tEnd = setTimeout(() => {
-      if (g._playbackGen !== gen) return;
-      g.phase = 'input';
-    }, delay + 80);
-    g._timeouts.push(tEnd);
+    simonSchedule(
+      g,
+      () => {
+        if (g._playbackGen !== gen) return;
+        g.phase = 'input';
+      },
+      delay - g.gapMs + 80,
+    );
   }
 
   function flashCell(idx, on) {
@@ -622,14 +845,14 @@ export function createTageschallengeRun(ctx) {
     const seq = simonSeq();
     if (seq[g.inputIndex] === idx) {
       flashCell(idx, true);
-      setTimeout(() => flashCell(idx, false), SIMON_CELL_MS);
+      simonSchedule(g, () => flashCell(idx, false), SIMON_TAP_LIT_MS);
       g.inputIndex += 1;
       if (g.inputIndex >= seq.length) {
         g.bestLength = g.currentLength;
         g.currentLength = nextSimonLength(g.currentLength);
         const lenEl = ctx.app.querySelector('#simon-tc-length');
         if (lenEl) lenEl.textContent = String(g.currentLength);
-        simonBeginPlayback();
+        simonSchedule(g, () => simonBeginPlayback(), SIMON_AFTER_OK_MS);
       }
       return;
     }

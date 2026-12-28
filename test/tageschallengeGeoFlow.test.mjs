@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { parseHTML } from 'linkedom';
 import { createTageschallengeGeoStation } from '../src/games/tageschallenge/geoStation.js';
+import { revealAnimationDurationMs } from '../src/ui/geoReveal.js';
 import { GEO_DUEL_ROUND_MS } from '../src/games/geoDuel.js';
 
 const places = [
@@ -20,11 +21,15 @@ function mockGlobe() {
     setInteractive: () => {},
     setLayout: () => {},
     setView: () => {},
+    setDistanceArc: () => {},
     resize: () => {},
     destroy: () => {},
     cancelAnimation: () => {},
   };
 }
+
+const POST_REVEAL_PAUSE_MS = 1200;
+const ADVANCE_WAIT_MS = revealAnimationDurationMs(true) + POST_REVEAL_PAUSE_MS + 80;
 
 async function runGeoFlow() {
   let doneKm = null;
@@ -58,7 +63,7 @@ async function runGeoFlow() {
   assert.equal(geo.getState().phase, 'reveal');
 
   t += GEO_DUEL_ROUND_MS + 2000;
-  await new Promise((r) => setTimeout(r, AUTO_ADVANCE + 80));
+  await new Promise((r) => setTimeout(r, ADVANCE_WAIT_MS));
 
   assert.equal(geo.getState().placeIndex, 1);
   assert.equal(geo.getState().phase, 'guess');
@@ -67,19 +72,17 @@ async function runGeoFlow() {
   geo.tick();
   assert.equal(geo.getState().phase, 'reveal');
 
-  await new Promise((r) => setTimeout(r, AUTO_ADVANCE + 80));
+  await new Promise((r) => setTimeout(r, ADVANCE_WAIT_MS));
   assert.equal(geo.getState().placeIndex, 2);
 
   t += GEO_DUEL_ROUND_MS + 50;
   geo.tick();
-  await new Promise((r) => setTimeout(r, AUTO_ADVANCE + 80));
+  await new Promise((r) => setTimeout(r, ADVANCE_WAIT_MS));
 
   assert.ok(doneKm != null, 'onDone aufgerufen');
   assert.ok(doneKm >= 0);
   geo.cleanup();
 }
-
-const AUTO_ADVANCE = 1200;
 
 runGeoFlow()
   .then(() => console.log('tageschallengeGeoFlow tests passed'))

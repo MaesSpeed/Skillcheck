@@ -111,18 +111,34 @@ record('Simon Folge 6 ≈ 50–70', inRange(scoreSimonStation({ bestLength: 6 })
 record('Simon Folge 9 ≈ 160–180', inRange(scoreSimonStation({ bestLength: 9 }), 160, 180));
 record('Simon Folge 11 ≥ 210', scoreSimonStation({ bestLength: 11 }) >= 210);
 
-const GEO_E = 3100;
-record('Geo E=3100 km bei Summe 3100 ≈ 125', Math.abs(scoreGeoStation({ totalKm: GEO_E, expectedKm: GEO_E }) - 125) < 1);
+const GEO_E_MIX = 1850;
+const GEO_E_ALT = 2200;
 record(
-  'Geo 2140 km ≈ 170–200',
-  inRange(scoreGeoStation({ totalKm: 2140, expectedKm: GEO_E }), 170, 200),
+  'Geo E=1850 km bei Summe 1850 ≈ 125',
+  Math.abs(scoreGeoStation({ totalKm: GEO_E_MIX, expectedKm: GEO_E_MIX }) - 125) < 1,
 );
 record(
-  'Geo 5000 km ≈ 40–60',
-  inRange(scoreGeoStation({ totalKm: 5000, expectedKm: GEO_E }), 40, 60),
+  'Geo 2×leicht+1×mittel: 250 km ≈ 246–250',
+  inRange(scoreGeoStation({ totalKm: 250, expectedKm: GEO_E_MIX }), 246, 250),
 );
-record('Geo 300 km ≥ 240', scoreGeoStation({ totalKm: 300, expectedKm: GEO_E }) >= 240);
-record('Geo 25.000 km ≈ 0', scoreGeoStation({ totalKm: 25000, expectedKm: GEO_E }) < 2);
+record(
+  'Geo 2×leicht+1×mittel: 1200 km ≈ 200–206',
+  inRange(scoreGeoStation({ totalKm: 1200, expectedKm: GEO_E_MIX }), 200, 206),
+);
+record(
+  'Geo 2×leicht+1×mittel: 4000 km ≈ 15',
+  inRange(scoreGeoStation({ totalKm: 4000, expectedKm: GEO_E_MIX }), 13, 17),
+);
+record(
+  'Geo 2×mittel+1×leicht: 1500 km ≈ 192–202',
+  inRange(scoreGeoStation({ totalKm: 1500, expectedKm: GEO_E_ALT }), 192, 202),
+);
+record(
+  'Geo 5000 km bei E=2200 ≈ 12–16',
+  inRange(scoreGeoStation({ totalKm: 5000, expectedKm: GEO_E_ALT }), 12, 16),
+);
+record('Geo 300 km ≥ 240', scoreGeoStation({ totalKm: 300, expectedKm: GEO_E_MIX }) >= 240);
+record('Geo 25.000 km ≈ 0', scoreGeoStation({ totalKm: 25000, expectedKm: GEO_E_ALT }) < 2);
 
 const geoE = scoreGeoStation({ totalKm: 1000, expectedKm: 1000 });
 record('Geo bei Erwartung ≈ 125', Math.abs(geoE - 125) < 0.5);
@@ -132,10 +148,10 @@ record(
   Math.abs(geoBetter - pointsFromZ(Math.log(2) / GEO_Z_SIGMA)) < 0.5,
 );
 
-record('Geo 0 km = 0 Punkte', scoreGeoStation({ totalKm: 0, expectedKm: GEO_E }) === 0);
+record('Geo 0 km = 0 Punkte', scoreGeoStation({ totalKm: 0, expectedKm: GEO_E_MIX }) === 0);
 record(
   'Geo nicht gespielt = 0',
-  scoreGeoStation({ totalKm: 0, expectedKm: GEO_E, played: false }) === 0,
+  scoreGeoStation({ totalKm: 0, expectedKm: GEO_E_MIX, played: false }) === 0,
 );
 
 const all = computeAllStationScores(
@@ -168,7 +184,7 @@ const aborted = computeAllStationScores(
   {
     signal: { variant: 'signal' },
     math: { taskDifficultyMeta: uniformTasks, taskCount: 10 },
-    geo: { expectedKm: GEO_E },
+    geo: { expectedKm: GEO_E_MIX },
   },
   { signal: false, math: false, simon: false, geo: false },
 );

@@ -14,7 +14,10 @@ import {
   tageschallengeGeoPlaces,
 } from '../games/tageschallengePlaces.js';
 
-export const TAGESCHALLENGE_SIGNAL_COUNT = 10;
+export const TAGESCHALLENGE_SIGNAL_COUNT = 8;
+/** Pausen zwischen Signalen in der Tageschallenge (~25 s Gesamtdauer). */
+export const TAGESCHALLENGE_SIGNAL_PAUSE_MIN = 1100;
+export const TAGESCHALLENGE_SIGNAL_PAUSE_MAX = 2000;
 export const TAGESCHALLENGE_MATH_TASKS = 40;
 export const TAGESCHALLENGE_MATH_TIME_SEC = 45;
 export const TAGESCHALLENGE_SIMON_SEQ_LEN = 64;
@@ -54,8 +57,8 @@ export function buildDailyChallengeConfig(dateKey) {
   const distractShare = mehrfarbig ? 0.35 : 0;
   const pauses = buildSignalPauses(
     signalRng,
-    signalLvl.pauseMin,
-    signalLvl.pauseMax,
+    TAGESCHALLENGE_SIGNAL_PAUSE_MIN,
+    TAGESCHALLENGE_SIGNAL_PAUSE_MAX,
     TAGESCHALLENGE_SIGNAL_COUNT,
   );
   const signals =
@@ -92,8 +95,8 @@ export function buildDailyChallengeConfig(dateKey) {
       mehrfarbig,
       distractShare,
       level: 5,
-      pauseMin: signalLvl.pauseMin,
-      pauseMax: signalLvl.pauseMax,
+      pauseMin: TAGESCHALLENGE_SIGNAL_PAUSE_MIN,
+      pauseMax: TAGESCHALLENGE_SIGNAL_PAUSE_MAX,
       signals,
       pauses,
       count: TAGESCHALLENGE_SIGNAL_COUNT,
