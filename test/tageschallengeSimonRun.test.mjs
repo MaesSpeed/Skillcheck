@@ -86,6 +86,7 @@ function simonRun(seqPrefix) {
     'Doppeltipp auf erste Zelle ignoriert',
     tcRun.getRun().station.phase === 'input' && tcRun.getRun().station.inputIndex === 1,
   );
+  tcRun.cleanup();
 }
 
 {
@@ -97,6 +98,7 @@ function simonRun(seqPrefix) {
     'Zwei gleiche Schritte in Folge erlaubt',
     tcRun.getRun().station.inputIndex === 2,
   );
+  tcRun.cleanup();
 }
 
 {
@@ -111,6 +113,8 @@ function simonRun(seqPrefix) {
   );
   await new Promise((r) => setTimeout(r, 720));
   record('Nach Fehler: Station beendet', tcRun.getRun().station === null);
+  tcRun.cleanup();
 }
 
+tcRun.cleanup();
 console.log('tageschallengeSimonRun tests passed');

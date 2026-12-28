@@ -11,7 +11,8 @@ function record(name, cond) {
 
 record('Offen: kein Subtext', !tageschallengeMenuCardHtml(null).includes('mode-card__sub'));
 record('Offen: Gold-Mod', tageschallengeMenuCardHtml(null).includes('mode-card--tageschallenge-open'));
-record('Offen: Pill', tageschallengeMenuCardHtml(null).includes('▶') && tageschallengeMenuCardHtml(null).includes('Offen'));
+record('Offen: kein Status-Badge', !tageschallengeMenuCardHtml(null).includes('tc-menu-status'));
+record('Offen: nur Titel', tageschallengeMenuCardHtml(null).includes('Tageschallenge') && !tageschallengeMenuCardHtml(null).includes('Offen'));
 
 record(
   'Fertig: Punkte',
@@ -28,7 +29,8 @@ record(
 
 const doneHtml = tageschallengeMenuCardHtml({ total: 684, incomplete: false, aborted: false });
 record('Fertig: kein Gold', doneHtml.includes('mode-card--tageschallenge-done'));
-record('Fertig: kein Offen-Pill', !doneHtml.includes('▶ Offen'));
-record('Fertig: Score im Markup', doneHtml.includes('684 Pkt.'));
+record('Fertig: kein Offen-Badge', !doneHtml.includes('Offen') && !doneHtml.includes('▶'));
+record('Fertig: Score zentriert unter Titel', doneHtml.includes('mode-card__tc-done') && doneHtml.includes('684 Pkt.'));
+record('Fertig: Haken', doneHtml.includes('mode-card__tc-check'));
 
 console.log('tageschallengeMenuCard tests passed');
