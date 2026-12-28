@@ -14,11 +14,11 @@ const fullRun = {
 };
 
 record(
-  'Signal 9 Treffer + 1 Fehler gilt als gespielt (Kette bleibt)',
+  'Signal 7 Treffer + 1 Fehler gilt als gespielt (Kette bleibt)',
   (() => {
     const p = verifyTageschallengeStationsPlayed({
       stationsPlayed: fullRun,
-      signalRaw: { hits: 9, misses: 1 },
+      signalRaw: { hits: 7, misses: 1 },
       geoKm: 2100,
     });
     return p.signal && p.math && p.simon && p.geo;
@@ -26,11 +26,11 @@ record(
 );
 
 record(
-  'Signalwahl 5 Treffer + 5 Fehler gilt als gespielt',
+  'Signalwahl 4 Treffer + 4 Fehler gilt als gespielt',
   (() => {
     const p = verifyTageschallengeStationsPlayed({
       stationsPlayed: fullRun,
-      signalRaw: { hits: 5, misses: 5 },
+      signalRaw: { hits: 4, misses: 4 },
       geoKm: 1800,
     });
     return p.signal && p.math && p.simon && p.geo;
@@ -38,14 +38,38 @@ record(
 );
 
 record(
-  'Nur 9 Versuche (ohne 10.) → Signal nicht gespielt',
+  'Ignorierte Ablenkungen zählen zur Vollständigkeit',
   (() => {
     const p = verifyTageschallengeStationsPlayed({
       stationsPlayed: fullRun,
-      signalRaw: { hits: 8, misses: 1 },
+      signalRaw: { hits: 4, misses: 2, ignored: 2 },
+      geoKm: 1800,
+    });
+    return p.signal && p.math && p.simon && p.geo;
+  })(),
+);
+
+record(
+  'Nur 7 Signale → Signal nicht gespielt',
+  (() => {
+    const p = verifyTageschallengeStationsPlayed({
+      stationsPlayed: fullRun,
+      signalRaw: { hits: 6, misses: 1 },
       geoKm: 1000,
     });
     return !p.signal && !p.math && !p.simon && !p.geo;
+  })(),
+);
+
+record(
+  'Keine Signal-Evidence → nicht gespielt',
+  (() => {
+    const p = verifyTageschallengeStationsPlayed({
+      stationsPlayed: fullRun,
+      signalRaw: { hits: 0, misses: 0, ignored: 0 },
+      geoKm: 1000,
+    });
+    return !p.signal;
   })(),
 );
 

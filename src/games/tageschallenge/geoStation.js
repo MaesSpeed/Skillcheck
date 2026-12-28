@@ -14,9 +14,14 @@ import {
 } from '../../ui/geoGuessScreen.js';
 import { formatDistanceKm, normalizeLon } from '../geoMath.js';
 import { formatKmNumber } from '../geoGuessGen.js';
-import { animationsOff, clamp01, playTargetReveal } from '../../ui/geoReveal.js';
+import {
+  animationsOff,
+  clamp01,
+  playTargetReveal,
+  revealAnimationDurationMs,
+} from '../../ui/geoReveal.js';
 
-const AUTO_ADVANCE_MS = 1200;
+const POST_REVEAL_PAUSE_MS = 1200;
 const TICK_MS = 50;
 const INFO_FALLBACK_PX = 220;
 
@@ -267,19 +272,30 @@ export function createTageschallengeGeoStation(opts) {
       ${s.lastRound.penalty ? `<p class="geo-info__note">Zeit abgelaufen · Strafe</p>` : ''}`;
     }
     const target = p?.coord;
-    if (globe && target && !animationsOff()) {
-      const guesses = s.pin ? [s.pin] : [];
-      s.revealCancel = playTargetReveal(globe, {
-        target,
-        guesses,
-        area: measureTcRevealArea(globe, $),
-      });
-    } else if (globe && target) {
-      globe.setTargetPin(target);
-      if (s.pin) globe.setUserPin(s.pin);
+    const instant = animationsOff();
+    const arcLabel = s.pin && s.lastRound ? formatDistanceKm(s.lastRound.km) : null;
+    if (globe && target) {
+      globe.setDistanceArc?.(null);
+      if (instant) {
+        globe.setTargetPin(target);
+        if (s.pin) globe.setUserPin(s.pin);
+        if (s.pin) {
+          globe.setDistanceArc?.(s.pin, target, { progress: 1, label: arcLabel });
+        }
+      } else {
+        s.revealCancel = playTargetReveal(globe, {
+          target,
+          guesses: s.pin ? [s.pin] : [],
+          area: measureTcRevealArea(globe, $),
+          onArc: s.pin
+            ? (k) => globe.setDistanceArc?.(s.pin, target, { progress: k, label: arcLabel })
+            : null,
+        });
+      }
     }
     if (advanceTimer) clearTimeout(advanceTimer);
-    advanceTimer = setTimeout(() => advancePlace(), AUTO_ADVANCE_MS);
+    const advanceMs = revealAnimationDurationMs(instant) + POST_REVEAL_PAUSE_MS;
+    advanceTimer = setTimeout(() => advancePlace(), advanceMs);
   }
 
   function advancePlace() {

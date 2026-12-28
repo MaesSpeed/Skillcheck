@@ -1,13 +1,13 @@
 /**
  * Spiegel der SQL-Logik in submit_tageschallenge_result (p_stations_played + Evidence).
- * Signal abgeschlossen = alle Versuche (Treffer + Fehler) >= 10.
+ * Signal abgeschlossen = Treffer + Fehler + ignorierte Ablenkungen >= 8.
  */
-export const TAGESCHALLENGE_SIGNAL_TRIALS = 10;
+export const TAGESCHALLENGE_SIGNAL_TRIALS = 8;
 
 /**
  * @param {{
  *   stationsPlayed?: Partial<Record<'signal'|'math'|'simon'|'geo', boolean>> | null,
- *   signalRaw?: { hits?: number, misses?: number },
+ *   signalRaw?: { hits?: number, misses?: number, ignored?: number },
  *   geoKm?: number,
  * }} opts
  */
@@ -18,9 +18,13 @@ export function verifyTageschallengeStationsPlayed({
 }) {
   const claim = (key) =>
     stationsPlayed == null ? true : stationsPlayed[key] === true;
-  const hits = Number(signalRaw.hits) || 0;
-  const misses = Number(signalRaw.misses) || 0;
-  const signalComplete = hits + misses >= TAGESCHALLENGE_SIGNAL_TRIALS;
+  const hits = Math.max(0, Number(signalRaw.hits) || 0);
+  const misses = Math.max(0, Number(signalRaw.misses) || 0);
+  const ignored = Math.max(0, Number(signalRaw.ignored) || 0);
+  const signalEvidence = hits + misses + ignored;
+  const signalComplete =
+    signalEvidence >= TAGESCHALLENGE_SIGNAL_TRIALS &&
+    !(hits === 0 && misses === 0 && ignored === 0);
 
   const signal = claim('signal') && signalComplete;
   const math = claim('math') && signal;
