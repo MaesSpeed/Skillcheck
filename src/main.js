@@ -136,6 +136,9 @@ import { createTageschallengeRun } from './games/tageschallenge/run.js';
 import { getTageschallengeDateKey } from './lib/tageschallengeDate.js';
 import { loadTageschallengeResult } from './lib/tageschallengeStorage.js';
 import { tageschallengeMenuCardHtml } from './lib/tageschallengeMenuCard.js';
+import { mixAuswahlCardHtml } from './lib/mixAuswahlCard.js';
+import { createMixHub } from './games/mix/hub.js';
+import { createMixRun } from './games/mix/run.js';
 
 if (new URLSearchParams(location.search).has('screenshot')) {
   document.documentElement.classList.add('no-anim');
@@ -304,6 +307,9 @@ function navigate(route, opts = {}) {
   }
   if (prevRoute === 'tageschallenge-play' && route !== 'tageschallenge-play') {
     tageschallengeRun.cleanup();
+  }
+  if (prevRoute === 'mix-play' && route !== 'mix-play') {
+    mixRun.cleanup();
   }
   if (
     (prevRoute.startsWith('live-duell') ||
@@ -1099,6 +1105,25 @@ const tageschallengeHub = createTageschallengeHub({
   run: tageschallengeRun,
 });
 
+/** @type {ReturnType<typeof createMixHub>} */
+let mixHub;
+const mixRun = createMixRun(
+  {
+    state,
+    render,
+    navigate,
+    showAppToast,
+    app,
+  },
+  () => mixHub,
+);
+mixHub = createMixHub({
+  state,
+  navigate,
+  render,
+  run: mixRun,
+});
+
 /** @type {ReturnType<typeof createGroupRoomHub>} */
 let groupHub;
 
@@ -1657,12 +1682,17 @@ function renderAuswahl() {
         <button type="button" class="nav-back" id="crumb-allgemein">&lt; ALLGEMEIN</button>
       </div>
       <h1 class="screen-title">Auswahl</h1>
+      <motion-section>
+      <div class="section-label mix-section-label"><span>MIX</span></div>
+      ${mixAuswahlCardHtml()}
+      </motion-section>
       ${body}
-    </div>`;
+    </div>`.replace(/<\/?motion-section>/g, '');
 }
 
 function bindAuswahl(root) {
   root.querySelector('#crumb-allgemein')?.addEventListener('click', () => navigate('spielmodus'));
+  root.querySelector('#mix-open')?.addEventListener('click', () => mixHub.openMix());
 
   root.querySelectorAll('.game-row[data-game]').forEach((row) => {
     row.addEventListener('click', (e) => {
@@ -4593,6 +4623,15 @@ function render() {
     case 'tageschallenge-end':
       html = tageschallengeHub.renderEnd();
       break;
+    case 'mix-start':
+      html = mixHub.renderStart();
+      break;
+    case 'mix-play':
+      html = mixRun.renderPlay();
+      break;
+    case 'mix-end':
+      html = mixHub.renderEnd();
+      break;
     case 'remote-duell-einladen':
       html = state.remoteDuel
         ? renderRemoteDuellInvite({
@@ -4736,6 +4775,15 @@ function render() {
       break;
     case 'tageschallenge-end':
       tageschallengeHub.bindEnd(app);
+      break;
+    case 'mix-start':
+      mixHub.bindStart(app);
+      break;
+    case 'mix-play':
+      mixRun.bind(app);
+      break;
+    case 'mix-end':
+      mixHub.bindEnd(app);
       break;
   }
   if (showLiveBanner) liveHub.bindInviteBanner(app);
@@ -5125,6 +5173,8 @@ window.__skillcheck = {
   geoScreen,
   tageschallengeHub,
   tageschallengeRun,
+  mixHub,
+  mixRun,
 };
 
 document.addEventListener('visibilitychange', () => {

@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { buildDailyChallengeConfig } from '../src/lib/tageschallengeConfig.js';
+import {
+  buildChallengeConfigFromSeed,
+  buildDailyChallengeConfig,
+} from '../src/lib/tageschallengeConfig.js';
+import { dateSeedFromKey } from '../src/lib/tageschallengeDate.js';
 
 function record(name, cond) {
   assert.ok(cond, name);
@@ -24,5 +28,9 @@ record(
   'Geo-Erwartung 1850 oder 2200 km',
   a.geo.expectedKm === 1850 || a.geo.expectedKm === 2200,
 );
+
+const key = '2026-12-27';
+const fromSeed = buildChallengeConfigFromSeed(dateSeedFromKey(key), key);
+record('buildChallengeConfigFromSeed ≡ daily', JSON.stringify(fromSeed) === JSON.stringify(a));
 
 console.log('tageschallengeConfig tests passed');

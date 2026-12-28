@@ -31,12 +31,8 @@ function stationTitle(row, config) {
   return row.title;
 }
 
-/**
- * @param {import('../../lib/tageschallengeConfig.js').buildDailyChallengeConfig extends (k: string) => infer R ? R : never} config
- */
-export function renderTageschallengeStart(config) {
-  const dateLabel = formatBerlinDateLong(config?.dateKey);
-  const rows = STATION_META.map((row, i) => {
+function stationListHtml(config) {
+  return STATION_META.map((row, i) => {
     const label = stationTitle(row, config);
     const tag =
       row.key === 'signal' && config?.signal?.variant === 'signalwahl'
@@ -52,7 +48,14 @@ export function renderTageschallengeStart(config) {
         ${tag}
       </li>`;
   }).join('');
+}
 
+/**
+ * @param {import('../../lib/tageschallengeConfig.js').buildDailyChallengeConfig extends (k: string) => infer R ? R : never} config
+ */
+export function renderTageschallengeStart(config) {
+  const dateLabel = formatBerlinDateLong(config?.dateKey);
+  const rows = stationListHtml(config);
   return `
     <div class="screen tc-screen tc-start-screen" data-screen="tageschallenge-start" data-testid="tageschallenge-start">
       <button type="button" class="btn-close tc-start-close" id="tc-back-spielmodus" aria-label="Zurück">×</button>
@@ -61,6 +64,22 @@ export function renderTageschallengeStart(config) {
       <p class="tc-date" data-testid="tc-date">${escapeHtml(dateLabel)}</p>
       <ol class="tc-station-list" aria-label="Stationen">${rows}</ol>
       <button type="button" class="btn-primary tc-start-btn" id="tc-start" data-testid="tc-start">Start</button>
+    </div>`;
+}
+
+/**
+ * @param {import('../../lib/tageschallengeConfig.js').buildMixConfig extends (s?: number) => infer R ? R : never} config
+ */
+export function renderMixStart(config) {
+  const rows = stationListHtml(config);
+  return `
+    <div class="screen tc-screen tc-start-screen mix-start-screen" data-screen="mix-start" data-testid="mix-start">
+      <button type="button" class="btn-close tc-start-close" id="mix-back-auswahl" aria-label="Zurück">×</button>
+      <p class="tc-kicker">SKILLCHECK</p>
+      <h1 class="tc-title">Mix</h1>
+      <p class="tc-date mix-start-tagline" data-testid="mix-tagline">4 Stationen · beliebig oft</p>
+      <ol class="tc-station-list" aria-label="Stationen">${rows}</ol>
+      <button type="button" class="btn-primary tc-start-btn" id="mix-start-btn" data-testid="mix-start-btn">Start</button>
     </div>`;
 }
 
@@ -139,6 +158,65 @@ export function renderTageschallengeEnd(opts) {
     </div>`;
 }
 
+function stationEndRows(scores, raw, stationsPlayed, config) {
+  return STATION_META.map((row) => {
+    const label = stationTitle(row, config);
+    const pts = Math.round(Number(scores[row.key]) || 0);
+    const metric = formatStationMetric(row.key, raw, stationsPlayed);
+    return `
+      <li class="tc-end-row" data-testid="tc-end-${row.key}">
+        <span class="tc-end-row__icon">${gameIcon(row.icon)}</span>
+        <div class="tc-end-row__body">
+          <span class="tc-end-row__name">${escapeHtml(label)}</span>
+          <span class="tc-end-row__metric">${escapeHtml(metric)}</span>
+        </div>
+        <span class="tc-end-row__pts geo-num">${pts} <span class="tc-end-row__pts-max">/ 250</span></span>
+      </li>`;
+  }).join('');
+}
+
+/**
+ * @param {{
+ *   total: number,
+ *   maxTotal?: number,
+ *   isNewBest?: boolean,
+ *   previousBest?: number | null,
+ *   stations?: { scores?: Record<string, number>, raw?: Record<string, unknown>, config?: object, played?: object },
+ * }} opts
+ */
+export function renderMixEnd(opts) {
+  const maxTotal = opts.maxTotal ?? 1000;
+  const total = Math.round(Number(opts.total) || 0);
+  const scores = opts.stations?.scores ?? {};
+  const raw = opts.stations?.raw ?? {};
+  const stationsPlayed = opts.stations?.played ?? null;
+  const config = opts.stations?.config;
+  const rows = stationEndRows(scores, raw, stationsPlayed, config);
+  const bestVal = opts.previousBest;
+  const bestLabel = opts.isNewBest
+    ? `<p class="mix-end-best mix-end-best--new" data-testid="mix-best">Neuer Bestwert!</p>`
+    : bestVal != null
+      ? `<p class="mix-end-best" data-testid="mix-best">Bestwert: ${Math.round(bestVal)} Pkt.</p>`
+      : '';
+
+  return `
+    <div class="screen tc-screen tc-end-screen mix-end-screen" data-screen="mix-end" data-testid="mix-end">
+      <p class="tc-kicker">SKILLCHECK</p>
+      <h1 class="tc-title">Mix</h1>
+      <p class="tc-date tc-date--muted mix-end-tagline">4 Stationen</p>
+      <div class="tc-score-hero" data-testid="mix-score-hero">
+        <p class="tc-score-hero__value geo-num" data-testid="mix-total">${total}</p>
+        <p class="tc-score-hero__max">von ${maxTotal}</p>
+        ${bestLabel}
+      </div>
+      <ul class="tc-end-list" aria-label="Stationen">${rows}</ul>
+      <div class="mix-end-actions">
+        <button type="button" class="btn-primary mix-end-again" id="mix-again" data-testid="mix-again">Nochmal</button>
+        <button type="button" class="btn-secondary mix-end-back" id="mix-back" data-testid="mix-back">Zurück</button>
+      </div>
+    </div>`;
+}
+
 /**
  * @param {{
  *   gameName: string,
@@ -146,23 +224,31 @@ export function renderTageschallengeEnd(opts) {
  *   progress: string,
  *   countdownLabel?: string | null,
  *   bodyHtml: string,
+ *   screen?: string,
+ *   testId?: string,
+ *   closeId?: string,
+ *   progressTestId?: string,
  * }} shell
  */
 export function renderTageschallengePlayShell(shell) {
   const badge = shell.badge ?? 'Tageschallenge';
+  const screen = shell.screen ?? 'tageschallenge-play';
+  const testId = shell.testId ?? 'tageschallenge-play';
+  const closeId = shell.closeId ?? 'tc-close';
+  const progressTestId = shell.progressTestId ?? 'tc-progress';
   const countdown =
     shell.countdownLabel != null
       ? `<div class="tc-countdown-overlay" data-testid="tc-countdown">${renderLiveCountdown(shell.countdownLabel, { testId: 'tc-live-countdown' })}</div>`
       : '';
 
   return `
-    <div class="screen tc-screen tc-play-screen" data-screen="tageschallenge-play" data-testid="tageschallenge-play">
+    <div class="screen tc-screen tc-play-screen" data-screen="${escapeHtml(screen)}" data-testid="${escapeHtml(testId)}">
       <div class="tc-play-top">
-        <button type="button" class="btn-close" id="tc-close" aria-label="Beenden">×</button>
+        <button type="button" class="btn-close" id="${escapeHtml(closeId)}" aria-label="Beenden">×</button>
         <p class="tc-play-game" data-testid="tc-game-name">${escapeHtml(shell.gameName)}</p>
         <div class="tc-play-meta">
           <span class="tc-play-badge">${escapeHtml(badge)}</span>
-          <span class="tc-play-progress" data-testid="tc-progress">${escapeHtml(shell.progress)}</span>
+          <span class="tc-play-progress" data-testid="${escapeHtml(progressTestId)}">${escapeHtml(shell.progress)}</span>
         </div>
       </div>
       <div class="tc-play-body" id="tc-play-body">${shell.bodyHtml}</div>

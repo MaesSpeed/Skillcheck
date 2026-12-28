@@ -42,6 +42,8 @@ const SIMON_AFTER_OK_MS = 600;
 const SIMON_WRONG_SHOW_MS = 650;
 const SIMON_DOUBLE_TAP_MS = 120;
 
+/** @typedef {'tageschallenge' | 'mix'} ChallengeRunMode */
+
 /**
  * @param {{
  *   navigate: (r: string, o?: object) => void,
@@ -50,8 +52,27 @@ const SIMON_DOUBLE_TAP_MS = 120;
  *   showAppToast: (msg: string) => void,
  *   app: HTMLElement,
  * }} ctx
+ * @param {{
+ *   mode?: ChallengeRunMode,
+ *   badge?: string,
+ *   playRoute?: string,
+ *   endRoute?: string,
+ *   exitRoute?: string,
+ *   stateRunKey?: string,
+ *   buildConfig?: () => import('../../lib/tageschallengeConfig.js').buildMixConfig extends () => infer R ? R : never,
+ *   onComplete?: (result: Record<string, unknown>) => void,
+ *   playShell?: { screen?: string, testId?: string, closeId?: string, progressTestId?: string },
+ * }} [opts]
  */
-export function createTageschallengeRun(ctx) {
+export function createTageschallengeRun(ctx, opts = {}) {
+  const mode = opts.mode ?? 'tageschallenge';
+  const isMix = mode === 'mix';
+  const badge = opts.badge ?? (isMix ? 'MIX' : 'Tageschallenge');
+  const playRoute = opts.playRoute ?? (isMix ? 'mix-play' : 'tageschallenge-play');
+  const endRoute = opts.endRoute ?? (isMix ? 'mix-end' : 'tageschallenge-end');
+  const exitRoute = opts.exitRoute ?? (isMix ? 'auswahl' : 'tageschallenge-end');
+  const stateRunKey = opts.stateRunKey ?? (isMix ? 'mixRun' : 'tageschallengeRun');
+  const playShell = opts.playShell ?? {};
   /** @type {Record<string, any> | null} */
   let run = null;
   let rafId = 0;
@@ -110,14 +131,20 @@ export function createTageschallengeRun(ctx) {
     geo.cleanup();
     leaveConfirm = false;
     run = null;
-    if (ctx.state.tageschallengeRun) ctx.state.tageschallengeRun = null;
+    if (ctx.state[stateRunKey]) ctx.state[stateRunKey] = null;
   }
 
   function startNew() {
     cleanup();
-    const dateKey = berlinDateKey();
-    markTageschallengeDayStarted(dateKey);
-    const config = buildDailyChallengeConfig(dateKey);
+    let dateKey = berlinDateKey();
+    let config;
+    if (isMix && opts.buildConfig) {
+      config = opts.buildConfig();
+      dateKey = '';
+    } else {
+      markTageschallengeDayStarted(dateKey);
+      config = buildDailyChallengeConfig(dateKey);
+    }
     run = {
       dateKey,
       config,
@@ -139,9 +166,9 @@ export function createTageschallengeRun(ctx) {
       stationsCompleted: { signal: false, math: false, simon: false, geo: false },
       station: null,
     };
-    ctx.state.tageschallengeRun = run;
+    ctx.state[stateRunKey] = run;
     beginCountdown();
-    ctx.navigate('tageschallenge-play');
+    ctx.navigate(playRoute);
   }
 
   function beginCountdown() {
@@ -210,6 +237,12 @@ export function createTageschallengeRun(ctx) {
       incomplete: false,
       aborted: Boolean(run._aborted),
     };
+    if (isMix) {
+      opts.onComplete?.(result);
+      cleanup();
+      ctx.navigate(endRoute);
+      return;
+    }
     saveTageschallengeResult(run.dateKey, result);
     ctx.state.tageschallenge = result;
     void (async () => {
@@ -244,7 +277,7 @@ export function createTageschallengeRun(ctx) {
         /* optional */
       }
       cleanup();
-      ctx.navigate('tageschallenge-end');
+      ctx.navigate(endRoute);
     })();
   }
 
@@ -929,21 +962,32 @@ export function createTageschallengeRun(ctx) {
     }
     return renderTageschallengePlayShell({
       gameName: gameNameForStation(stId),
+      badge,
       progress: progressLabel(),
       countdownLabel: run.phase === 'countdown' ? run.countdownLabel : null,
       bodyHtml: body,
+      screen: playShell.screen,
+      testId: playShell.testId,
+      closeId: playShell.closeId,
+      progressTestId: playShell.progressTestId,
     });
   }
 
   function bind(root) {
     if (!run) return;
-    root.querySelector('#tc-close')?.addEventListener('click', () => {
+    const closeSel = playShell.closeId ? `#${playShell.closeId}` : '#tc-close';
+    root.querySelector(closeSel)?.addEventListener('click', () => {
       if (!leaveConfirm) {
         leaveConfirm = true;
         ctx.showAppToast('Nochmal tippen zum Verlassen');
         setTimeout(() => {
           leaveConfirm = false;
         }, 2500);
+        return;
+      }
+      if (isMix) {
+        cleanup();
+        ctx.navigate(exitRoute);
         return;
       }
       run._aborted = true;
@@ -998,7 +1042,7 @@ export function createTageschallengeRun(ctx) {
 
   function restore(mockRun) {
     run = mockRun;
-    ctx.state.tageschallengeRun = run;
+    ctx.state[stateRunKey] = run;
   }
 
   return {

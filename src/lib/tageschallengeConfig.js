@@ -43,11 +43,11 @@ function buildSignalSequence(rng, distractShare, count) {
 }
 
 /**
- * Vollständige Tageskonfiguration für ein Datum (deterministisch).
- * @param {string} dateKey YYYY-MM-DD (Europe/Berlin)
+ * Vier-Stationen-Konfiguration aus numerischem Seed (Tageschallenge & Mix).
+ * @param {number} seed
+ * @param {string} [dateKey] YYYY-MM-DD (Europe/Berlin), leer bei Mix
  */
-export function buildDailyChallengeConfig(dateKey) {
-  const seed = dateSeedFromKey(dateKey);
+export function buildChallengeConfigFromSeed(seed, dateKey = '') {
   const variantRng = mulberry32((seed ^ VARIANT_RNG_SALT) >>> 0);
   const mehrfarbig = variantRng() < 0.5;
   const variant = mehrfarbig ? 'signalwahl' : 'signal';
@@ -122,4 +122,32 @@ export function buildDailyChallengeConfig(dateKey) {
       expectedKm,
     },
   };
+}
+
+/**
+ * Vollständige Tageskonfiguration für ein Datum (deterministisch).
+ * @param {string} dateKey YYYY-MM-DD (Europe/Berlin)
+ */
+export function buildDailyChallengeConfig(dateKey) {
+  const seed = dateSeedFromKey(dateKey);
+  return buildChallengeConfigFromSeed(seed, dateKey);
+}
+
+/** Zufalls-Seed für eine Mix-Runde (32-Bit). */
+export function randomMixSeed() {
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    return buf[0] >>> 0;
+  }
+  return (Math.random() * 0x1_0000_0000) >>> 0;
+}
+
+/**
+ * Mix-Runde: gleiche Stationslogik wie Tageschallenge, eigener Zufalls-Seed.
+ * @param {number} [seed]
+ */
+export function buildMixConfig(seed = randomMixSeed()) {
+  const s = Number(seed) >>> 0;
+  return { ...buildChallengeConfigFromSeed(s, ''), seed: s, mix: true };
 }
