@@ -1,14 +1,18 @@
-function randInt(min, max) {
-  return Math.floor(Math.random() * (max - min + 1)) + min;
+function randIntRng(rng, min, max) {
+  return Math.floor(rng() * (max - min + 1)) + min;
 }
 
-function pick(arr) {
-  return arr[Math.floor(Math.random() * arr.length)];
+function pickRng(rng, arr) {
+  return arr[Math.floor(rng() * arr.length)];
 }
 
-export function generateTask(config) {
+/**
+ * @param {object} config Level-Konfiguration (ops, digits, …)
+ * @param {() => number} rng Zufall 0..1
+ */
+export function generateTaskSeeded(config, rng) {
   const { ops, digits } = config;
-  const op = pick(ops);
+  const op = pickRng(rng, ops);
   let a, b, answer, displayOp;
 
   const max = digits === 1 ? 9 : digits === 2 ? 99 : 999;
@@ -16,37 +20,39 @@ export function generateTask(config) {
 
   switch (op) {
     case '+':
-      a = randInt(min, max);
-      b = randInt(min, max);
+      a = randIntRng(rng, min, max);
+      b = randIntRng(rng, min, max);
       answer = a + b;
       displayOp = '+';
       break;
     case '-':
-      a = randInt(min, max);
-      b = randInt(min, Math.min(a, max));
+      a = randIntRng(rng, min, max);
+      b = randIntRng(rng, min, Math.min(a, max));
       answer = a - b;
       displayOp = '−';
       break;
     case '×':
-      a = randInt(digits === 1 ? 2 : 10, digits === 1 ? 9 : 24);
-      b = randInt(2, digits === 1 ? 9 : 12);
+      a = randIntRng(rng, digits === 1 ? 2 : 10, digits === 1 ? 9 : 24);
+      b = randIntRng(rng, 2, digits === 1 ? 9 : 12);
       answer = a * b;
       displayOp = '×';
       break;
     case '÷':
-      b = randInt(2, 12);
-      answer = randInt(2, digits === 1 ? 9 : 24);
+      b = randIntRng(rng, 2, 12);
+      answer = randIntRng(rng, 2, digits === 1 ? 9 : 24);
       a = b * answer;
       displayOp = '÷';
       break;
-  case '%': {
-      const pct = pick([10, 20, 25, 50]);
-      a = randInt(10, 200) * 10;
+    case '%': {
+      const pct = pickRng(rng, [10, 20, 25, 50]);
+      a = randIntRng(rng, 10, 200) * 10;
       answer = Math.round((a * pct) / 100);
       return {
         text: `${a} · ${pct} %`,
         answer,
         answerStr: String(answer),
+        op,
+        digits,
       };
     }
     default:
@@ -54,11 +60,18 @@ export function generateTask(config) {
       b = 1;
       answer = 2;
       displayOp = '+';
+      op = '+';
   }
 
   return {
     text: `${a} ${displayOp} ${b}`,
     answer,
     answerStr: String(answer),
+    op,
+    digits,
   };
+}
+
+export function generateTask(config) {
+  return generateTaskSeeded(config, Math.random);
 }

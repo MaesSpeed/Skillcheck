@@ -131,6 +131,8 @@ import { createGroupRoomHub } from './games/groupRoomHub.js';
 import { createGroupRoomRun } from './games/groupRoomRun.js';
 import { renderLiveEntrySegment } from './ui/groupLobby.js';
 import { liveDuelIsWaiting } from './lib/liveDuellDisplay.js';
+import { createTageschallengeHub } from './games/tageschallenge/hub.js';
+import { createTageschallengeRun } from './games/tageschallenge/run.js';
 
 if (new URLSearchParams(location.search).has('screenshot')) {
   document.documentElement.classList.add('no-anim');
@@ -296,6 +298,9 @@ function navigate(route, opts = {}) {
   }
   if (prevRoute === 'group-live-ergebnis' && route !== 'group-live-ergebnis') {
     groupRun.cleanupErgebnis();
+  }
+  if (prevRoute === 'tageschallenge-play' && route !== 'tageschallenge-play') {
+    tageschallengeRun.cleanup();
   }
   if (
     (prevRoute.startsWith('live-duell') ||
@@ -629,6 +634,10 @@ function renderSpielmodus() {
       ${accountFlow.spielmodusAccountButtonHtml()}
       <h1 class="spielmodus-title">Spielmodus</h1>
       <div class="spielmodus-cards">
+        <button type="button" class="mode-card mode-card--active mode-card--tageschallenge" id="card-tageschallenge" data-testid="card-tageschallenge">
+          <span class="mode-card__label">Tageschallenge</span>
+          <span class="mode-card__sub">4 Stationen · 1× täglich</span>
+        </button>
         <button type="button" class="mode-card mode-card--active" id="card-allgemein" data-testid="card-allgemein">
           <span class="mode-card__label">Allgemein</span>
         </button>
@@ -1073,6 +1082,21 @@ const geoDuel = createGeoDuelRun({
   loadRemotePlayer,
   armUiClickShield,
   showAppToast,
+});
+
+const tageschallengeRun = createTageschallengeRun({
+  state,
+  render,
+  navigate,
+  showAppToast,
+  app,
+});
+
+const tageschallengeHub = createTageschallengeHub({
+  state,
+  navigate,
+  render,
+  run: tageschallengeRun,
 });
 
 /** @type {ReturnType<typeof createGroupRoomHub>} */
@@ -4560,6 +4584,15 @@ function render() {
     case 'live-duell-ergebnis':
       html = liveRun.renderErgebnis();
       break;
+    case 'tageschallenge-start':
+      html = tageschallengeHub.renderStart();
+      break;
+    case 'tageschallenge-play':
+      html = tageschallengeRun.renderPlay();
+      break;
+    case 'tageschallenge-end':
+      html = tageschallengeHub.renderEnd();
+      break;
     case 'remote-duell-einladen':
       html = state.remoteDuel
         ? renderRemoteDuellInvite({
@@ -4694,6 +4727,15 @@ function render() {
       break;
     case 'live-duell-ergebnis':
       liveRun.bindErgebnis(app);
+      break;
+    case 'tageschallenge-start':
+      tageschallengeHub.bindStart(app);
+      break;
+    case 'tageschallenge-play':
+      tageschallengeRun.bind(app);
+      break;
+    case 'tageschallenge-end':
+      tageschallengeHub.bindEnd(app);
       break;
   }
   if (showLiveBanner) liveHub.bindInviteBanner(app);
@@ -4934,6 +4976,12 @@ function initDelegatedBindings() {
           void accountFlow.openSheet();
           return;
         }
+        const tageschallenge = e.target.closest('#card-tageschallenge');
+        if (tageschallenge) {
+          ripple(tageschallenge, e);
+          setTimeout(() => tageschallengeHub.openTageschallenge(), 80);
+          return;
+        }
         const allgemein = e.target.closest('#card-allgemein');
         if (allgemein) {
           ripple(allgemein, e);
@@ -5075,6 +5123,8 @@ window.__skillcheck = {
   rpcListRows,
   remoteHub,
   geoScreen,
+  tageschallengeHub,
+  tageschallengeRun,
 };
 
 document.addEventListener('visibilitychange', () => {
